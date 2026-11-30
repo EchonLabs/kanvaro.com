@@ -18,7 +18,12 @@ import { Permission } from '@/lib/permissions/permission-definitions'
 import { assertTransition, type SprintState } from '@/lib/standup/sprint-states'
 import { standupStrings } from '@/lib/standup/strings'
 import { logActivity } from '@/lib/activity-logger'
-import { pickFields, rejectUnlessProjectMoveAllowed } from '@/lib/api/update-fields'
+import {
+  pickFields,
+  refId,
+  rejectLinksOutsideProject,
+  rejectUnlessProjectMoveAllowed
+} from '@/lib/api/update-fields'
 
 /**
  * Sprint fields a client may change (F7). Lifecycle and planning fields
@@ -351,6 +356,24 @@ export async function PUT(
       })
       if (moveDenied) return moveDenied
     }
+
+    // The sprint's tasks and stories must be in the sprint's project. Without
+    // this a sprint could list another project's tasks, and reopening a
+    // completed sprint (below) would then unarchive them. Only ids this request
+    // adds are checked (all submitted ones when the sprint moves project), so a
+    // sprint with older links can still be saved.
+    const effectiveProjectId = refId(updateData.project) || sprintProjectId || ''
+    const projectChanges = effectiveProjectId !== sprintProjectId
+    const addedIds = (field: 'tasks' | 'stories') => {
+      if (!Array.isArray(updateData[field])) return []
+      const current = new Set(((existingSprint as any)[field] || []).map(refId))
+      return updateData[field].map(refId).filter((id: string) => projectChanges || !current.has(id))
+    }
+    const linkDenied = await rejectLinksOutsideProject(effectiveProjectId, [
+      { label: 'task', model: Task, ids: addedIds('tasks') },
+      { label: 'story', model: Story, ids: addedIds('stories') }
+    ])
+    if (linkDenied) return linkDenied
 
     const updatePayload: any = { ...updateData }
     if (Object.prototype.hasOwnProperty.call(updateData, 'teamMembers')) {

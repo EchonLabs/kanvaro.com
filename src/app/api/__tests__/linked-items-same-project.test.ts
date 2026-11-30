@@ -1,6 +1,7 @@
 /**
  * PR #927 review (decided: same project). A task's story, epic, sprint, parent
- * task and dependencies, and a story's epic and sprint, must be in the same
+ * task and dependencies, a story's epic and sprint, and a sprint's tasks and
+ * stories, must be in the same
  * project as the item linking to them. Before, only the item itself was
  * checked, so a link could point into a project the caller cannot see.
  *
@@ -53,6 +54,8 @@ import { PUT as putTask } from '@/app/api/tasks/[id]/route'
 import { POST as createTask } from '@/app/api/tasks/route'
 import { POST as addDependency } from '@/app/api/tasks/[id]/dependencies/route'
 import { PUT as putStory } from '@/app/api/stories/[id]/route'
+import { POST as createStory } from '@/app/api/stories/route'
+import { PUT as putSprint } from '@/app/api/sprints/[id]/route'
 
 const json = (method: string, body: unknown) =>
   new NextRequest('http://localhost/x', { method, body: JSON.stringify(body) })
@@ -247,6 +250,55 @@ describe('linked items must be in the same project', () => {
       expect(res.status).toBe(200)
       const saved: any = await Story.findById(home.story._id).lean()
       expect(String(saved.epic)).toBe(String(home.epic._id))
+    })
+  })
+
+  describe('POST /api/stories', () => {
+    const create = (extra: Record<string, unknown>) =>
+      createStory(json('POST', { title: 'New story', project: String(home.project._id), storyPoints: 3, ...extra }))
+
+    it('refuses a sprint from another project and creates nothing', async () => {
+      const res = await create({ sprint: String(other.sprint._id) })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/same project/)
+      expect(await Story.countDocuments({ title: 'New story' })).toBe(0)
+    })
+
+    it('creates a story in a sprint from its own project', async () => {
+      const res = await create({ sprint: String(home.sprint._id) })
+      expect(res.status).toBeLessThan(300)
+      const created: any = await Story.findOne({ title: 'New story' }).lean()
+      expect(String(created.sprint)).toBe(String(home.sprint._id))
+    })
+  })
+
+  describe('PUT /api/sprints/:id', () => {
+    const saveSprint = (body: Record<string, unknown>) =>
+      putSprint(json('PUT', body), { params: { id: String(home.sprint._id) } })
+
+    it.each([
+      ['tasks', () => [home.task._id, other.task._id]],
+      ['stories', () => [home.story._id, other.story._id]]
+    ])('refuses %s from another project and saves nothing', async (field, pick) => {
+      const res = await saveSprint({ [field]: pick().map(String) })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/same project/)
+      expect(((await Sprint.findById(home.sprint._id).lean()) as any)[field]).toHaveLength(0)
+    })
+
+    it('saves tasks and stories from the sprint\'s project', async () => {
+      const res = await saveSprint({ tasks: [String(home.task._id)], stories: [String(home.story._id)] })
+      expect(res.status).toBe(200)
+      const saved: any = await Sprint.findById(home.sprint._id).lean()
+      expect(saved.tasks.map(String)).toEqual([String(home.task._id)])
+      expect(saved.stories.map(String)).toEqual([String(home.story._id)])
+    })
+
+    it('still saves a sprint whose older cross-project task is resent unchanged', async () => {
+      await Sprint.updateOne({ _id: home.sprint._id }, { $set: { tasks: [other.task._id] } })
+      const res = await saveSprint({ name: 'Renamed', tasks: [String(other.task._id)] })
+      expect(res.status).toBe(200)
+      expect(((await Sprint.findById(home.sprint._id).lean()) as any).name).toBe('Renamed')
     })
   })
 })
