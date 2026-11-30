@@ -80,8 +80,16 @@ function loadRoute({
     }
   }))
 
+  // A legacy start from draft/planning closes what planning left open.
+  const pokerUpdateMany = jest.fn(async () => undefined)
+  jest.doMock('@/models/PokerSession', () => ({ PokerSession: { updateMany: pokerUpdateMany } }))
+  const planningUpdateMany = jest.fn(async () => undefined)
+  jest.doMock('@/models/SprintPlanningSession', () => ({
+    SprintPlanningSession: { updateMany: planningUpdateMany }
+  }))
+
   const route = require('@/app/api/sprints/[id]/start/route')
-  return { route, sprint, updateMany }
+  return { route, sprint, updateMany, pokerUpdateMany, planningUpdateMany }
 }
 
 const post = (route: any) =>
@@ -164,6 +172,50 @@ describe('POST /api/sprints/:id/start', () => {
       expect(response.status).toBe(200)
       expect(sprint.status).toBe('active')
       expect(sprint.actualStartDate).toBeInstanceOf(Date)
+    })
+
+    it.each(['planning', 'draft'])(
+      'abandons the open planning session and poker round when starting a %s sprint',
+      async (sprintStatus) => {
+        const { route, pokerUpdateMany, planningUpdateMany } = loadRoute({
+          sprintStatus,
+          legacySprintFlow: true
+        })
+
+        expect((await post(route)).status).toBe(200)
+        expect(pokerUpdateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ sprint: 'sprint-1', status: 'open' }),
+          { $set: { status: 'abandoned' } }
+        )
+        expect(planningUpdateMany).toHaveBeenCalledWith(
+          { sprint: 'sprint-1', status: 'open' },
+          { $set: { status: 'abandoned' } }
+        )
+      }
+    )
+
+    it('leaves sessions alone when starting a planned sprint', async () => {
+      const { route, pokerUpdateMany, planningUpdateMany } = loadRoute({
+        sprintStatus: 'planned',
+        legacySprintFlow: true
+      })
+
+      expect((await post(route)).status).toBe(200)
+      expect(pokerUpdateMany).not.toHaveBeenCalled()
+      expect(planningUpdateMany).not.toHaveBeenCalled()
+    })
+
+    it('still starts the sprint if closing the sessions fails', async () => {
+      const { route, sprint, pokerUpdateMany } = loadRoute({
+        sprintStatus: 'planning',
+        legacySprintFlow: true
+      })
+      pokerUpdateMany.mockRejectedValueOnce(new Error('connection reset'))
+      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+
+      expect((await post(route)).status).toBe(200)
+      expect(sprint.status).toBe('active')
+      error.mockRestore()
     })
 
     it.each(['completed', 'cancelled'])('still refuses a %s sprint', async (sprintStatus) => {

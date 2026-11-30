@@ -7,6 +7,8 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logActivity } from '@/lib/activity-logger'
 import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
+import { PokerSession } from '@/models/PokerSession'
+import { SprintPlanningSession } from '@/models/SprintPlanningSession'
 import { isLegacySprintFlow } from '@/lib/standup/standup-enablement'
 import { startableSprintStates, type SprintState } from '@/lib/standup/sprint-states'
 import { standupStrings } from '@/lib/standup/strings'
@@ -123,6 +125,33 @@ export async function POST(
       { sprint: sprintId, archived: { $ne: true } },
       { startDate: now }
     )
+
+    // A legacy start from `draft`/`planning` skips `completePlanning`, so
+    // nothing else closes a planning session or poker round the PM opened
+    // before turning the legacy flow on. Left open, the poker invite popup
+    // keeps asking members to plan a sprint that is already running, and the
+    // sprint page offers to join that round. Both are abandoned, not
+    // completed: planning did not finish. Estimates already finalized in the
+    // round stay on their tasks; tasks with no frozen estimate read as zero
+    // in completion, analytics and debt, as they do for any unestimated task.
+    // Runs after the sprint is saved, so a failure here never leaves a
+    // not-started sprint with its planning thrown away.
+    if (previousStatus !== 'planned') {
+      try {
+        await Promise.all([
+          PokerSession.updateMany(
+            { sprint: sprintId, status: 'open', lateAdditionReason: { $in: [null, ''] } },
+            { $set: { status: 'abandoned' } }
+          ),
+          SprintPlanningSession.updateMany(
+            { sprint: sprintId, status: 'open' },
+            { $set: { status: 'abandoned' } }
+          )
+        ])
+      } catch (error) {
+        console.error('[Sprint Start] Failed to close planning and poker sessions', { sprintId, error })
+      }
+    }
 
     const updatedSprint = await Sprint.findById(sprintId)
       .populate('project', 'name')
