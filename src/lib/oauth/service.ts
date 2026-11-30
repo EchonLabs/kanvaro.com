@@ -448,16 +448,14 @@ export async function redeemAuthorizationCode(params: {
   const codeHash = sha256Hex(params.code)
   const now = new Date()
 
-  const codeDoc = await OAuthAuthorizationCode.findOneAndUpdate(
-    { codeHash, usedAt: null },
-    { $set: { usedAt: now } },
-    { new: false }
-  )
-
+  const codeDoc = await OAuthAuthorizationCode.findOne({ codeHash })
   if (!codeDoc) {
-    const existing = await OAuthAuthorizationCode.findOne({ codeHash })
-    if (existing && existing.usedAt && existing.familyId) {
-      await revokeFamily(existing.familyId)
+    throw new OAuthError('invalid_grant', 'Authorization code is invalid or already used', 400)
+  }
+
+  if (codeDoc.usedAt) {
+    if (codeDoc.familyId) {
+      await revokeFamily(codeDoc.familyId)
     }
     throw new OAuthError('invalid_grant', 'Authorization code is invalid or already used', 400)
   }
@@ -484,8 +482,6 @@ export async function redeemAuthorizationCode(params: {
   }
 
   const familyId = crypto.randomUUID()
-  await OAuthAuthorizationCode.updateOne({ _id: codeDoc._id }, { $set: { familyId } })
-
   const { token: accessToken, expiresIn } = signMcpAccessToken({
     userId: user._id.toString(),
     clientId: params.client.id,
@@ -494,6 +490,8 @@ export async function redeemAuthorizationCode(params: {
   })
 
   const refreshToken = randomToken()
+  const claimNow = new Date()
+
   await OAuthRefreshToken.create({
     tokenHash: sha256Hex(refreshToken),
     userId: user._id,
@@ -501,10 +499,28 @@ export async function redeemAuthorizationCode(params: {
     familyId,
     resource: codeDoc.resource,
     scope: codeDoc.scope,
-    expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL * 1000),
+    expiresAt: new Date(claimNow.getTime() + REFRESH_TOKEN_TTL * 1000),
     rotatedAt: null,
     revokedAt: null,
   })
+
+  const claimed = await OAuthAuthorizationCode.findOneAndUpdate(
+    { _id: codeDoc._id, usedAt: null, expiresAt: { $gt: claimNow } },
+    { $set: { usedAt: claimNow, familyId } },
+    { new: true }
+  )
+
+  if (!claimed) {
+    await OAuthRefreshToken.deleteOne({ familyId })
+    const latest = await OAuthAuthorizationCode.findById(codeDoc._id)
+    if (latest?.usedAt && latest.familyId) {
+      await revokeFamily(latest.familyId)
+    }
+    if (latest && !latest.usedAt && latest.expiresAt <= claimNow) {
+      throw new OAuthError('invalid_grant', 'Authorization code has expired', 400)
+    }
+    throw new OAuthError('invalid_grant', 'Authorization code is invalid or already used', 400)
+  }
 
   return {
     access_token: accessToken,
