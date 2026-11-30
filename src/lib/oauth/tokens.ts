@@ -1,5 +1,5 @@
-import crypto from 'crypto'
-import fs from 'fs'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
 import jwt, { JwtPayload } from 'jsonwebtoken'
 import {
   ACCESS_TOKEN_TTL,
@@ -74,8 +74,22 @@ export interface McpAccessTokenPayload extends JwtPayload {
   iat: number
 }
 
+type KeySourceMeta =
+  | {
+      kind: 'file'
+      filePath: string
+      mtimeMs: number
+      ctimeMs: number
+      ino: number
+      size: number
+    }
+  | {
+      kind: 'inline'
+      rawEnv: string
+    }
+
 interface CachedVerificationKey {
-  rawPem: string
+  source: KeySourceMeta
   publicKey: crypto.KeyObject
   publicJwk: PublicJwk
   kid: string
@@ -87,53 +101,32 @@ interface CachedSigningKey extends CachedVerificationKey {
 
 let cachedKey: CachedSigningKey | null = null
 let cachedPreviousKey: CachedVerificationKey | null = null
+let warnedMissingPreviousKeyPath: string | null = null
 
-function loadRawPem(): string {
-  const filePath = process.env.OAUTH_SIGNING_PRIVATE_KEY_FILE
-  if (filePath && filePath.trim()) {
-    try {
-      return fs.readFileSync(filePath.trim(), 'utf8')
-    } catch {
-      throw new OAuthConfigError('OAuth signing key invalid')
-    }
-  }
-
-  const inlinePem = process.env.OAUTH_SIGNING_PRIVATE_KEY
-  if (inlinePem && inlinePem.trim()) {
-    return inlinePem.replace(/\\n/g, '\n')
-  }
-
-  throw new OAuthConfigError('OAuth signing key is not configured')
+function isSameFileSource(
+  source: KeySourceMeta,
+  filePath: string,
+  stat: fs.Stats
+): boolean {
+  return (
+    source.kind === 'file' &&
+    source.filePath === filePath &&
+    source.mtimeMs === stat.mtimeMs &&
+    source.ctimeMs === stat.ctimeMs &&
+    source.ino === stat.ino &&
+    source.size === stat.size
+  )
 }
 
-function loadPreviousRawPem(): string | null {
-  const filePath =
-    process.env.OAUTH_PREVIOUS_SIGNING_KEY_FILE ||
-    process.env.OAUTH_SIGNING_PREVIOUS_KEY_FILE
-  if (filePath && filePath.trim()) {
-    try {
-      return fs.readFileSync(filePath.trim(), 'utf8')
-    } catch {
-      throw new OAuthConfigError('OAuth previous signing key invalid')
-    }
-  }
-
-  const inlinePem =
-    process.env.OAUTH_PREVIOUS_SIGNING_KEY ||
-    process.env.OAUTH_SIGNING_PREVIOUS_KEY
-  if (inlinePem && inlinePem.trim()) {
-    return inlinePem.replace(/\\n/g, '\n')
-  }
-
-  return null
-}
-
-function buildPublicJwk(publicKey: crypto.KeyObject): { publicJwk: PublicJwk; kid: string } {
+function buildPublicJwk(
+  publicKey: crypto.KeyObject,
+  invalidMessage = 'OAuth signing key invalid'
+): { publicJwk: PublicJwk; kid: string } {
   if (
     publicKey.asymmetricKeyType !== 'ec' ||
     publicKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1'
   ) {
-    throw new OAuthConfigError('OAuth signing key invalid')
+    throw new OAuthConfigError(invalidMessage)
   }
 
   const jwk = publicKey.export({ format: 'jwk' }) as {
@@ -144,7 +137,7 @@ function buildPublicJwk(publicKey: crypto.KeyObject): { publicJwk: PublicJwk; ki
   }
 
   if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) {
-    throw new OAuthConfigError('OAuth signing key invalid')
+    throw new OAuthConfigError(invalidMessage)
   }
 
   // RFC 7638 JWK thumbprint for EC key: keys in exact lexicographical order with no whitespace
@@ -164,12 +157,7 @@ function buildPublicJwk(publicKey: crypto.KeyObject): { publicJwk: PublicJwk; ki
   return { publicJwk, kid }
 }
 
-export function getSigningKey(): CachedSigningKey {
-  const rawPem = loadRawPem()
-  if (cachedKey && cachedKey.rawPem === rawPem) {
-    return cachedKey
-  }
-
+function parseSigningKey(rawPem: string, source: KeySourceMeta): CachedSigningKey {
   let privateKey: crypto.KeyObject
   try {
     privateKey = crypto.createPrivateKey(rawPem)
@@ -185,23 +173,12 @@ export function getSigningKey(): CachedSigningKey {
   }
 
   const publicKey = crypto.createPublicKey(privateKey)
-  const { publicJwk, kid } = buildPublicJwk(publicKey)
+  const { publicJwk, kid } = buildPublicJwk(publicKey, 'OAuth signing key invalid')
 
-  cachedKey = { rawPem, privateKey, publicKey, publicJwk, kid }
-  return cachedKey
+  return { source, privateKey, publicKey, publicJwk, kid }
 }
 
-export function getPreviousVerificationKey(): CachedVerificationKey | null {
-  const rawPem = loadPreviousRawPem()
-  if (!rawPem) {
-    cachedPreviousKey = null
-    return null
-  }
-
-  if (cachedPreviousKey && cachedPreviousKey.rawPem === rawPem) {
-    return cachedPreviousKey
-  }
-
+function parseVerificationKey(rawPem: string, source: KeySourceMeta): CachedVerificationKey {
   let publicKey: crypto.KeyObject
   try {
     publicKey = crypto.createPublicKey(rawPem)
@@ -209,9 +186,125 @@ export function getPreviousVerificationKey(): CachedVerificationKey | null {
     throw new OAuthConfigError('OAuth previous signing key invalid')
   }
 
-  const { publicJwk, kid } = buildPublicJwk(publicKey)
-  cachedPreviousKey = { rawPem, publicKey, publicJwk, kid }
-  return cachedPreviousKey
+  const { publicJwk, kid } = buildPublicJwk(publicKey, 'OAuth previous signing key invalid')
+  return { source, publicKey, publicJwk, kid }
+}
+
+export function getSigningKey(): CachedSigningKey {
+  const filePath = process.env.OAUTH_SIGNING_PRIVATE_KEY_FILE?.trim()
+  if (filePath) {
+    try {
+      const stat = fs.statSync(filePath)
+      if (cachedKey && isSameFileSource(cachedKey.source, filePath, stat)) {
+        return cachedKey
+      }
+      const rawPem = fs.readFileSync(filePath, 'utf8')
+      cachedKey = parseSigningKey(rawPem, {
+        kind: 'file',
+        filePath,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        ino: stat.ino,
+        size: stat.size,
+      })
+      return cachedKey
+    } catch {
+      if (
+        cachedKey?.source.kind === 'file' &&
+        cachedKey.source.filePath === filePath
+      ) {
+        console.warn(
+          'OAuth signing key file temporarily unreadable or invalid during rotation; using cached key'
+        )
+        return cachedKey
+      }
+      throw new OAuthConfigError('OAuth signing key invalid')
+    }
+  }
+
+  const inlinePem = process.env.OAUTH_SIGNING_PRIVATE_KEY?.trim()
+  if (inlinePem) {
+    if (
+      cachedKey?.source.kind === 'inline' &&
+      cachedKey.source.rawEnv === inlinePem
+    ) {
+      return cachedKey
+    }
+
+    cachedKey = parseSigningKey(inlinePem.replace(/\\n/g, '\n'), {
+      kind: 'inline',
+      rawEnv: inlinePem,
+    })
+    return cachedKey
+  }
+
+  throw new OAuthConfigError('OAuth signing key is not configured')
+}
+
+export function getPreviousVerificationKey(): CachedVerificationKey | null {
+  const rawFilePath =
+    process.env.OAUTH_PREVIOUS_SIGNING_KEY_FILE ||
+    process.env.OAUTH_SIGNING_PREVIOUS_KEY_FILE
+  const filePath = rawFilePath?.trim()
+
+  if (filePath) {
+    try {
+      const stat = fs.statSync(filePath)
+      if (cachedPreviousKey && isSameFileSource(cachedPreviousKey.source, filePath, stat)) {
+        return cachedPreviousKey
+      }
+      const rawPem = fs.readFileSync(filePath, 'utf8')
+      warnedMissingPreviousKeyPath = null
+      cachedPreviousKey = parseVerificationKey(rawPem, {
+        kind: 'file',
+        filePath,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        ino: stat.ino,
+        size: stat.size,
+      })
+      return cachedPreviousKey
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code
+      if (code === 'ENOENT') {
+        if (warnedMissingPreviousKeyPath !== filePath) {
+          warnedMissingPreviousKeyPath = filePath
+          console.warn(
+            'OAuth previous signing key file not found; proceeding with primary signing key only'
+          )
+        }
+      } else {
+        console.warn(
+          'OAuth previous signing key file empty, unreadable, or invalid; proceeding with primary signing key only'
+        )
+      }
+      cachedPreviousKey = null
+      return null
+    }
+  }
+
+  const rawInline =
+    process.env.OAUTH_PREVIOUS_SIGNING_KEY ||
+    process.env.OAUTH_SIGNING_PREVIOUS_KEY
+  const inlinePem = rawInline?.trim()
+
+  if (inlinePem) {
+    if (
+      cachedPreviousKey?.source.kind === 'inline' &&
+      cachedPreviousKey.source.rawEnv === inlinePem
+    ) {
+      return cachedPreviousKey
+    }
+
+    cachedPreviousKey = parseVerificationKey(inlinePem.replace(/\\n/g, '\n'), {
+      kind: 'inline',
+      rawEnv: inlinePem,
+    })
+    return cachedPreviousKey
+  }
+
+  cachedPreviousKey = null
+  return null
 }
 
 export function getPublicJwks(): { keys: PublicJwk[] } {
