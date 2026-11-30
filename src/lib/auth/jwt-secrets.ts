@@ -78,3 +78,11 @@ export function getJwtSecret(): string {
 export function getJwtRefreshSecret(): string {
   return resolve('refresh', ['JWT_REFRESH_SECRET', 'REFRESH_TOKEN_SECRET'])
 }
+
+/**
+ * `tokenUse` claim on API tokens issued by OAuth token exchange. They are
+ * signed with the same secret as the browser session's `accessToken`, so this
+ * claim is the only way to tell them apart: the shared sign-in check accepts
+ * such a token from the `Authorization` header only, never from the cookie.
+ */
+export const API_TOKEN_USE = 'api'

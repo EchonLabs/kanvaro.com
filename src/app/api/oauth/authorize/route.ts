@@ -122,6 +122,8 @@ export async function POST(request: NextRequest) {
 
     // Cookie-only: consent must come from the browser session, never from an
     // API token, or a short-lived token could be traded for a refresh token.
+    // The Bearer header is ignored here, and the shared check refuses an API
+    // token (`tokenUse: 'api'`) sent in the `accessToken` cookie instead.
     const auth = await authenticateUserWithDocument({ allowBearer: false })
 
     if ('error' in auth && auth.status >= 500) {

@@ -2,7 +2,7 @@ import connectDB from '@/lib/db-config'
 import { User } from '@/models/User'
 import jwt from 'jsonwebtoken'
 import { cookies, headers } from 'next/headers'
-import { getJwtSecret, getJwtRefreshSecret } from '@/lib/auth/jwt-secrets'
+import { API_TOKEN_USE, getJwtSecret, getJwtRefreshSecret } from '@/lib/auth/jwt-secrets'
 
 /**
  * The authenticated caller, as every route sees them.
@@ -45,7 +45,9 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
  *
  * `allowBearer: false` makes the check cookie-only: the browser session counts,
  * an `Authorization: Bearer` header is ignored. The OAuth consent endpoint uses
- * this so an API token can never approve a new authorization.
+ * this so an API token can never approve a new authorization. That relies on
+ * the cookie also refusing API tokens (the `tokenUse` claim, checked below):
+ * without it, the same token could be sent as `Cookie: accessToken=…`.
  */
 export async function authenticateUserWithDocument(
   options: { allowBearer?: boolean } = {}
@@ -84,6 +86,12 @@ export async function authenticateUserWithDocument(
     if (effectiveAccessToken) {
       try {
         const decoded = jwt.verify(effectiveAccessToken, getJwtSecret()) as any
+        // An API token (from OAuth token exchange) is valid only as a Bearer
+        // header. In the cookie it is treated as an invalid session token, so
+        // it can't pass as a browser session.
+        if (!bearerToken && decoded?.tokenUse === API_TOKEN_USE) {
+          throw new Error('API token sent as the session cookie')
+        }
         const user = await User.findById(decoded.userId)
         if (user && user.isActive) {
           document = user
