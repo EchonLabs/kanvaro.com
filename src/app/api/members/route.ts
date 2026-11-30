@@ -12,6 +12,7 @@ import { Role } from '@/lib/permissions/permission-definitions'
 import { convertOpenAllocationsToCarryForward } from '@/lib/standup/carry-forward-service'
 import { canChangeRoleOf, canGrantSystemRole, canManageRoles, isAdminRole } from '@/lib/permissions/role-grant-policy'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { revokeAllForUser } from '@/lib/oauth'
 
 /** Fields the edit-member form and the project team tab send. Nothing else is saved. */
 const EDITABLE_FIELDS = ['firstName', 'lastName', 'memberId', 'isActive', 'hourlyRate', 'role'] as const
@@ -268,16 +269,36 @@ export async function PUT(request: NextRequest) {
         { status: 400 }
       )
     }
-    if (updates.lastName !== undefined && updates.lastName.trim().length < 2) {
+    if (updates.lastName !== undefined && String(updates.lastName).trim().length < 2) {
       return NextResponse.json(
         { error: 'Last name must be at least 2 characters' },
         { status: 400 }
       )
     }
+    if (
+      updates.hourlyRate !== undefined &&
+      (typeof updates.hourlyRate !== 'number' || !Number.isFinite(updates.hourlyRate) || updates.hourlyRate < 0)
+    ) {
+      return NextResponse.json(
+        { error: 'Hourly rate must be a non-negative number' },
+        { status: 400 }
+      )
+    }
 
-    // Update member
+    const wasActive = member.isActive
     Object.assign(member, updates)
     await member.save()
+
+    if (wasActive && member.isActive === false) {
+      try {
+        await revokeAllForUser(member._id.toString())
+      } catch (revokeError) {
+        console.error(
+          'Failed to revoke OAuth tokens on user deactivation:',
+          revokeError instanceof Error ? revokeError.message : 'Unknown error'
+        )
+      }
+    }
 
     // If hourlyRate was updated, propagate to all projects where this user is a team member
     if (updates.hourlyRate !== undefined) {
@@ -303,6 +324,12 @@ export async function PUT(request: NextRequest) {
     })
 
   } catch (error) {
+    if ((error as { name?: string })?.name === 'ValidationError') {
+      return NextResponse.json(
+        { error: 'Invalid member update data' },
+        { status: 400 }
+      )
+    }
     console.error('Update member error:', error)
     return NextResponse.json(
       { error: 'Internal server error' },
