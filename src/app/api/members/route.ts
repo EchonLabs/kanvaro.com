@@ -195,11 +195,15 @@ export async function PUT(request: NextRequest) {
 
     const { memberId, updates: rawUpdates } = await request.json()
 
+    if (!rawUpdates || typeof rawUpdates !== 'object' || Array.isArray(rawUpdates)) {
+      return NextResponse.json({ error: 'Invalid updates payload' }, { status: 400 })
+    }
+
     // Only known fields are saved (F1/F7: this used to Object.assign the raw
     // body, so a caller could set password, organization or anything else).
     const updates: Record<string, any> = {}
     for (const field of EDITABLE_FIELDS) {
-      if (rawUpdates && rawUpdates[field] !== undefined) updates[field] = rawUpdates[field]
+      if (rawUpdates[field] !== undefined) updates[field] = rawUpdates[field]
     }
 
     // Check if user has permission to update members (loaded once)
@@ -263,7 +267,7 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    if (updates.firstName !== undefined && updates.firstName.trim().length < 2) {
+    if (updates.firstName !== undefined && String(updates.firstName).trim().length < 2) {
       return NextResponse.json(
         { error: 'First name must be at least 2 characters' },
         { status: 400 }
