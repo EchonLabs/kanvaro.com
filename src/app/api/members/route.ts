@@ -204,32 +204,59 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    if (member.role === 'admin') {
-      const canManageAdminUsers = await PermissionService.hasPermission(userId, Permission.USER_MANAGE_ROLES)
-      if (!canManageAdminUsers) {
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      return NextResponse.json(
+        { error: 'Invalid updates payload' },
+        { status: 400 }
+      )
+    }
+
+    const isRoleChanging = updates.role !== undefined && updates.role !== member.role
+    if (member.role === 'admin' || isRoleChanging) {
+      const canManageRoles = await PermissionService.hasPermission(userId, Permission.USER_MANAGE_ROLES)
+      if (!canManageRoles) {
         return NextResponse.json(
-          { error: 'You do not have permission to edit administrator accounts' },
+          {
+            error:
+              member.role === 'admin'
+                ? 'You do not have permission to edit administrator accounts'
+                : 'You do not have permission to change member roles',
+          },
           { status: 403 }
         )
       }
     }
 
-    if (updates.firstName !== undefined && updates.firstName.trim().length < 2) {
+    if (updates.firstName !== undefined && String(updates.firstName).trim().length < 2) {
       return NextResponse.json(
         { error: 'First name must be at least 2 characters' },
         { status: 400 }
       )
     }
-    if (updates.lastName !== undefined && updates.lastName.trim().length < 2) {
+    if (updates.lastName !== undefined && String(updates.lastName).trim().length < 2) {
       return NextResponse.json(
         { error: 'Last name must be at least 2 characters' },
         { status: 400 }
       )
     }
+    if (
+      updates.hourlyRate !== undefined &&
+      (typeof updates.hourlyRate !== 'number' || !Number.isFinite(updates.hourlyRate) || updates.hourlyRate < 0)
+    ) {
+      return NextResponse.json(
+        { error: 'Hourly rate must be a non-negative number' },
+        { status: 400 }
+      )
+    }
 
-    // Update member
+    // Update only allowlisted member fields
     const wasActive = member.isActive
-    Object.assign(member, updates)
+    const allowedFields = ['firstName', 'lastName', 'role', 'memberId', 'isActive', 'hourlyRate'] as const
+    for (const field of allowedFields) {
+      if (updates[field] !== undefined) {
+        ;(member as any)[field] = updates[field]
+      }
+    }
     await member.save()
 
     if (wasActive && member.isActive === false) {
@@ -267,6 +294,12 @@ export async function PUT(request: NextRequest) {
     })
 
   } catch (error) {
+    if ((error as { name?: string })?.name === 'ValidationError') {
+      return NextResponse.json(
+        { error: 'Invalid member update data' },
+        { status: 400 }
+      )
+    }
     console.error('Update member error:', error)
     return NextResponse.json(
       { error: 'Internal server error' },
