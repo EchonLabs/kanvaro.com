@@ -19,6 +19,38 @@ import { hoursToMinutes, minutes, type Minutes } from './minutes'
 export const ESTIMATE_UNITS = ['story_points', 'hours'] as const
 export type EstimateUnit = typeof ESTIMATE_UNITS[number]
 
+/**
+ * The unit a stored stand-up settings record means.
+ *
+ * New records always store a unit: the schema default (`hours`) is applied
+ * when the document is created. A record with no unit was therefore saved
+ * before the field existed, when every project estimated in story points —
+ * so a missing value reads as `story_points`, not as the new default. This
+ * keeps old projects on points whether or not
+ * `scripts/migrate-estimation-unit.js` has run yet, so deploy order does not
+ * matter. Pass `null` when there is no settings record at all: such a project
+ * gets the default for new projects.
+ */
+export function storedProjectEstimationUnit(
+  settings: { estimationUnit?: EstimateUnit | null } | null | undefined
+): EstimateUnit | undefined {
+  if (!settings) return undefined
+  return settings.estimationUnit ?? 'story_points'
+}
+
+/**
+ * The unit a stored poker session means. Same reasoning as
+ * {@link storedProjectEstimationUnit}, except that a session voted on the
+ * hours deck always meant hours — that deck has no points reading.
+ */
+export function storedSessionEstimationUnit(session: {
+  estimationUnit?: EstimateUnit | null
+  deckType?: string | null
+}): EstimateUnit {
+  if (session.estimationUnit) return session.estimationUnit
+  return session.deckType === 'hours' ? 'hours' : 'story_points'
+}
+
 export const ESTIMATE_METHODS = ['poker', 'manual'] as const
 export type EstimateMethod = typeof ESTIMATE_METHODS[number]
 

@@ -27,6 +27,7 @@ import {
   formatEstimate,
   type DeckType
 } from '@/lib/standup/poker'
+import { storedSessionEstimationUnit } from '@/lib/standup/estimates'
 import { cn } from '@/lib/utils'
 
 interface ResultVote {
@@ -115,12 +116,14 @@ export function PokerResultsModal({
     }
   }, [open, sessionId, notify])
 
-  const estimationUnit = data?.estimationUnit ?? 'hours'
+  // The server fills in the unit of a session saved before the field existed;
+  // the same rule applies here so a missing value never reads as hours.
+  const estimationUnit = data ? storedSessionEstimationUnit(data) : 'hours'
   const unit = estimationUnit === 'hours' ? 'h' : ' pts'
   const toHours = useCallback(
     (value: number) =>
-      data?.estimationUnit === 'story_points' ? value * (data?.pointsToHours ?? 0) : value,
-    [data?.estimationUnit, data?.pointsToHours]
+      estimationUnit === 'story_points' ? value * (data?.pointsToHours ?? 0) : value,
+    [estimationUnit, data?.pointsToHours]
   )
   /** `null` under hours: the value already is the time, so there is nothing to convert. */
   const conversionOf = useCallback(

@@ -221,8 +221,11 @@ const ProjectStandupSettingsSchema = new Schema<IProjectStandupSettings>(
 
     // Hours is the default for new projects: a team votes in the time it
     // expects the work to take unless it opts into story points. Records saved
-    // before this field existed meant story points; they are backfilled by
-    // scripts/migrate-estimation-unit.js, which must run before deploying.
+    // before this field existed meant story points. Every read goes through
+    // `storedProjectEstimationUnit` on a lean document, which reads a missing
+    // value as story points, so nothing depends on the backfill
+    // (scripts/migrate-estimation-unit.js) having run. Do not read this field
+    // from a hydrated document: Mongoose would fill in `hours` for old records.
     estimationUnit: { type: String, enum: [...ESTIMATE_UNITS], default: 'hours' },
     pointsToHours: { type: Number, default: 4, min: 0.5, max: 40 },
 

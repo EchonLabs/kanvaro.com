@@ -96,7 +96,11 @@ const PokerSessionSchema = new Schema<IPokerSession>(
 
     status: { type: String, enum: [...POKER_SESSION_STATUSES], default: 'open' },
     deckType: { type: String, enum: [...DECK_TYPES], default: 'fibonacci' },
-    estimationUnit: { type: String, enum: [...ESTIMATE_UNITS], default: 'hours' },
+    // No default on purpose: the create route always stores the resolved unit,
+    // and a session saved before this field existed meant story points (see
+    // `storedSessionEstimationUnit`). A default would be applied when an old
+    // session is loaded and silently read its point votes as hours.
+    estimationUnit: { type: String, enum: [...ESTIMATE_UNITS] },
     pointsToHours: { type: Number, default: 4, min: 0.5, max: 40 },
     allowRevote: { type: Boolean, default: true },
     autoRevealOnAllVoted: { type: Boolean, default: true },

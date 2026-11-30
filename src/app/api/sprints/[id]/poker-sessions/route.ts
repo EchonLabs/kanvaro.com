@@ -11,7 +11,7 @@ import { Task } from '@/models/Task'
 import { broadcastUserEvent } from '@/lib/notification-broadcaster'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { StandupError } from '@/lib/standup/errors'
-import { type EstimateUnit } from '@/lib/standup/estimates'
+import { storedProjectEstimationUnit, type EstimateUnit } from '@/lib/standup/estimates'
 import {
   assertLateAdditionReason,
   isPastPlanning,
@@ -76,11 +76,12 @@ export const POST = withSprintPermission(
       .lean()
 
     // The planning screen sends neither, so the project's unit decides whether
-    // a card is points (multiplied by `pointsToHours`) or hours as voted.
+    // a card is points (multiplied by `pointsToHours`) or hours as voted. A
+    // settings record saved before the unit existed means story points.
     const { deckType, estimationUnit } = resolveEstimationSetup({
       deckType: body.deckType,
       estimationUnit: body.estimationUnit,
-      projectUnit: (settings as any)?.estimationUnit
+      projectUnit: storedProjectEstimationUnit(settings as any)
     })
 
     // A sprint past planning makes this a late-addition round (E14): it needs a

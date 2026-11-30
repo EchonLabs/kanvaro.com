@@ -115,13 +115,13 @@ describe('POST /api/sprints/:id/poker-sessions â€” estimation unit', () => 
     )
   })
 
-  it('defaults to hours for a project saved before the unit existed', async () => {
+  it('runs in story points for a project saved before the unit existed', async () => {
     const { POST, create } = loadRoute({ settings: { pointsToHours: 4 } })
 
     await post(POST, { taskIds: ['task-1'] })
 
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ estimationUnit: 'hours', deckType: 'fibonacci' })
+      expect.objectContaining({ estimationUnit: 'story_points', deckType: 'fibonacci' })
     )
   })
 

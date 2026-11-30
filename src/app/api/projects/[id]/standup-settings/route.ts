@@ -14,7 +14,7 @@ import { Permission } from '@/lib/permissions/permission-definitions'
 import { auditSnapshot, recordAudit } from '@/lib/standup/audit'
 import { listUnattendedCeremonies } from '@/lib/standup/ceremonies'
 import { StandupError } from '@/lib/standup/errors'
-import { ESTIMATE_UNITS } from '@/lib/standup/estimates'
+import { ESTIMATE_UNITS, storedProjectEstimationUnit } from '@/lib/standup/estimates'
 import { hoursToMinutes, minutesToHours } from '@/lib/standup/minutes'
 import { ok, readJson, withStandupPermission } from '@/lib/standup/route-helpers'
 
@@ -156,9 +156,11 @@ function serialise(settings: any) {
     project: settings.project?.toString(),
     organization: settings.organization?.toString(),
     defaultFacilitator: settings.defaultFacilitator?.toString(),
-    // Lean reads skip schema defaults, and documents saved before the unit
-    // existed have none — the screen would show neither option selected.
-    estimationUnit: settings.estimationUnit ?? 'hours',
+    // Lean reads skip schema defaults, and a document saved before the unit
+    // existed has none. It meant story points, so it reads as story points —
+    // showing Hours here would turn an old points project into an hours one
+    // the next time the PM saved any other field.
+    estimationUnit: storedProjectEstimationUnit(settings),
     legacySprintFlow: settings.legacySprintFlow ?? false,
     // Read-only display conveniences (§17.1).
     underToleranceHours: minutesToHours(settings.underToleranceMinutes ?? 15),

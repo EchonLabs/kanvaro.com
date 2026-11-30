@@ -35,7 +35,9 @@ describe('PokerSession defaults — PLN-10', () => {
     const session = await createSession()
 
     expect(session.deckType).toBe('fibonacci')
-    expect(session.estimationUnit).toBe('hours')
+    // No schema default: the create route always stores the resolved unit, and
+    // a default would make an old story-points session load as hours.
+    expect(session.estimationUnit).toBeUndefined()
     expect(session.consensusRule).toBe('facilitator_decides')
     expect(session.pointsToHours).toBe(4)
     expect(session.allowRevote).toBe(true)

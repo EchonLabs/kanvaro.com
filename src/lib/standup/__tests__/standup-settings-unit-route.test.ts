@@ -129,12 +129,14 @@ describe('standup-settings route â€” estimation unit', () => {
     expect(body.data.settings.estimationUnit).toBe('hours')
   })
 
-  it('reports hours for a document saved before the unit existed', async () => {
+  it('reports story points for a document saved before the unit existed', async () => {
+    // Before the field existed every project estimated in points. Showing
+    // Hours would switch the project the next time the PM saved anything.
     const { GET } = loadRoute({ stored: { _id: 'settings-1', pointsToHours: 4 } })
 
     const body = await (await get(GET)).json()
 
-    expect(body.data.settings.estimationUnit).toBe('hours')
+    expect(body.data.settings.estimationUnit).toBe('story_points')
   })
 
   it('reports the stored unit', async () => {
