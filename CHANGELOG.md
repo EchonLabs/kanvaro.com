@@ -1,3 +1,45 @@
+# [1.53.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.52.0...v1.53.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* align mobile Sprint Events permission with the sidebar ([86a8bca](https://github.com/EchonLabs/kanvaro.com/commit/86a8bca6c586343fba540bb22aaee096b27cc578))
+* auto-join functionality for poker sessions via invite popup ([e1386d0](https://github.com/EchonLabs/kanvaro.com/commit/e1386d0ac382538179c189b754c4b5e68e8397df))
+* backfill story points on standup settings and poker sessions saved before the estimation unit existed ([1eee4a9](https://github.com/EchonLabs/kanvaro.com/commit/1eee4a972269a811d5c3ae11504853a00c10c847))
+* centralized timezone management across organization settings and working calendars ([7853fcc](https://github.com/EchonLabs/kanvaro.com/commit/7853fcc324c2d138ce1c2182e641217943384ecc))
+* ensure modal closes for all participants when the session is completed ([f9954c7](https://github.com/EchonLabs/kanvaro.com/commit/f9954c777eff99a7c126efadb8d8ab718df88a39))
+* implement standup sprint events in sidebar and mobile menu navigation ([2729ef0](https://github.com/EchonLabs/kanvaro.com/commit/2729ef0bd6f27d28f56a73cfb805c25a34cad043))
+* keep holiday CSV import retryable and name new calendars in a dialog ([50ec9e2](https://github.com/EchonLabs/kanvaro.com/commit/50ec9e2cc9ee6b44ca730e212cc799ef03d219c3))
+* match timezone search by substring instead of fuzzy letters ([c7456d3](https://github.com/EchonLabs/kanvaro.com/commit/c7456d338697980e046daadfcc8ea9f8ce4f0f1d))
+* offer every IANA timezone in org and project settings ([f7f0dce](https://github.com/EchonLabs/kanvaro.com/commit/f7f0dce88e81e024f29d3abd0a8b708b591bb965))
+* **organization:** let a legacy timezone through unchanged saves ([23960f1](https://github.com/EchonLabs/kanvaro.com/commit/23960f162111b6df2f0a5756e4c9524c09f4b79a))
+* read previous org timezone in the same write that changes it ([618f1ba](https://github.com/EchonLabs/kanvaro.com/commit/618f1bab8c25d1ea995581a7462d9dd7b20e082f))
+* **sprints:** close planning and poker on a legacy sprint start ([e327684](https://github.com/EchonLabs/kanvaro.com/commit/e32768483cfd49e1e9074ccfa01df9d2e89e80ff))
+* **standup:** fill in legacy units on the sprint poker session list ([76bf98e](https://github.com/EchonLabs/kanvaro.com/commit/76bf98e1746e24b0931b7087bec81ecf085e0d59))
+* **standup:** read a missing estimation unit as story points ([19c61ac](https://github.com/EchonLabs/kanvaro.com/commit/19c61acf88b2b8c070b94f815563566671fc4b26))
+* **standup:** strip stale poker invites and drop repeat calendar reads ([abfcc8c](https://github.com/EchonLabs/kanvaro.com/commit/abfcc8c0046bd6f37353234ae0ede60c6daf923d))
+* store the org timezone in its standard spelling so lowercase zones still match ([5fbde34](https://github.com/EchonLabs/kanvaro.com/commit/5fbde34024312c2ef5da4a3600f3536fd298e809))
+* strip the joinPoker param once the page has loaded, even when the round has ended ([a71008d](https://github.com/EchonLabs/kanvaro.com/commit/a71008db85e97c862a6075fcf5753b7a5c573d22))
+* task management by updating status handling during sprint task movement ([c522b1e](https://github.com/EchonLabs/kanvaro.com/commit/c522b1e3ffa51e1b97de7ccf05667b2c2f2d39c8))
+* validate the org timezone and only move the org calendar with it, with an audit entry ([f0b6d3a](https://github.com/EchonLabs/kanvaro.com/commit/f0b6d3a63a09664d40359d9cc9e97ebfcaf87d0d))
+
+
+### Features
+
+* add legacy sprint flow support in project settings and sprint start logic ([82abc29](https://github.com/EchonLabs/kanvaro.com/commit/82abc29db7e62631c73bb0558ea237491139851c))
+* default estimation unit to hours ([55da3ff](https://github.com/EchonLabs/kanvaro.com/commit/55da3ff9bd49a4f87744e282033f1ade9200b6b7))
+* enhance page header layout and project selection styling in Sprint Analytics ([367b5e1](https://github.com/EchonLabs/kanvaro.com/commit/367b5e1966b714c35a3c58be6bf939fb20f8de3d))
+* implement CSV import functionality for holiday calendars and add corresponding tests ([015f26b](https://github.com/EchonLabs/kanvaro.com/commit/015f26b6aa0394398aa2698823fdb2320c914d52))
+* implement legacy sprint flow functionality in tests ([2b4520a](https://github.com/EchonLabs/kanvaro.com/commit/2b4520acf2423cb958a31ba3fe1ec6af507d04d1))
+* implement legacy sprint flow option to skip planning sessions ([88db267](https://github.com/EchonLabs/kanvaro.com/commit/88db267af79e7d99cd16f6aeac4a470c3fc253d4))
+* inherit org timezone and day length for unconfigured projects ([8ab1d50](https://github.com/EchonLabs/kanvaro.com/commit/8ab1d50a24542e660556e1588e8f77f445859792))
+* searchable timezone picker for organisation, setup and working calendar settings ([5a1dcd4](https://github.com/EchonLabs/kanvaro.com/commit/5a1dcd4b60be565a655944c407991310904c3faa))
+
+
+### Performance Improvements
+
+* resolve a project's inherited calendar zone from its own org without reloading settings ([307ac23](https://github.com/EchonLabs/kanvaro.com/commit/307ac2342804bf1b83077b47b4bf452fefcce0c2))
+
 # [1.52.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.51.0...v1.52.0) (2026-11-16)
 
 
