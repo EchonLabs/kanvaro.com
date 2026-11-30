@@ -42,10 +42,15 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
  * `authenticateUser`, plus the user document it already loaded. For routes
  * that need more of the user than `AuthUser` (GET /api/auth/me), so they don't
  * load the same user a second time.
+ *
+ * `allowBearer: false` makes the check cookie-only: the browser session counts,
+ * an `Authorization: Bearer` header is ignored. The OAuth consent endpoint uses
+ * this so an API token can never approve a new authorization.
  */
-export async function authenticateUserWithDocument(): Promise<
-  { user: AuthUser; document: any } | { error: string; status: number }
-> {
+export async function authenticateUserWithDocument(
+  options: { allowBearer?: boolean } = {}
+): Promise<{ user: AuthUser; document: any } | { error: string; status: number }> {
+  const { allowBearer = true } = options
   try {
     // Read both secrets first: a misconfigured production server must surface
     // here (logged, 500), not be swallowed by the token fallback logic below.
@@ -57,7 +62,7 @@ export async function authenticateUserWithDocument(): Promise<
     const cookieStore = cookies()
     const headerStore = headers()
     const authorization = headerStore.get('authorization') || headerStore.get('Authorization')
-    const bearerToken = authorization?.startsWith('Bearer ')
+    const bearerToken = allowBearer && authorization?.startsWith('Bearer ')
       ? authorization.slice('Bearer '.length).trim()
       : undefined
 
