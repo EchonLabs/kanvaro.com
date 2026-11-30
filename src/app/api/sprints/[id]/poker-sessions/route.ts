@@ -11,7 +11,11 @@ import { Task } from '@/models/Task'
 import { broadcastUserEvent } from '@/lib/notification-broadcaster'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { StandupError } from '@/lib/standup/errors'
-import { storedProjectEstimationUnit, type EstimateUnit } from '@/lib/standup/estimates'
+import {
+  storedProjectEstimationUnit,
+  storedSessionEstimationUnit,
+  type EstimateUnit
+} from '@/lib/standup/estimates'
 import {
   assertLateAdditionReason,
   isPastPlanning,
@@ -36,7 +40,15 @@ export const GET = withSprintPermission(
       .limit(20)
       .lean()
 
-    return ok({ sessions })
+    // The planning and sprint pages hand these straight to the poker modal. A
+    // session saved before the unit existed has none stored; fill in what it
+    // meant, the same way the single-session routes do.
+    return ok({
+      sessions: (sessions as any[]).map((session) => ({
+        ...session,
+        estimationUnit: storedSessionEstimationUnit(session)
+      }))
+    })
   }
 )
 
