@@ -37,7 +37,7 @@ This guide explains how to deploy Kanvaro using Docker Compose.
    # Authentication Secrets (Generate secure random strings)
    JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
    JWT_EXPIRES_IN=7d
-   REFRESH_TOKEN_SECRET=your-refresh-token-secret-change-this-in-production
+   JWT_REFRESH_SECRET=your-refresh-token-secret-change-this-in-production
    ```
 
    **Note:** No database credentials or SMTP configuration are needed in the environment file. All database and email configuration is handled through the setup wizard UI.
@@ -84,7 +84,7 @@ The setup interface uses `localhost` as a user-friendly input, but the applicati
 
 ### Required Variables:
 - `JWT_SECRET`: Secret key for JWT tokens
-- `REFRESH_TOKEN_SECRET`: Secret key for refresh tokens
+- `JWT_REFRESH_SECRET`: Secret key for refresh tokens
 
 ### Optional Variables:
 - `SMTP_*`: Email configuration for notifications

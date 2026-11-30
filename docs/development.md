@@ -57,7 +57,7 @@ NODE_ENV=development
 MONGODB_URI=mongodb://localhost:27017/kanvaro_dev
 JWT_SECRET=dev-jwt-secret-key
 JWT_EXPIRES_IN=7d
-REFRESH_TOKEN_SECRET=dev-refresh-secret
+JWT_REFRESH_SECRET=dev-refresh-secret
 PORT=3000
 HOST=localhost
 ```
