@@ -60,29 +60,40 @@ async function resolveAuthenticatedUser() {
   return null
 }
 
-function isOriginValid(request: NextRequest): boolean {
-  const origin = request.headers.get('origin')
-  if (!origin) return true
-  const host = request.headers.get('host')
-  if (!host) return false
-  try {
-    return new URL(origin).host === host
-  } catch {
+function getMimeEssence(contentType: string | null): string {
+  return (contentType ?? '').split(';')[0].trim().toLowerCase()
+}
+
+function isOriginValid(request: NextRequest, requireSameOriginProof: boolean): boolean {
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase()
+  if (secFetchSite && secFetchSite !== 'same-origin') {
     return false
   }
+
+  const origin = request.headers.get('origin')?.trim()
+  if (origin) {
+    const host = request.headers.get('host')?.trim()
+    if (!host) return false
+    try {
+      return new URL(origin).host === host
+    } catch {
+      return false
+    }
+  }
+
+  return !requireSameOriginProof || secFetchSite === 'same-origin'
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const contentType = (request.headers.get('content-type') || '').toLowerCase()
-    if (!contentType.includes('application/json')) {
+    if (getMimeEssence(request.headers.get('content-type')) !== 'application/json') {
       return NextResponse.json(
         { error: 'Content-Type must be application/json' },
         { status: 415, headers: NO_STORE_HEADERS }
       )
     }
 
-    if (!isOriginValid(request)) {
+    if (!isOriginValid(request, false)) {
       return NextResponse.json(
         { error: 'Invalid request origin' },
         { status: 403, headers: NO_STORE_HEADERS }
@@ -102,6 +113,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Invalid action', validParams: false },
         { status: 400, headers: NO_STORE_HEADERS }
+      )
+    }
+
+    if (action === 'approve' && !isOriginValid(request, true)) {
+      return NextResponse.json(
+        { error: 'Invalid request origin' },
+        { status: 403, headers: NO_STORE_HEADERS }
       )
     }
 
