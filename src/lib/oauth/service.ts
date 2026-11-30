@@ -11,6 +11,7 @@ import {
   CODE_TTL,
   MCP_SERVER_CLIENT_ID,
   OAuthClientConfig,
+  REFRESH_REUSE_GRACE_MS,
   REFRESH_TOKEN_TTL,
   SCOPE,
   getClient,
@@ -416,7 +417,61 @@ export async function issueAuthorizationCode(params: {
   return code
 }
 
+const MAX_ROTATION_GRACE_ENTRIES = 1000
+
+export interface RefreshRotationResult {
+  access_token: string
+  token_type: 'Bearer'
+  expires_in: number
+  refresh_token: string
+  scope: string
+}
+
+interface CachedRotationEntry {
+  familyId: string
+  userId: string
+  successorTokenHash: string
+  accessToken: string
+  accessTokenExpiresAtMs: number
+  refreshToken: string
+  scope: string
+  graceExpiresAtMs: number
+}
+
+const recentRotationCache = new Map<string, CachedRotationEntry>()
+const inflightRotations = new Map<string, Promise<RefreshRotationResult>>()
+
+function pruneRotationCache(nowMs: number): void {
+  const expiredKeys: string[] = []
+  recentRotationCache.forEach((entry, key) => {
+    if (entry.graceExpiresAtMs <= nowMs || entry.accessTokenExpiresAtMs <= nowMs) {
+      expiredKeys.push(key)
+    }
+  })
+  for (const key of expiredKeys) {
+    recentRotationCache.delete(key)
+  }
+  while (recentRotationCache.size >= MAX_ROTATION_GRACE_ENTRIES) {
+    const oldestKey = recentRotationCache.keys().next().value
+    if (oldestKey === undefined) break
+    recentRotationCache.delete(oldestKey)
+  }
+}
+
+function clearRotationCacheByPredicate(predicate: (entry: CachedRotationEntry) => boolean): void {
+  const keys: string[] = []
+  recentRotationCache.forEach((entry, key) => {
+    if (predicate(entry)) {
+      keys.push(key)
+    }
+  })
+  for (const key of keys) {
+    recentRotationCache.delete(key)
+  }
+}
+
 export async function revokeFamily(familyId: string): Promise<void> {
+  clearRotationCacheByPredicate((entry) => entry.familyId === familyId)
   await OAuthRefreshToken.updateMany(
     { familyId, revokedAt: null },
     { $set: { revokedAt: new Date() } }
@@ -424,6 +479,7 @@ export async function revokeFamily(familyId: string): Promise<void> {
 }
 
 export async function revokeAllForUser(userId: string): Promise<void> {
+  clearRotationCacheByPredicate((entry) => entry.userId === userId)
   await OAuthRefreshToken.updateMany(
     { userId, revokedAt: null },
     { $set: { revokedAt: new Date() } }
@@ -531,43 +587,64 @@ export async function redeemAuthorizationCode(params: {
   }
 }
 
-export async function rotateRefreshToken(params: {
-  client: OAuthClientConfig
-  refreshToken: string | null
-  resource?: string | null
-}) {
-  if (!params.refreshToken) {
-    throw new OAuthError('invalid_request', 'refresh_token is required', 400)
-  }
-
-  const tokenHash = sha256Hex(params.refreshToken)
-  const now = new Date()
-
-  const tokenDoc = await OAuthRefreshToken.findOneAndUpdate(
-    {
-      tokenHash,
-      rotatedAt: null,
-      revokedAt: null,
-      expiresAt: { $gt: now },
-    },
-    { $set: { rotatedAt: now } },
-    { new: false }
-  )
-
-  if (!tokenDoc) {
-    const existing = await OAuthRefreshToken.findOne({ tokenHash })
-    if (existing && existing.rotatedAt) {
-      await revokeFamily(existing.familyId)
-    }
+async function handleRotatedTokenReuse(
+  tokenHash: string,
+  familyId: string,
+  rotatedAt: Date,
+  now: Date
+): Promise<RefreshRotationResult> {
+  const nowMs = now.getTime()
+  const elapsedMs = nowMs - rotatedAt.getTime()
+  if (elapsedMs > REFRESH_REUSE_GRACE_MS) {
+    await revokeFamily(familyId)
     throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
   }
 
-  if (tokenDoc.clientId !== params.client.id) {
+  pruneRotationCache(nowMs)
+  const cached = recentRotationCache.get(tokenHash)
+  if (!cached) {
+    throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
+  }
+
+  const successor = await OAuthRefreshToken.findOne({ tokenHash: cached.successorTokenHash })
+  if (!successor || successor.revokedAt || successor.expiresAt <= now) {
+    recentRotationCache.delete(tokenHash)
+    throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
+  }
+
+  if (successor.rotatedAt) {
+    await revokeFamily(familyId)
+    throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
+  }
+
+  const remainingSec = Math.max(1, Math.floor((cached.accessTokenExpiresAtMs - nowMs) / 1000))
+  return {
+    access_token: cached.accessToken,
+    token_type: 'Bearer',
+    expires_in: remainingSec,
+    refresh_token: cached.refreshToken,
+    scope: cached.scope,
+  }
+}
+
+async function executeRefreshRotation(
+  client: OAuthClientConfig,
+  tokenHash: string,
+  requestedResource?: string | null
+): Promise<RefreshRotationResult> {
+  const now = new Date()
+  const tokenDoc = await OAuthRefreshToken.findOne({ tokenHash })
+
+  if (!tokenDoc || tokenDoc.revokedAt || tokenDoc.expiresAt <= now) {
+    throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
+  }
+
+  if (tokenDoc.clientId !== client.id) {
     await revokeFamily(tokenDoc.familyId)
     throw new OAuthError('invalid_grant', 'Client mismatch', 400)
   }
 
-  if (params.resource && normalizeUrl(params.resource) !== tokenDoc.resource) {
+  if (requestedResource && normalizeUrl(requestedResource) !== tokenDoc.resource) {
     throw new OAuthError('invalid_grant', 'resource mismatch', 400)
   }
 
@@ -577,32 +654,97 @@ export async function rotateRefreshToken(params: {
     throw new OAuthError('invalid_grant', 'User not found or inactive', 400)
   }
 
+  if (tokenDoc.rotatedAt) {
+    return handleRotatedTokenReuse(tokenHash, tokenDoc.familyId, tokenDoc.rotatedAt, now)
+  }
+
   const { token: accessToken, expiresIn } = signMcpAccessToken({
     userId: user._id.toString(),
-    clientId: params.client.id,
+    clientId: client.id,
     resource: tokenDoc.resource,
     familyId: tokenDoc.familyId,
   })
 
   const newRefreshToken = randomToken()
+  const newTokenHash = sha256Hex(newRefreshToken)
+  const claimNow = new Date()
+
   await OAuthRefreshToken.create({
-    tokenHash: sha256Hex(newRefreshToken),
+    tokenHash: newTokenHash,
     userId: user._id,
-    clientId: params.client.id,
+    clientId: client.id,
     familyId: tokenDoc.familyId,
     resource: tokenDoc.resource,
     scope: tokenDoc.scope,
-    expiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL * 1000),
+    expiresAt: new Date(claimNow.getTime() + REFRESH_TOKEN_TTL * 1000),
     rotatedAt: null,
     revokedAt: null,
   })
 
+  const claimed = await OAuthRefreshToken.findOneAndUpdate(
+    {
+      _id: tokenDoc._id,
+      rotatedAt: null,
+      revokedAt: null,
+      expiresAt: { $gt: claimNow },
+    },
+    { $set: { rotatedAt: claimNow } },
+    { new: true }
+  )
+
+  if (!claimed) {
+    await OAuthRefreshToken.deleteOne({ tokenHash: newTokenHash })
+    const latest = await OAuthRefreshToken.findById(tokenDoc._id)
+    if (latest?.rotatedAt && !latest.revokedAt) {
+      return handleRotatedTokenReuse(tokenHash, tokenDoc.familyId, latest.rotatedAt, claimNow)
+    }
+    throw new OAuthError('invalid_grant', 'Refresh token is invalid or expired', 400)
+  }
+
+  const claimNowMs = claimNow.getTime()
+  pruneRotationCache(claimNowMs)
+  recentRotationCache.set(tokenHash, {
+    familyId: tokenDoc.familyId,
+    userId: user._id.toString(),
+    successorTokenHash: newTokenHash,
+    accessToken,
+    accessTokenExpiresAtMs: claimNowMs + expiresIn * 1000,
+    refreshToken: newRefreshToken,
+    scope: tokenDoc.scope,
+    graceExpiresAtMs: claimNowMs + REFRESH_REUSE_GRACE_MS,
+  })
+
   return {
     access_token: accessToken,
-    token_type: 'Bearer' as const,
+    token_type: 'Bearer',
     expires_in: expiresIn,
     refresh_token: newRefreshToken,
     scope: tokenDoc.scope,
+  }
+}
+
+export async function rotateRefreshToken(params: {
+  client: OAuthClientConfig
+  refreshToken: string | null
+  resource?: string | null
+}): Promise<RefreshRotationResult> {
+  if (!params.refreshToken) {
+    throw new OAuthError('invalid_request', 'refresh_token is required', 400)
+  }
+
+  const tokenHash = sha256Hex(params.refreshToken)
+  const previous: Promise<unknown> = inflightRotations.get(tokenHash) ?? Promise.resolve()
+  const rotation = previous
+    .catch(() => {})
+    .then(() => executeRefreshRotation(params.client, tokenHash, params.resource))
+  inflightRotations.set(tokenHash, rotation)
+
+  try {
+    return await rotation
+  } finally {
+    if (inflightRotations.get(tokenHash) === rotation) {
+      inflightRotations.delete(tokenHash)
+    }
   }
 }
 
