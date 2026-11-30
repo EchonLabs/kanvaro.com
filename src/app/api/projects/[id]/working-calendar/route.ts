@@ -17,7 +17,7 @@ import { recordAudit, auditSnapshot } from '@/lib/standup/audit'
 import { isValidTimezone } from '@/lib/standup/calendar-dates'
 import { checkHolidayCoverage } from '@/lib/standup/calendar-service'
 import { StandupError } from '@/lib/standup/errors'
-import { loadEffectiveCalendarSettings } from '@/lib/standup/effective-calendar'
+import { resolveInheritedSettings } from '@/lib/standup/effective-calendar'
 import { hoursToMinutes, minutesToHours } from '@/lib/standup/minutes'
 import { notifyCalendarChangeSafely } from '@/lib/standup/notifications'
 import {
@@ -44,33 +44,28 @@ export const GET = withStandupPermission(
     let inherited = false
     if (!calendar) {
       inherited = true
-      const orgCalendar = await WorkingCalendar.findOne({
-        organization: organizationId,
-        scope: 'organization'
-      }).lean()
-
-      const organization = await Organization.findById(organizationId)
-        .select('timezone')
-        .lean()
-
-      calendar = (orgCalendar as any) ?? {
-        workingDaysOfWeek: [1, 2, 3, 4, 5],
-        standardMinutesPerDay: 480,
-        timezone: (organization as any)?.timezone ?? 'UTC',
-        subscribedHolidaySets: [],
-        overrides: []
-      }
+      const [orgCalendar, organization] = await Promise.all([
+        WorkingCalendar.findOne({ organization: organizationId, scope: 'organization' }).lean(),
+        Organization.findById(organizationId).select('timezone').lean()
+      ])
 
       // The org calendar's zone is seeded once and goes stale when Global
       // Settings changes, so the inherited zone and day length are resolved
-      // the same way the working-day resolver resolves them.
-      const effective = (await loadEffectiveCalendarSettings([String(projectId)])).get(String(projectId))
-      if (effective) {
-        calendar = {
-          ...(calendar as any),
-          timezone: effective.timezone,
-          standardMinutesPerDay: effective.standardMinutesPerDay
-        }
+      // by the same rule the working-day resolver uses
+      // (`loadEffectiveCalendarSettings`), from the two documents just read.
+      const effective = resolveInheritedSettings(
+        (organization as any)?.timezone,
+        orgCalendar as any
+      )
+
+      calendar = {
+        ...((orgCalendar as any) ?? {
+          workingDaysOfWeek: [1, 2, 3, 4, 5],
+          subscribedHolidaySets: [],
+          overrides: []
+        }),
+        timezone: effective.timezone,
+        standardMinutesPerDay: effective.standardMinutesPerDay
       }
     }
 

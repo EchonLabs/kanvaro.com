@@ -140,8 +140,12 @@ export function LateAdditionPoker({
 
   // Arriving from the invite popup opens the modal; the "Join" button stays for manual joins.
   // Tasks and the open session are set in the same batch, so the queue resolves its titles.
-  useAutoJoinPoker(openSession?._id, active && sessionsLoaded && !poker, () => {
-    if (!openSession) return
+  // On a sprint that is not active nothing is loaded and nothing can be joined,
+  // so the page counts as ready at once: the hook then strips a stale
+  // `?joinPoker=` (say, from an invite for a sprint completed since) instead
+  // of leaving it in the address bar. Joining itself stays gated on `active`.
+  useAutoJoinPoker(openSession?._id, (sessionsLoaded || !active) && !poker, () => {
+    if (!active || !openSession) return
     setPoker({
       session: openSession,
       cards: deckCards(openSession.deckType as DeckType),

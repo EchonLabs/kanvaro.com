@@ -2604,8 +2604,10 @@ export default function SprintDetailPage() {
 
               {/* E14: tasks added after planning can be estimated with poker.
                   Renders nothing unless the sprint is active and either has
-                  unestimated tasks or a round is already open. */}
-              {canViewSprint && sprint.status === 'active' && (
+                  unestimated tasks or a round is already open. Mounted for
+                  every status so it can strip a stale `?joinPoker=` from an
+                  invite to a sprint that is no longer active. */}
+              {canViewSprint && (
                 <LateAdditionPoker
                   sprintId={sprintId}
                   sprintName={sprint.name}
