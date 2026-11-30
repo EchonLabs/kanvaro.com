@@ -454,6 +454,9 @@ export async function PUT(
         updatePayload.actualEndDate = null
       }
 
+      // Only items in the sprint's own project: a cross-project link made
+      // before the same-project rule must not let a reopen touch another
+      // project's tasks or stories.
       await Promise.all([
         Task.updateMany(
           {
@@ -461,12 +464,13 @@ export async function PUT(
               { sprint: sprintId },
               { _id: { $in: existingSprint.tasks || [] } }
             ],
+            project: sprintProjectId,
             archived: true
           },
           { archived: false }
         ),
         Story.updateMany(
-          { sprint: sprintId, archived: true },
+          { sprint: sprintId, project: sprintProjectId, archived: true },
           { archived: false }
         )
       ])
