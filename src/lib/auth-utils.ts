@@ -1,10 +1,8 @@
 import connectDB from '@/lib/db-config'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 import { User } from '@/models/User'
 import jwt from 'jsonwebtoken'
 import { cookies, headers } from 'next/headers'
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
 
 /**
  * The authenticated caller, as every route sees them.
@@ -37,6 +35,8 @@ export async function withAuth(request: any, handler: (user: AuthUser) => Promis
 
 export async function authenticateUser(): Promise<{ user: AuthUser } | { error: string; status: number }> {
   try {
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     await connectDB()
 
     const cookieStore = cookies()

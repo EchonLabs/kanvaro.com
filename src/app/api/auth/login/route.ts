@@ -5,12 +5,12 @@ import { connectWithStoredConfig, hasDatabaseConfig } from '@/lib/db-config'
 import { User } from '@/models/User'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
 export async function POST(request: Request) {
   try {
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     const { email, password } = await request.json()
 
     if (!email || !password) {

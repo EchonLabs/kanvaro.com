@@ -12,9 +12,7 @@ import jwt from 'jsonwebtoken'
 import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { getOrgLocalDateString, getOrgLocalTimeString, calendarDayDiff, computeEffectivePastTimeLimitDays } from '@/lib/timeTrackingCutoff'
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
 // Super Admin, Admin, and HR bypass the manual-log kill switch, the member sub-setting,
 // and the past-time-limit checks below — same unrestricted set as the single-entry endpoint.
@@ -40,6 +38,8 @@ export async function POST(request: NextRequest) {
   console.log('[Bulk Upload] Starting bulk upload process')
 
   try {
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     await connectDB()
     console.log('[Bulk Upload] Database connected successfully')
 

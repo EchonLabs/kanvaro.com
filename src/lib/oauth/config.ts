@@ -79,17 +79,7 @@ export function getClient(id: string): OAuthClientConfig | null {
   return null
 }
 
-export function getJwtSecret(): string {
-  return (process.env.JWT_SECRET || '').trim() || 'your-secret-key'
-}
-
-export function getJwtRefreshSecret(): string {
-  return (
-    process.env.JWT_REFRESH_SECRET ||
-    process.env.REFRESH_TOKEN_SECRET ||
-    ''
-  ).trim() || 'your-refresh-secret-key'
-}
+export { getJwtSecret, getJwtRefreshSecret } from '../jwt-secrets'
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
