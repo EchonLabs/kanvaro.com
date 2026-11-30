@@ -7,7 +7,9 @@ import {
   buildRevision,
   deriveEstimateMinutes,
   isEstimateLocked,
-  projectedTotalMinutes
+  projectedTotalMinutes,
+  storedProjectEstimationUnit,
+  storedSessionEstimationUnit
 } from '../estimates'
 
 describe('deriveEstimateMinutes — PLN-13', () => {
@@ -153,5 +155,32 @@ describe('isEstimateLocked — DAT-6', () => {
 
   it('is locked once stamped', () => {
     expect(isEstimateLocked({ estimateLockedAt: new Date() })).toBe(true)
+  })
+})
+
+describe('stored estimation units — records saved before the field existed', () => {
+  it('reads a settings record with no unit as story points, not the new default', () => {
+    expect(storedProjectEstimationUnit({})).toBe('story_points')
+    expect(storedProjectEstimationUnit({ estimationUnit: null })).toBe('story_points')
+  })
+
+  it('keeps a stored project unit', () => {
+    expect(storedProjectEstimationUnit({ estimationUnit: 'hours' })).toBe('hours')
+    expect(storedProjectEstimationUnit({ estimationUnit: 'story_points' })).toBe('story_points')
+  })
+
+  it('leaves the choice to the new-project default when there is no settings record', () => {
+    expect(storedProjectEstimationUnit(null)).toBeUndefined()
+    expect(storedProjectEstimationUnit(undefined)).toBeUndefined()
+  })
+
+  it('reads an old points-deck session as story points and an old hours-deck session as hours', () => {
+    expect(storedSessionEstimationUnit({ deckType: 'fibonacci' })).toBe('story_points')
+    expect(storedSessionEstimationUnit({})).toBe('story_points')
+    expect(storedSessionEstimationUnit({ deckType: 'hours' })).toBe('hours')
+  })
+
+  it('keeps a stored session unit', () => {
+    expect(storedSessionEstimationUnit({ deckType: 'fibonacci', estimationUnit: 'hours' })).toBe('hours')
   })
 })
