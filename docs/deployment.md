@@ -116,7 +116,7 @@ MONGODB_PASSWORD=password
 # Authentication
 JWT_SECRET=your-super-secret-jwt-key
 JWT_EXPIRES_IN=7d
-REFRESH_TOKEN_SECRET=your-refresh-token-secret
+JWT_REFRESH_SECRET=your-refresh-token-secret
 
 # Application
 NODE_ENV=production

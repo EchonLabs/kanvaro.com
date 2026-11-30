@@ -7,11 +7,11 @@ import jwt from 'jsonwebtoken'
 import { User } from '@/models/User'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
 async function getAuthenticatedUserId(): Promise<string | null> {
+  const JWT_SECRET = getJwtSecret()
+  const JWT_REFRESH_SECRET = getJwtRefreshSecret()
   const cookieStore = cookies()
   const accessToken = cookieStore.get('accessToken')?.value
   const refreshToken = cookieStore.get('refreshToken')?.value

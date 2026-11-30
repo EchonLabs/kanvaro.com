@@ -5,13 +5,14 @@ import { Task } from '@/models/Task'
 import { cookies } from 'next/headers'
 import jwt from 'jsonwebtoken'
 import { Role } from '@/lib/permissions/permission-definitions'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
 const UNRESTRICTED_TIME_LOG_ROLES: string[] = [Role.SUPER_ADMIN, Role.ADMIN, Role.HUMAN_RESOURCE]
 
 export async function GET(request: NextRequest) {
   try {
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     await connectDB()
 
     const { searchParams } = new URL(request.url)

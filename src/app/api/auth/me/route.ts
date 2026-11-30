@@ -8,11 +8,12 @@ import { normalizeUploadUrl } from '@/lib/file-utils'
 
 export const dynamic = 'force-dynamic'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
 export async function GET() {
   try {
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     const cookieStore = cookies()
     const accessToken = cookieStore.get('accessToken')?.value
     const refreshToken = cookieStore.get('refreshToken')?.value

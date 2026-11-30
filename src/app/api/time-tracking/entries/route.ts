@@ -17,9 +17,7 @@ import { getOrgLocalDateString, getOrgLocalTimeString, calendarDayDiff, computeE
 import mongoose from 'mongoose'
 import { zonedTimeToUtc } from 'date-fns-tz'
 import { logActivity } from '@/lib/activity-logger'
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
+import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 
 // Super Admin, Admin, and HR can log time for any org member, on any date, unrestricted
 // by allowMembersToAddTimeLogs / pastTimeLimitDays. Everyone else may only log their own
@@ -60,6 +58,8 @@ export async function GET(request: NextRequest) {
 
     let viewer: any = null
     let viewerId: string = ''
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     try {
       if (accessToken) {
         const decoded: any = jwt.verify(accessToken, JWT_SECRET)
@@ -366,6 +366,8 @@ export async function POST(request: NextRequest) {
 
     let requester: any = null
     let requesterId: string = ''
+    const JWT_SECRET = getJwtSecret()
+    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
     try {
       if (accessToken) {
         const decoded: any = jwt.verify(accessToken, JWT_SECRET)
