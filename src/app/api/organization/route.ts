@@ -305,6 +305,20 @@ export async function PUT(request: NextRequest) {
     // anything (logos included) is written. A recognised zone is stored in its
     // standard spelling ("utc" → "UTC"), since everything downstream compares
     // zones by exact string.
+    //
+    // The settings form sends the timezone back on every save, and the picker
+    // keeps showing a stored zone that is not in its list. An org whose zone
+    // was saved before this check existed must still be able to rename itself
+    // or change its logo, so a zone identical to the stored one is not
+    // re-checked — it is simply not part of this update.
+    if (updateData.timezone !== undefined) {
+      const stored = (await Organization.findOne({}).select('timezone').lean()) as
+        | { timezone?: string }
+        | null
+      if (stored?.timezone !== undefined && updateData.timezone === stored.timezone) {
+        delete updateData.timezone
+      }
+    }
     if (updateData.timezone !== undefined) {
       const normalizedZone =
         typeof updateData.timezone === 'string' && isValidTimezone(updateData.timezone)
@@ -539,14 +553,18 @@ export async function PUT(request: NextRequest) {
     // override — even one that happens to match the old org zone — and is
     // left alone. Stand-ups already generated under the old zone are not
     // recalculated.
+    //
+    // The org calendar is matched by scope alone, not by "its zone equals the
+    // old org zone": a calendar whose zone had already drifted (the seed-once
+    // case effective-calendar.ts describes) would otherwise never catch up.
     const newTimezone: string | undefined = updateDoc.timezone
     if (previousTimezone && newTimezone && previousTimezone !== newTimezone) {
       try {
         const calendarBefore = (await WorkingCalendar.findOneAndUpdate(
-          { organization: organization._id, scope: 'organization', timezone: previousTimezone },
+          { organization: organization._id, scope: 'organization', timezone: { $ne: newTimezone } },
           { $set: { timezone: newTimezone } },
           { new: false }
-        ).lean()) as { _id: unknown } | null
+        ).lean()) as { _id: unknown; timezone?: string } | null
 
         if (calendarBefore) {
           await recordAudit({
@@ -555,7 +573,7 @@ export async function PUT(request: NextRequest) {
             action: 'working_calendar_updated',
             entityType: 'working_calendar',
             entityId: String(calendarBefore._id),
-            before: { timezone: previousTimezone },
+            before: { timezone: calendarBefore.timezone ?? null },
             after: { timezone: newTimezone },
             context: { source: 'organization_timezone_change' }
           })

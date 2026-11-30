@@ -118,4 +118,39 @@ describe('PUT /api/organization — timezone', () => {
     const calendars = await WorkingCalendar.find({}).lean()
     expect(calendars.every((calendar) => calendar.timezone === 'Asia/Colombo')).toBe(true)
   })
+
+  it('still saves other fields when an unchanged stored zone predates validation', async () => {
+    // Written past the model, as a zone saved before the check existed would be.
+    await Organization.collection.updateOne({ _id: organization }, { $set: { timezone: 'Legacy/Zone' } })
+
+    // The settings form sends the stored zone back with every save.
+    const response = await put({ timezone: 'Legacy/Zone', name: 'Renamed' })
+    expect(response.status).toBe(200)
+
+    const org = (await Organization.findById(organization).lean()) as any
+    expect(org?.name).toBe('Renamed')
+    expect(org?.timezone).toBe('Legacy/Zone')
+  })
+
+  it('still refuses changing a legacy zone to another unknown one', async () => {
+    await Organization.collection.updateOne({ _id: organization }, { $set: { timezone: 'Legacy/Zone' } })
+
+    const response = await put({ timezone: 'Mars/Base', name: 'Renamed' })
+    expect(response.status).toBe(400)
+  })
+
+  it('moves an org calendar whose zone had already drifted from the org zone', async () => {
+    await WorkingCalendar.updateOne({ scope: 'organization' }, { $set: { timezone: 'UTC' } })
+
+    const response = await put({ timezone: 'Europe/London' })
+    expect(response.status).toBe(200)
+
+    const orgCalendar = (await WorkingCalendar.findOne({ scope: 'organization' }).lean()) as any
+    expect(orgCalendar?.timezone).toBe('Europe/London')
+    const audit = (await ActivityLog.findOne({ action: 'working_calendar_updated' }).lean()) as any
+    expect(audit?.details).toMatchObject({
+      before: { timezone: 'UTC' },
+      after: { timezone: 'Europe/London' }
+    })
+  })
 })
