@@ -10,6 +10,7 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { rejectLinksOutsideProject } from '@/lib/api/update-fields'
 
 export async function GET(request: NextRequest) {
   try {
@@ -271,6 +272,12 @@ export async function POST(request: NextRequest) {
         }
       }
     }
+
+    // The sprint must be in the story's project, like the epic above.
+    const linkDenied = await rejectLinksOutsideProject(String(projectDoc._id), [
+      { label: 'sprint', model: Sprint, ids: [sprint] }
+    ])
+    if (linkDenied) return linkDenied
 
     // Create story
     const story = new Story({
