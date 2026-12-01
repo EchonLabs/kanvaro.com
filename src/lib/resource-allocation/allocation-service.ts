@@ -438,6 +438,10 @@ export async function directChange(
   input: { memberId: unknown; lines: unknown; reason: unknown }
 ): Promise<{ mode: 'applied'; totalAfter: number; addedToProjects: string[] }> {
   const prepared = await prepareChange(actor.organizationId, input)
+  // Check-then-write, not atomic: two simultaneous changes for the same member
+  // (or one plus an approval) can each pass and together exceed the threshold.
+  // Accepted because Kanvaro can't rely on transactions; the sheet flags the
+  // member as over-allocated, so it is visible and fixable.
   assertWithinThreshold(prepared)
   const result = await applyChange({
     organizationId: actor.organizationId,

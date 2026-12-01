@@ -234,6 +234,33 @@ describe('request-service', () => {
       expect(await AllocationHistory.countDocuments({ request: request._id })).toBe(1)
     })
 
+    it('refuses to let the requester approve their own request', async () => {
+      const request = await submit([{ projectId: id(w.projects.p1), newPercent: 60 }])
+
+      await expect(approveRequest(pm, id(request), {})).rejects.toMatchObject({ code: 'FORBIDDEN' })
+      expect(((await AllocationRequest.findById(request._id).lean()) as any).status).toBe('pending')
+      expect(await percentOn(w.projects.p1)).toBe(0)
+    })
+
+    it('surfaces the original error when reopening a failed approval hits the one-pending index', async () => {
+      const request = await submit([{ projectId: id(w.projects.p1), newPercent: 60 }])
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+      // While the apply runs, the request is already `approved`, so the PM can raise another.
+      const spy = jest.spyOn(ResourceAllocation, 'updateOne').mockImplementationOnce((async () => {
+        await submit([{ projectId: id(w.projects.p1), newPercent: 30 }])
+        throw new Error('apply failed')
+      }) as any)
+
+      try {
+        await expect(approveRequest(hr, id(request), {})).rejects.toThrow('apply failed')
+        expect(((await AllocationRequest.findById(request._id).lean()) as any).status).toBe('approved')
+        expect(consoleError).toHaveBeenCalled()
+      } finally {
+        spy.mockRestore()
+        consoleError.mockRestore()
+      }
+    })
+
     it('refuses approval when the member is no longer an active resource', async () => {
       const request = await submit([{ projectId: id(w.projects.p1), newPercent: 60 }])
       await User.updateOne({ _id: w.users.member._id }, { isActive: false })

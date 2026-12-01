@@ -262,6 +262,11 @@ export async function approveRequest(
 ): Promise<{ status: 'approved'; totalAfter: number }> {
   const detail = await getRequestDetail(actor.organizationId, requestId)
   if (detail.status !== 'pending') throw notPending()
+  // Built-in approvers hold MANAGE and apply directly, but a custom role with
+  // REQUEST + APPROVE could otherwise wave its own request through.
+  if (detail.requestedBy._id === actor.userId) {
+    throw new ResourceAllocationError('FORBIDDEN', 'You cannot approve a request you made. Ask another approver.')
+  }
 
   const member = await loadResource(actor.organizationId, detail.member._id)
   const inactiveLines = detail.lines.filter((line) => !line.active)
@@ -320,10 +325,20 @@ export async function approveRequest(
       })
     } catch (error) {
       // Put the request back so it can be retried; the per-row upserts make a retry converge.
-      await AllocationRequest.updateOne(
-        { _id: requestId, status: 'approved', decidedBy: actor.userId },
-        { $set: { status: 'pending' }, $unset: { decidedBy: 1, decidedAt: 1 } }
-      )
+      // The rollback itself can fail: once this request left `pending`, the PM may have
+      // raised a new one, and reopening this one then breaks the one-pending index. Log
+      // that and surface the original error, which is the one worth acting on.
+      try {
+        await AllocationRequest.updateOne(
+          { _id: requestId, status: 'approved', decidedBy: actor.userId },
+          { $set: { status: 'pending' }, $unset: { decidedBy: 1, decidedAt: 1 } }
+        )
+      } catch (rollbackError) {
+        console.error(
+          `Resource allocation: could not reopen request ${requestId} after a failed approval; it stays approved with some changes unapplied.`,
+          rollbackError
+        )
+      }
       throw error
     }
   }
