@@ -17,6 +17,9 @@ const PROTECTED_PREFIXES = [
   '/profile',
   '/modules',
   '/feedback',
+  // Internal docs (deployment, monitoring, developer guides) need sign-in;
+  // /docs/public stays open. /api/docs applies the same rule to its data.
+  '/docs/internal',
 ]
 
 function isAuthenticated(request: NextRequest): boolean {
