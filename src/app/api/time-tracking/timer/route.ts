@@ -6,6 +6,8 @@ import { ActiveTimer, IActiveTimer } from '@/models/ActiveTimer'
 import { TimeEntry } from '@/models/TimeEntry'
 import { TimeTrackingSettings } from '@/models/TimeTrackingSettings'
 import { Project } from '@/models/Project'
+import { Task } from '@/models/Task'
+import mongoose from 'mongoose'
 import { User } from '@/models/User'
 import { Organization } from '@/models/Organization'
 import { applyRoundingRules } from '@/lib/utils'
@@ -134,6 +136,17 @@ export async function POST(request: NextRequest) {
     const callerPermissions = await PermissionService.getUserPermissions(userId)
     if (!PermissionService.canAccessProjectIn(callerPermissions, String(project._id))) {
       return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+    }
+
+    // F19: the timer accepted any taskId, even another project's (or another
+    // organisation's), and the entry it saves on stop carries that task.
+    if (taskId) {
+      const task = mongoose.Types.ObjectId.isValid(taskId)
+        ? await Task.exists({ _id: taskId, project: project._id })
+        : null
+      if (!task) {
+        return NextResponse.json({ error: 'Task not found in this project' }, { status: 404 })
+      }
     }
 
     // Get time tracking settings - check project-specific first, then organization-wide

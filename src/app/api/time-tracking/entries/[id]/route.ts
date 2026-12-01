@@ -6,6 +6,8 @@ import { User } from '@/models/User'
 import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { authenticateUser } from '@/lib/auth-utils'
+import { Organization } from '@/models/Organization'
+import { checkTimeEntryLimits } from '@/lib/time-tracking/entry-limits'
 
 
 /** The signed-in user via the shared sign-in check (F3: Bearer or cookies). */
@@ -91,7 +93,10 @@ export async function PUT(
 
     const timeEntry = await TimeEntry.findById(params.id)
 
-    if (!timeEntry) {
+    // F19: the entry must be in the caller's organisation. It was loaded by id
+    // alone, so anyone with time_tracking:view_all passed the checks below for
+    // entries in other organisations.
+    if (!timeEntry || String(timeEntry.organization) !== String(requester.organization)) {
       return NextResponse.json({ error: 'Time entry not found' }, { status: 404 })
     }
 
@@ -127,10 +132,17 @@ export async function PUT(
       }
     }
 
-    // Check if time entry is already approved
-    // if (timeEntry.isApproved) {
-    //   return NextResponse.json({ error: 'Cannot modify approved time entry' }, { status: 400 })
-    // }
+    // F19: an approved entry is locked for its owner (this check was
+    // commented out, so people edited hours after they were approved). Admin,
+    // super admin, HR and anyone who can approve time may still correct it.
+    if (timeEntry.isApproved) {
+      const canEditApproved =
+        RATE_EDIT_ROLES.includes(requester.role) ||
+        (await PermissionService.hasPermission(requesterId, Permission.TIME_TRACKING_APPROVE))
+      if (!canEditApproved) {
+        return NextResponse.json({ error: 'Cannot modify approved time entry' }, { status: 400 })
+      }
+    }
 
     // Check time-based editing restrictions
     const settings = await TimeTrackingSettings.findOne({
@@ -164,24 +176,60 @@ export async function PUT(
       }
     }
 
+    // F19: the duration always comes from start and end. A `duration` sent on
+    // its own used to be stored as sent, and edits skipped the future, past,
+    // session and daily limits that create applies. Without an end time, a
+    // duration sets the end (start + duration). The limits run only when the
+    // times change, so a description can still be fixed on an older entry.
+    const timesChanged = !!startTime || !!endTime || duration !== undefined
+    if (timesChanged) {
+      const newStart = startTime ? new Date(startTime) : timeEntry.startTime
+      const bareDuration = !endTime && typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+      const newEnd = endTime
+        ? new Date(endTime)
+        : bareDuration ? new Date(new Date(newStart).getTime() + duration * 60000) : timeEntry.endTime
+
+      if (!newStart || Number.isNaN(new Date(newStart).getTime()) || (newEnd && Number.isNaN(new Date(newEnd).getTime()))) {
+        return NextResponse.json({ error: 'Invalid start or end time' }, { status: 400 })
+      }
+      if (newEnd && new Date(newStart) > new Date(newEnd)) {
+        return NextResponse.json({ error: 'Start time cannot be after end time' }, { status: 400 })
+      }
+
+      if (newEnd && settings) {
+        const org = await Organization.findById(timeEntry.organization).select('timezone').lean()
+        const limitError = await checkTimeEntryLimits({
+          settings,
+          start: new Date(newStart),
+          end: new Date(newEnd),
+          durationMinutes: Math.round((new Date(newEnd).getTime() - new Date(newStart).getTime()) / 60000),
+          userId: String(timeEntry.user),
+          organizationId: String(timeEntry.organization),
+          orgTimezone: (org as any)?.timezone || 'UTC',
+          clientTimezone: request.headers.get('x-timezone') || undefined,
+          isUnrestrictedRole: RATE_EDIT_ROLES.includes(requester.role),
+          excludeEntryId: String(timeEntry._id)
+        })
+        if (limitError) {
+          return NextResponse.json({ error: limitError }, { status: 400 })
+        }
+      }
+
+      timeEntry.startTime = new Date(newStart)
+      if (newEnd) {
+        timeEntry.endTime = new Date(newEnd)
+        timeEntry.duration = Math.round((timeEntry.endTime.getTime() - timeEntry.startTime.getTime()) / (1000 * 60))
+      }
+    }
+
     // Update fields
     if (description) timeEntry.description = description
-    if (startTime) timeEntry.startTime = new Date(startTime)
-    if (endTime) timeEntry.endTime = new Date(endTime)
-    if (duration !== undefined) timeEntry.duration = duration
     if (isBillable !== undefined) timeEntry.isBillable = isBillable
     // The rate is money: only admin, super admin and HR may change it.
     if (hourlyRate !== undefined && RATE_EDIT_ROLES.includes(requester.role)) timeEntry.hourlyRate = hourlyRate
     if (category) timeEntry.category = category
     if (tags) timeEntry.tags = tags
     if (notes) timeEntry.notes = notes
-
-    // Recalculate duration if start/end times changed
-    if (startTime || endTime) {
-      const start = timeEntry.startTime
-      const end = timeEntry.endTime || new Date()
-      timeEntry.duration = Math.round((end.getTime() - start.getTime()) / (1000 * 60))
-    }
 
     await timeEntry.save()
 
@@ -210,7 +258,10 @@ export async function DELETE(
     
     const timeEntry = await TimeEntry.findById(params.id)
 
-    if (!timeEntry) {
+    // F19: the entry must be in the caller's organisation. It was loaded by id
+    // alone, so anyone with time_tracking:view_all passed the checks below for
+    // entries in other organisations.
+    if (!timeEntry || String(timeEntry.organization) !== String(requester.organization)) {
       return NextResponse.json({ error: 'Time entry not found' }, { status: 404 })
     }
 
