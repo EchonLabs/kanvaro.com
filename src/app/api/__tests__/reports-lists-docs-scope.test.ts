@@ -59,6 +59,7 @@ import { GET as listProjectTemplates, POST as createProjectTemplate } from '@/ap
 import { POST as createTaskTemplate } from '@/app/api/templates/tasks/route'
 import { GET as docs } from '@/app/api/docs/route'
 import { GET as projectTeam } from '@/app/api/projects/[id]/team/route'
+import { GET as getProject, PUT as updateProject } from '@/app/api/projects/[id]/route'
 
 /** Who is calling: a global role plus the projects they are on (as project_member). */
 const as = (role: string, projects: string[] = []) => {
@@ -307,6 +308,68 @@ describe('reports, test lists, templates, docs and project team are scoped to th
     it('a member of the organisation who is not on the project is refused', async () => {
       as('team_member', [String(mine._id)])
       expect((await team(notMine._id)).status).toBe(403)
+    })
+  })
+
+  describe('GET / PUT /api/projects/:id', () => {
+    const ctx = (p: any) => ({ params: { id: String(p._id) } })
+    const read = (p: any) => getProject(new NextRequest(`http://localhost/api/projects/${p._id}`), ctx(p))
+    const update = (p: any, body: unknown) =>
+      updateProject(new NextRequest(`http://localhost/api/projects/${p._id}`, { method: 'PUT', body: JSON.stringify(body) }), ctx(p))
+
+    beforeEach(async () => {
+      await Project.updateOne({ _id: mine._id }, { $set: { 'budget.defaultHourlyRate': 25 } })
+    })
+
+    it('hides every hourly rate from callers without budget:handling, keeps budget totals', async () => {
+      as('viewer', [String(mine._id)])
+      const res = await read(mine)
+      expect(res.status).toBe(200)
+      const text = await res.text()
+      expect(text).not.toContain('hourlyRate')
+      expect(text).not.toContain('billingRate')
+      expect(text).not.toContain('memberRates')
+      expect(text).not.toContain('defaultHourlyRate')
+      expect(JSON.parse(text).data.budget.total).toBe(50000)
+    })
+
+    it('shows rates with budget:handling', async () => {
+      as('admin')
+      const { data } = await (await read(mine)).json()
+      expect(data.teamMembers[0].hourlyRate).toBe(99)
+      expect(data.teamMembers[0].memberId.hourlyRate).toBe(40)
+      expect(data.budget.defaultHourlyRate).toBe(25)
+    })
+
+    it('the project\'s client can open it; someone not on it cannot', async () => {
+      as('client', [String(mine._id)])
+      expect((await read(mine)).status).toBe(200)
+      as('team_member', [String(mine._id)])
+      expect((await read(notMine)).status).toBe(403)
+    })
+
+    it('a save without budget:handling keeps stored rates instead of wiping or changing them', async () => {
+      as('project_manager', [String(mine._id)])
+      const res = await update(mine, {
+        teamMembers: [{ memberId: String(ana), hourlyRate: 1 }, { memberId: String(ben) }],
+        budget: { total: 60000, defaultHourlyRate: 0 }
+      })
+      expect(res.status).toBe(200)
+      const saved: any = await Project.findById(mine._id).lean()
+      expect(saved.teamMembers.map((m: any) => [String(m.memberId), m.hourlyRate])).toEqual([
+        [String(ana), 99],
+        [String(ben), undefined]
+      ])
+      expect(saved.budget.total).toBe(60000)
+      expect(saved.budget.defaultHourlyRate).toBe(25)
+    })
+
+    it('with budget:handling, rates can still be changed', async () => {
+      as('admin')
+      await update(mine, { teamMembers: [{ memberId: String(ana), hourlyRate: 70 }], budget: { total: 50000, defaultHourlyRate: 30 } })
+      const saved: any = await Project.findById(mine._id).lean()
+      expect(saved.teamMembers[0].hourlyRate).toBe(70)
+      expect(saved.budget.defaultHourlyRate).toBe(30)
     })
   })
 })
