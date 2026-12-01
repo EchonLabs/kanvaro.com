@@ -109,10 +109,10 @@ describe('ProjectStandupSettings — carry-forward threshold validation', () => 
 describe('ProjectStandupSettings — estimation unit', () => {
   useMongo()
 
-  it('defaults to story points so existing projects keep their behaviour', async () => {
+  it('defaults to hours', async () => {
     const settings = await ProjectStandupSettings.create(base())
 
-    expect(settings.estimationUnit).toBe('story_points')
+    expect(settings.estimationUnit).toBe('hours')
   })
 
   it('stores hours through findOneAndUpdate', async () => {
@@ -142,5 +142,39 @@ describe('ProjectStandupSettings — stand-ups enabled switch', () => {
   it('a new settings document defaults enabled to true (spec §16.2)', async () => {
     const doc = await ProjectStandupSettings.create(base())
     expect(doc.enabled).toBe(true)
+  })
+})
+
+/**
+ * `storedProjectEstimationUnit` reads a missing unit as story points, on the
+ * grounds that every record created now stores one. These pin that ground:
+ * an upsert that creates the record stores the `hours` default, and one that
+ * updates an old record does not add it.
+ */
+describe('ProjectStandupSettings — estimation unit on the upsert path', () => {
+  useMongo()
+
+  it('stores hours when an upsert creates the record', async () => {
+    await ProjectStandupSettings.findOneAndUpdate(
+      { project: ids.project },
+      { $set: { ...base(), enabled: true } },
+      { upsert: true, runValidators: true }
+    )
+
+    const raw = await ProjectStandupSettings.collection.findOne({ project: ids.project })
+    expect(raw?.estimationUnit).toBe('hours')
+  })
+
+  it('leaves an old record without a unit when an upsert updates another field', async () => {
+    await ProjectStandupSettings.collection.insertOne({ ...base(), enabled: true })
+
+    await ProjectStandupSettings.findOneAndUpdate(
+      { project: ids.project },
+      { $set: { ...base(), enabled: false } },
+      { upsert: true, runValidators: true }
+    )
+
+    const raw = await ProjectStandupSettings.collection.findOne({ project: ids.project })
+    expect(raw?.estimationUnit).toBeUndefined()
   })
 })
