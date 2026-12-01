@@ -9,6 +9,8 @@ import { Sprint } from '@/models/Sprint'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { escapeRegex } from '@/lib/text/escape-regex'
+import { rejectLinksOutsideProject } from '@/lib/api/update-fields'
 
 export async function GET(request: NextRequest) {
   try {
@@ -40,6 +42,8 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '10')
     const search = searchParams.get('search') || ''
+    // Used as a regex below: escaped so the text is matched literally.
+    const searchPattern = escapeRegex(search || '')
     const projectId = searchParams.get('projectId')
     const epicId = searchParams.get('epicId')
     const status = searchParams.get('status')
@@ -113,8 +117,8 @@ export async function GET(request: NextRequest) {
     // Full-text search across title and description
     if (search) {
       filters.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
+        { title: { $regex: searchPattern, $options: 'i' } },
+        { description: { $regex: searchPattern, $options: 'i' } }
       ]
     }
 
@@ -268,6 +272,12 @@ export async function POST(request: NextRequest) {
         }
       }
     }
+
+    // The sprint must be in the story's project, like the epic above.
+    const linkDenied = await rejectLinksOutsideProject(String(projectDoc._id), [
+      { label: 'sprint', model: Sprint, ids: [sprint] }
+    ])
+    if (linkDenied) return linkDenied
 
     // Create story
     const story = new Story({

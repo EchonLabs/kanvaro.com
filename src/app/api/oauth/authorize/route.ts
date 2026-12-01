@@ -1,64 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import jwt from 'jsonwebtoken'
-import connectDB from '@/lib/db-config'
-import { User } from '@/models/User'
+import { authenticateUserWithDocument } from '@/lib/auth-utils'
 import {
   NO_STORE_HEADERS,
   OAuthConfigError,
   buildRedirect,
-  getJwtRefreshSecret,
-  getJwtSecret,
   issueAuthorizationCode,
   validateAuthorizeRequest,
 } from '@/lib/oauth'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
-
-async function resolveAuthenticatedUser() {
-  const jwtSecret = getJwtSecret()
-  const jwtRefreshSecret = getJwtRefreshSecret()
-  const cookieStore = cookies()
-  const accessToken = cookieStore.get('accessToken')?.value
-  const refreshToken = cookieStore.get('refreshToken')?.value
-
-  if (!accessToken && !refreshToken) {
-    return null
-  }
-
-  await connectDB()
-
-  if (accessToken) {
-    try {
-      const decoded = jwt.verify(accessToken, jwtSecret) as { userId?: string }
-      if (decoded?.userId) {
-        const user = await User.findById(decoded.userId)
-        if (user && user.isActive) {
-          return user
-        }
-      }
-    } catch {
-      // Fall through to refreshToken check
-    }
-  }
-
-  if (refreshToken) {
-    try {
-      const decoded = jwt.verify(refreshToken, jwtRefreshSecret) as { userId?: string }
-      if (decoded?.userId) {
-        const user = await User.findById(decoded.userId)
-        if (user && user.isActive) {
-          return user
-        }
-      }
-    } catch {
-      // Both tokens invalid
-    }
-  }
-
-  return null
-}
 
 function getMimeEssence(contentType: string | null): string {
   return (contentType ?? '').split(';')[0].trim().toLowerCase()
@@ -168,10 +120,23 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const user = await resolveAuthenticatedUser()
-    const cookieStore = cookies()
+    // Cookie-only: consent must come from the browser session, never from an
+    // API token, or a short-lived token could be traded for a refresh token.
+    // The Bearer header is ignored here, and the shared check refuses an API
+    // token (`tokenUse: 'api'`) sent in the `accessToken` cookie instead.
+    const auth = await authenticateUserWithDocument({ allowBearer: false })
+
+    if ('error' in auth && auth.status >= 500) {
+      return NextResponse.json(
+        { error: 'Failed to process authorization request' },
+        { status: 500, headers: NO_STORE_HEADERS }
+      )
+    }
+
+    const user = 'error' in auth ? null : auth.document
 
     if (!user) {
+      const cookieStore = cookies()
       cookieStore.delete('accessToken')
       cookieStore.delete('refreshToken')
 
