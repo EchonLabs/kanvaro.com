@@ -164,8 +164,8 @@ export const DESCRIPTIONS = {
     cannot: 'It cannot mark notifications as read or show other people\'s.',
   },
   reports: {
-    does: 'Gets a report: overview, budget, burn rate, velocity, sprint, team performance, projects, team, Gantt or financial.',
-    when: 'Use it for summary numbers and trends. Financial reports need Kanvaro\'s financial permission.',
+    does: 'Gets a project report: overview, budget, burn rate, velocity, sprint or team performance; or the Gantt chart data.',
+    when: 'Use it for summary numbers and trends on a project you can see. The budget and burn-rate reports show money figures.',
     example: { report: 'velocity', projectId: PROJECT },
     cannot: 'It cannot export files or build custom reports.',
   },
@@ -210,7 +210,7 @@ export const DESCRIPTIONS = {
   search: {
     does: 'Searches projects, tasks, stories and other items by text, with optional filters.',
     when: 'Use it when you know words from an item but not where it is.',
-    example: { q: 'login bug', type: 'task' },
+    example: { search: 'login bug', type: 'task' },
     cannot: 'It cannot search inside attachments.',
   },
 } as const satisfies Record<string, ToolDescription>

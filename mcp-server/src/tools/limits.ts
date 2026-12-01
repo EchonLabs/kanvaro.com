@@ -63,8 +63,9 @@ export interface Capped {
 }
 
 /**
- * Keeps a result under `maxBytes`. A list (the result itself, or its largest list field) is
- * cut to the items that fit. Returns undefined when the result can't be made small enough.
+ * Keeps a result under `maxBytes`. The largest list — the result itself, or one up to three
+ * levels down (e.g. `data`, or a section under `include`) — is cut to the items that fit.
+ * Returns undefined when the result can't be made small enough.
  */
 export function capSize(value: unknown, maxBytes = MAX_RESULT_BYTES): Capped | undefined {
   if (byteLength(value) <= maxBytes) return { value }
@@ -87,21 +88,30 @@ export function capSize(value: unknown, maxBytes = MAX_RESULT_BYTES): Capped | u
 
 function largestList(value: unknown): { items: unknown[]; rebuild: (items: unknown[]) => unknown } | undefined {
   if (Array.isArray(value)) return { items: value, rebuild: items => items }
-  if (typeof value !== 'object' || value === null) return undefined
-  const obj = value as Record<string, unknown>
-  let best: string | undefined
-  let bestSize = 0
-  for (const [key, v] of Object.entries(obj)) {
-    if (!Array.isArray(v)) continue
-    const size = byteLength(v)
-    if (size > bestSize) {
-      best = key
-      bestSize = size
+  let best: { path: string[]; items: unknown[]; size: number } | undefined
+  const visit = (v: unknown, path: string[]) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v) || path.length >= 3) return
+    for (const [key, child] of Object.entries(v as Record<string, unknown>)) {
+      if (Array.isArray(child)) {
+        const size = byteLength(child)
+        if (!best || size > best.size) best = { path: [...path, key], items: child, size }
+      } else {
+        visit(child, [...path, key])
+      }
     }
   }
-  if (best === undefined) return undefined
-  const key = best
-  return { items: obj[key] as unknown[], rebuild: items => ({ ...obj, [key]: items }) }
+  visit(value, [])
+  if (!best) return undefined
+  const { path, items } = best
+  return { items, rebuild: cut => setAt(value, path, cut) }
+}
+
+/** A copy of `value` with the list at `path` replaced. */
+function setAt(value: unknown, path: readonly string[], items: unknown[]): unknown {
+  const [head, ...rest] = path
+  if (head === undefined) return items
+  const obj = value as Record<string, unknown>
+  return { ...obj, [head]: setAt(obj[head], rest, items) }
 }
 
 export function byteLength(value: unknown): number {

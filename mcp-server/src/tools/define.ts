@@ -64,8 +64,8 @@ export interface ToolSpec<S extends z.ZodRawShape> {
   paged?: boolean
   /** The fields the tool returns (everything else is dropped). */
   filter: Shape
-  /** Keep hourly and billing rates (finance tools only). */
-  allowRates?: boolean
+  /** Keep rates and budgets (finance tools and financial reports only). */
+  allowRates?: boolean | ((input: z.infer<z.ZodObject<S>>) => boolean)
   /** What the call acts on, for the audit log, e.g. `task:${input.id}`. */
   target?: (input: z.infer<z.ZodObject<S>>) => string | undefined
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>
@@ -173,7 +173,8 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
       const data = await spec.run(input, { userId: mcp.userId, clientId: mcp.clientId, requestId, paging, kanvaro: userKanvaro(rt.kanvaro, requestId), log })
 
       // 5. Filter, 6. size cap.
-      const filtered = filterResponse(data, spec.filter, { allowRates: spec.allowRates === true })
+      const allowRates = typeof spec.allowRates === 'function' ? spec.allowRates(input) : spec.allowRates === true
+      const filtered = filterResponse(data, spec.filter, { allowRates })
       const capped = capSize(filtered ?? null, rt.maxResultBytes ?? MAX_RESULT_BYTES)
       if (!capped) {
         log.info({ outcome: 'refused', ms: Date.now() - started }, 'tool result too large')

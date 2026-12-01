@@ -58,9 +58,19 @@ describe('response filter', () => {
     expect(filterResponse({ token: 'inv-secret' }, { token: true })).toEqual({})
   })
 
-  it('keeps rates only for finance tools', () => {
+  it('reads raw Mongoose documents as plain data: internals and parents dropped, _doc unwrapped', () => {
+    const parent = { name: 'Alpha', budget: { total: 9000 }, memberRates: [{ hourlyRate: 80 }] }
+    const user = { $__: { populated: {} }, $isNew: false, _doc: { _id: 'u1', firstName: 'Ana', lastName: 'Silva', email: 'a@x' }, avatar: '' }
+    const entry = { __parentArray: [parent], __index: 0, $__parent: parent, $__: {}, $isNew: false, _doc: { role: 'project_member', user } }
+    expect(filterResponse({ projectRoles: [entry] }, true)).toEqual({ projectRoles: [{ role: 'project_member', user: { id: 'u1', name: 'Ana Silva', email: 'a@x' } }] })
+    expect(filterResponse({ projectRoles: [entry] }, { projectRoles: { role: true, user: 'user' } })).toEqual({ projectRoles: [{ role: 'project_member', user: { id: 'u1', name: 'Ana Silva', email: 'a@x' } }] })
+  })
+
+  it('keeps rates and budgets only for finance tools', () => {
     expect(filterResponse({ hourlyRate: 90, billingRate: 120 }, true, { allowRates: true })).toEqual({ hourlyRate: 90, billingRate: 120 })
     expect(filterResponse({ hourlyRate: 90, billingRate: 120 }, true)).toEqual({})
+    expect(filterResponse({ name: 'Alpha', budget: { total: 9000, defaultHourlyRate: 50 }, projectHourlyRate: 40 }, true)).toEqual({ name: 'Alpha' })
+    expect(filterResponse({ budget: { total: 9000, defaultHourlyRate: 50 } }, true, { allowRates: true })).toEqual({ budget: { total: 9000, defaultHourlyRate: 50 } })
   })
 
   it('filters lists item by item, and keeps unpopulated references', () => {
@@ -90,6 +100,12 @@ describe('size cap', () => {
 
   it('cuts a result that is itself a list', () => {
     expect(capSize(Array.from({ length: 20 }, () => item), 5_000)?.truncated).toEqual({ shown: 4, total: 20 })
+  })
+
+  it('cuts a list nested in a section', () => {
+    const capped = capSize({ data: { _id: 'p' }, include: { team: { members: Array.from({ length: 50 }, () => item) }, statuses: [1] } }, 10_000)
+    expect(capped?.truncated).toEqual({ shown: 9, total: 50 })
+    expect((capped?.value as { data: unknown }).data).toEqual({ _id: 'p' })
   })
 
   it('gives up on something it cannot cut', () => {
