@@ -301,6 +301,61 @@ describe('sheet-service', () => {
       expect(rejected.total).toBe(1)
     })
 
+    it('limits rejected requests to the caller’s own when asked, keeping all applied history', async () => {
+      await seedTrail()
+      const otherPm = { userId: id(w.users.otherPm), organizationId: w.organizationId }
+      const theirs = await createRequest(otherPm, {
+        memberId: id(w.users.qa),
+        lines: [{ projectId: id(w.projects.p2), newPercent: 30 }],
+        reason: 'Private HR context'
+      })
+      await rejectRequest(hr(), String(theirs._id), 'Sensitive note')
+
+      const everyone = await loadHistory(w.organizationId, { page: 1, limit: 50 })
+      expect(everyone.items.filter((item) => item.status === 'rejected')).toHaveLength(2)
+      expect(everyone.total).toBe(6)
+
+      const mine = await loadHistory(w.organizationId, { page: 1, limit: 50, rejectedRequestedBy: id(w.users.pm) })
+      expect(mine.items.filter((item) => item.status === 'rejected').map((item) => item.reason)).toEqual(['Want Dulmi'])
+      expect(mine.items.filter((item) => item.status !== 'rejected')).toHaveLength(4)
+      expect(mine.total).toBe(5)
+      expect(JSON.stringify(mine.items)).not.toContain('Sensitive note')
+    })
+
+    it('counts one entry per matching line of a rejected request', async () => {
+      const request = await createRequest(pm(), {
+        memberId: id(w.users.member),
+        lines: [
+          { projectId: id(w.projects.p1), newPercent: 40 },
+          { projectId: id(w.projects.p2), newPercent: 0 }
+        ],
+        reason: 'Two lines'
+      })
+      await rejectRequest(hr(), String(request._id))
+
+      const all = await loadHistory(w.organizationId, { page: 1, limit: 50 })
+      expect(all.total).toBe(all.items.length)
+
+      const byProject = await loadHistory(w.organizationId, { q: 'avo', page: 1, limit: 50 })
+      expect(byProject.items.map((item) => item.project.name)).toEqual(['AVO'])
+      expect(byProject.total).toBe(1)
+    })
+
+    it('matches a full name typed as one phrase', async () => {
+      await seedTrail()
+
+      const result = await loadHistory(w.organizationId, { q: 'pamela tester', page: 1, limit: 50 })
+      expect(result.items).toHaveLength(2)
+      expect(result.total).toBe(2)
+    })
+
+    it('refuses pages beyond the history window', async () => {
+      await expect(loadHistory(w.organizationId, { page: 101, limit: 100 })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED'
+      })
+      await expect(loadHistory(w.organizationId, { page: 100, limit: 100 })).resolves.toMatchObject({ total: 0 })
+    })
+
     it('never shows another organisation\'s history', async () => {
       await seedTrail()
       await AllocationHistory.create({

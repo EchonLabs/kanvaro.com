@@ -6,6 +6,8 @@
  * projects, pending requests) and assembled in memory. KPIs and the by-role
  * summary always describe the whole organisation; filters only narrow the rows.
  */
+import mongoose from 'mongoose'
+
 import { isProjectTeamMember } from '@/lib/permissions/project-team-membership'
 import { AllocationHistory } from '@/models/AllocationHistory'
 import { CustomRole } from '@/models/CustomRole'
@@ -15,10 +17,12 @@ import { ResourceAllocation } from '@/models/ResourceAllocation'
 import { User } from '@/models/User'
 
 import { type ActiveProject, getActiveProjects, getThreshold } from './allocation-service'
+import { ResourceAllocationError } from './errors'
 import {
   type Kpis,
   type RoleSummary,
   type WorkloadStatus,
+  HISTORY_WINDOW,
   RESOURCE_ROLES,
   classify,
   computeRemaining,
@@ -207,32 +211,48 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'
 /**
  * The audit trail: applied changes merged with rejected requests, newest first.
  *
- * Applied history is paged in the database (the first `page × limit` rows are
- * enough to fill any page once merged); rejected requests are few and expanded
- * in memory, one entry per line.
+ * Both sources are filtered and paged in the database: the first
+ * `page × limit` rows of each are enough to fill any page once merged, and
+ * every rejected request that matches yields at least one entry. Rejected
+ * requests are expanded in memory, one entry per line.
+ *
+ * `rejectedRequestedBy` limits rejected requests to that requester's own. Pass
+ * it for callers without APPROVE so the trail matches `/requests`: PMs see the
+ * full applied history but only the requests they made.
  */
 export async function loadHistory(
   organizationId: string,
-  opts: { q?: string; page: number; limit: number }
+  opts: { q?: string; page: number; limit: number; rejectedRequestedBy?: string }
 ): Promise<{ items: HistoryEntry[]; total: number }> {
+  if (opts.page * opts.limit > HISTORY_WINDOW) {
+    throw new ResourceAllocationError(
+      'VALIDATION_FAILED',
+      `History pages reach back ${HISTORY_WINDOW} entries. Search to find older changes.`
+    )
+  }
+
   const q = opts.q?.trim()
   let matchUsers: string[] | undefined
   let matchProjects: string[] | undefined
   const pattern = q ? new RegExp(escapeRegex(q), 'i') : undefined
   if (q && pattern) {
     const [users, projects] = await Promise.all([
-      User.find({ organization: organizationId, $or: [{ firstName: pattern }, { lastName: pattern }] })
-        .select('_id firstName lastName')
+      // Matches first name, last name, or "First Last" typed as one phrase.
+      User.find({
+        organization: organizationId,
+        $expr: {
+          $regexMatch: {
+            input: { $concat: [{ $ifNull: ['$firstName', ''] }, ' ', { $ifNull: ['$lastName', ''] }] },
+            regex: escapeRegex(q),
+            options: 'i'
+          }
+        }
+      })
+        .select('_id')
         .lean() as Promise<any[]>,
       Project.find({ organization: organizationId, name: pattern }).select('_id').lean() as Promise<any[]>
     ])
-    // Also match "First Last" typed as one phrase.
-    const phraseUsers = q.includes(' ')
-      ? ((await User.find({ organization: organizationId }).select('_id firstName lastName').lean()) as any[]).filter(
-          (user) => pattern.test(fullName(user))
-        )
-      : []
-    matchUsers = Array.from(new Set([...users, ...phraseUsers].map((user) => String(user._id))))
+    matchUsers = users.map((user) => String(user._id))
     matchProjects = projects.map((project) => String(project._id))
   }
 
@@ -246,7 +266,25 @@ export async function loadHistory(
     ]
   }
 
-  const [historyRows, historyTotal, rejected] = await Promise.all([
+  // Aggregation skips Mongoose casting, so ids are converted here.
+  const oid = (value: string) => new mongoose.Types.ObjectId(value)
+  const rejectedMatch: Record<string, unknown> = { organization: oid(organizationId), status: 'rejected' }
+  if (opts.rejectedRequestedBy) rejectedMatch.requestedBy = oid(opts.rejectedRequestedBy)
+  const userIds = (matchUsers ?? []).map(oid)
+  const projectIds = (matchProjects ?? []).map(oid)
+  const requestSearch = q
+    ? {
+        $or: [
+          { member: { $in: userIds } },
+          { requestedBy: { $in: userIds } },
+          { 'lines.project': { $in: projectIds } },
+          { reason: pattern }
+        ]
+      }
+    : {}
+  const rejectedFilter = { ...rejectedMatch, ...requestSearch }
+
+  const [historyRows, historyTotal, rejected, rejectedCount] = await Promise.all([
     AllocationHistory.find(historyFilter)
       .sort({ createdAt: -1, _id: -1 })
       .limit(opts.page * opts.limit)
@@ -256,11 +294,20 @@ export async function loadHistory(
       .populate('project', 'name')
       .lean() as Promise<any[]>,
     AllocationHistory.countDocuments(historyFilter),
-    AllocationRequest.find({ organization: organizationId, status: 'rejected' })
+    AllocationRequest.find(rejectedFilter)
+      .sort({ decidedAt: -1, _id: -1 })
+      .limit(opts.page * opts.limit)
       .populate('member', 'firstName lastName avatar')
       .populate({ path: 'requestedBy', select: 'firstName lastName role customRole avatar', populate: { path: 'customRole', select: 'name' } })
       .populate('lines.project', 'name')
-      .lean() as Promise<any[]>
+      .lean() as Promise<any[]>,
+    // One entry per matching line, counted without loading the requests.
+    AllocationRequest.aggregate([
+      { $match: rejectedFilter },
+      { $unwind: '$lines' },
+      ...(q ? [{ $match: requestSearch }] : []),
+      { $count: 'entries' }
+    ]) as Promise<{ entries: number }[]>
   ])
 
   const person = (user: any) => ({
@@ -313,7 +360,7 @@ export async function loadHistory(
     (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id.localeCompare(a.id)
   )
   const start = (opts.page - 1) * opts.limit
-  return { items: merged.slice(start, start + opts.limit), total: historyTotal + rejectedEntries.length }
+  return { items: merged.slice(start, start + opts.limit), total: historyTotal + (rejectedCount[0]?.entries ?? 0) }
 }
 
 /**

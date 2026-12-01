@@ -24,6 +24,14 @@ export const RESOURCE_ROLES = [
 ] as const
 
 export const DEFAULT_THRESHOLD = 100
+
+/**
+ * How deep history paging may reach (page × limit). Each page loads the first
+ * `page × limit` rows of both sources to merge them, so this bounds the work a
+ * single call can ask for. Older entries are reached by searching. Shared with
+ * the History tab so it never offers a page the server will refuse.
+ */
+export const HISTORY_WINDOW = 10000
 export const THRESHOLD_MIN = 50
 export const THRESHOLD_MAX = 200
 export const REASON_MAX_LENGTH = 500
