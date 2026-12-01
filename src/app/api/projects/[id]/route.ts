@@ -10,6 +10,22 @@ import { Types } from 'mongoose'
 import { User } from '@/models/User'
 import { logActivity } from '@/lib/activity-logger'
 
+/** Removes every hourly rate from a project (plain object), in place. */
+function stripRates(projectData: any) {
+  delete projectData.memberRates
+  if (projectData.budget) delete projectData.budget.defaultHourlyRate
+  if (Array.isArray(projectData.teamMembers)) {
+    projectData.teamMembers = projectData.teamMembers.map((tm: any) => {
+      const { hourlyRate, ...member } = tm || {}
+      if (member.memberId && typeof member.memberId === 'object') {
+        const { hourlyRate: _rate, billingRate: _billing, ...user } = member.memberId
+        member.memberId = user
+      }
+      return member
+    })
+  }
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -47,21 +63,13 @@ export async function GET(
         { status: 404 }
       )
     }
-    // Check if user can access this project
-    const userRole = (user.role || '').toString() as Role
-    const rolePermissions = ROLE_PERMISSIONS[userRole] || []
-    const roleHasProjectViewAll = rolePermissions.includes(Permission.PROJECT_VIEW_ALL)
-
-    const hasProjectRoleAccess = Array.isArray(project.projectRoles) && project.projectRoles.some((role: any) =>
-      role.user?.toString() === userId.toString()
-    )
-
-    const hasAccess = roleHasProjectViewAll ||
-                     project.teamMembers.some((member: any) => member.memberId?._id?.toString() === userId.toString()) ||
-                     project.createdBy._id.toString() === userId.toString() ||
-                     hasProjectRoleAccess
-
-    if (!hasAccess) {
+    // Check if user can access this project. Uses the shared rule (admins and
+    // project:view_all, including via a custom role, see every project in
+    // the organisation; everyone else the projects they are on). The old
+    // hand-written check left out the project's client, so a client could
+    // see their project in the reports but got 403 here.
+    const permissions = await PermissionService.getUserPermissions(userId)
+    if (!PermissionService.canAccessProjectIn(permissions, projectId)) {
       return NextResponse.json(
         { error: 'Access denied to project' },
         { status: 403 }
@@ -199,6 +207,14 @@ export async function GET(
         }
       )
     }
+    // Hourly rates are budget data: only with budget:handling, as on the
+    // project team route. This route used to send every member's project
+    // rate, profile and billing rates to anyone on the project (a viewer
+    // saw "31/hr" for a colleague on the project overview). Budget totals
+    // and the computed spend stay visible.
+    if (!PermissionService.hasPermissionIn(permissions, Permission.BUDGET_HANDLING)) {
+      stripRates(projectData)
+    }
     // Ensure externalLinks always exists with proper structure
     if (!projectData.externalLinks) {
       projectData.externalLinks = {
@@ -318,9 +334,26 @@ export async function PUT(
       updateObject.$set['priority'] = updateData.priority
     }
     
+    // Rates need budget:handling. Without it the caller never sees them (GET
+    // strips them), so the edit form sends members without rates and a
+    // fallback default rate: keep the stored rates instead of overwriting
+    // them, and ignore any rate sent.
+    const canSetRates = await PermissionService.hasPermission(userId, Permission.BUDGET_HANDLING)
+    const storedProject = canSetRates || (updateData.budget === undefined && updateData.teamMembers === undefined)
+      ? null
+      : await Project.findOne({ _id: projectId, organization: organizationId })
+          .select('teamMembers budget.defaultHourlyRate')
+          .lean() as any
+
     // Handle budget updates (nested object)
     if (updateData.budget !== undefined) {
-      updateObject.$set['budget'] = updateData.budget
+      let budget = updateData.budget
+      if (!canSetRates && budget && typeof budget === 'object') {
+        const { defaultHourlyRate, ...rest } = budget
+        const stored = storedProject?.budget?.defaultHourlyRate
+        budget = stored === undefined ? rest : { ...rest, defaultHourlyRate: stored }
+      }
+      updateObject.$set['budget'] = budget
     }
 
     // Handle billable default toggle
@@ -330,7 +363,19 @@ export async function PUT(
     
     // Handle teamMembers array
     if (updateData.teamMembers !== undefined) {
-      updateObject.$set['teamMembers'] = updateData.teamMembers
+      let teamMembers = updateData.teamMembers
+      if (!canSetRates && Array.isArray(teamMembers)) {
+        const storedRates = new Map<string, number | undefined>(
+          (storedProject?.teamMembers || []).map((tm: any) => [String(tm.memberId), tm.hourlyRate])
+        )
+        teamMembers = teamMembers.map((tm: any) => {
+          const memberId = typeof tm === 'object' && tm ? (tm.memberId?._id ?? tm.memberId) : tm
+          const { hourlyRate, ...rest } = typeof tm === 'object' && tm ? tm : { memberId: tm }
+          const stored = storedRates.get(String(memberId))
+          return stored === undefined ? rest : { ...rest, hourlyRate: stored }
+        })
+      }
+      updateObject.$set['teamMembers'] = teamMembers
     }
     
     // Handle client (single value, but may come as array from frontend)
