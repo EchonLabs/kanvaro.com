@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/db-config'
 import { TestCase, TestSuite, Project } from '@/models'
 // import { getServerSession } from 'next-auth'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
+import { checkTestItemAccess } from '@/lib/test-management-scope'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
 export async function POST(req: NextRequest) {
@@ -24,27 +24,18 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Check if user has access to all test cases
-    const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
-    const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_CASE_UPDATE)
-    const testCases = await TestCase.find({ _id: { $in: testCaseIds } })
-    
-    if (!hasRolePerm) {
-      for (const testCase of testCases) {
-        const project = await Project.findById(testCase.project)
-        const hasAccess = project && (
-          project.teamMembers.includes(authResult.user.id) || 
-          project.createdBy.toString() === authResult.user.id ||
-          project.projectRoles.some((role: any) => 
-            role.user.toString() === authResult.user.id && 
-            ['project_manager', 'project_qa_lead'].includes(role.role)
-          )
-        )
-
-        if (!hasAccess) {
-          return NextResponse.json({ success: false, error: 'Access denied to one or more test cases' }, { status: 403 })
-        }
+    // Check access to every test case's project. F21: holding
+    // test_case:update used to skip the check entirely, so the role alone
+    // reached any project in any organisation (and the membership check
+    // compared team member subdocuments to the user id, which never matched).
+    const testCases = await TestCase.find({ _id: { $in: testCaseIds }, organization: authResult.user.organization })
+    if (testCases.length !== new Set(testCaseIds.map(String)).size) {
+      return NextResponse.json({ success: false, error: 'Access denied to one or more test cases' }, { status: 403 })
+    }
+    for (const projectId of Array.from(new Set(testCases.map((tc: any) => String(tc.project))))) {
+      const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId, permission: Permission.TEST_CASE_UPDATE, mode: 'write' })
+      if (accessDenied) {
+        return NextResponse.json({ success: false, error: 'Access denied to one or more test cases' }, { status: 403 })
       }
     }
 

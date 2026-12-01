@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/db-config'
-import { TestPlan, Project } from '@/models'
+import { TestPlan, Project, TestCase } from '@/models'
+import mongoose from 'mongoose'
 import '@/models/TestCase' // Ensure TestCase model is registered for populate
 // import { getServerSession } from 'next-auth'
 import { authenticateUser } from '@/lib/auth-utils'
 import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
 import { Permission } from '@/lib/permissions/permission-definitions'
-import { resolveTestListProjectFilter, escapeRegex } from '@/lib/test-management-scope'
+import { resolveTestListProjectFilter, escapeRegex, checkTestItemAccess } from '@/lib/test-management-scope'
 
 export async function GET(req: NextRequest) {
   try {
@@ -100,7 +101,6 @@ export async function POST(req: NextRequest) {
       ? (authResult as any).user.organization.toString()
       : (authResult as any)?.organization?.toString?.()
     const roleStr = (((authResult as any)?.user?.role ?? (authResult as any)?.role) || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr || '', roleStr, Permission.TEST_PLAN_CREATE)
     
     if ('error' in authResult) {
       return NextResponse.json({ success: false, error: authResult.error }, { status: authResult.status })
@@ -141,20 +141,23 @@ export async function POST(req: NextRequest) {
     if (!project) {
       return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
     }
-    const createdByStr = project.createdBy?.toString?.()
-    const teamHasUser = Array.isArray(project.teamMembers)
-      ? project.teamMembers.some((m: any) => m?.toString?.() === userIdStr)
-      : false
-    const roleHasUser = Array.isArray(project.projectRoles)
-      ? project.projectRoles.some(
-          (role: any) => role?.user?.toString?.() === userIdStr && ['project_manager', 'project_qa_lead'].includes(role.role)
-        )
-      : false
-    const hasAccess = !!userIdStr && (hasRolePerm || createdByStr === userIdStr || teamHasUser || roleHasUser)
-    console.log('createdByStr', createdByStr, 'userIdStr', userIdStr, { hasRolePerm, teamHasUser, roleHasUser, hasAccess })
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_PLAN_CREATE, mode: 'write' })
+    if (accessDenied) return accessDenied
 
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
+    // F21: test cases must belong to this project (any id was stored before).
+    if (Array.isArray(testCases) && testCases.length > 0) {
+      const ids = Array.from(new Set(testCases.map(String)))
+      const inProject = ids.every((id) => mongoose.Types.ObjectId.isValid(id))
+        ? await TestCase.countDocuments({ _id: { $in: ids }, project: project._id })
+        : -1
+      if (inProject !== ids.length) {
+        return NextResponse.json(
+          { success: false, error: "Test cases must belong to the test plan's project" },
+          { status: 400 }
+        )
+      }
     }
 
     const assignedToId = typeof assignedTo === 'string' && assignedTo.trim().length > 0 ? assignedTo : undefined
