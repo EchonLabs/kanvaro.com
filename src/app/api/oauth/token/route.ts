@@ -1,13 +1,20 @@
 import { NextRequest } from 'next/server'
 import connectDB from '@/lib/db-config'
 import {
+  OAuthClientConfig,
   OAuthConfigError,
   OAuthError,
   TOKEN_EXCHANGE_GRANT,
   authenticateClient,
+  consumeOAuthRateLimit,
+  createRateLimitError,
+  enforceNotLockedOut,
+  enforceOAuthRateLimit,
   exchangeToken,
+  getClientIp,
   oauthError,
   oauthJson,
+  peekOAuthRateLimit,
   readParams,
   redeemAuthorizationCode,
   rotateRefreshToken,
@@ -24,10 +31,44 @@ const KNOWN_GRANTS = new Set([
 
 export async function POST(request: NextRequest) {
   try {
-    const params = await readParams(request)
-    const client = authenticateClient(request, params)
+    const clientIp = getClientIp(request)
+    enforceNotLockedOut('clientAuthFailure', clientIp)
+
+    const tokenPeek = peekOAuthRateLimit('token', clientIp)
+    const exchangePeek = peekOAuthRateLimit('exchange', clientIp)
+    if (!tokenPeek.allowed && !exchangePeek.allowed) {
+      throw createRateLimitError(Math.min(tokenPeek.retryAfterSec, exchangePeek.retryAfterSec))
+    }
+
+    let params: URLSearchParams
+    try {
+      params = await readParams(request)
+    } catch (err) {
+      enforceOAuthRateLimit('token', clientIp)
+      throw err
+    }
+
+    // Re-check synchronously after awaiting body parse so concurrent bursts
+    // cannot slip past the 10-failure cap before authenticateClient runs.
+    enforceNotLockedOut('clientAuthFailure', clientIp)
 
     const grantType = params.get('grant_type')
+    if (grantType === TOKEN_EXCHANGE_GRANT) {
+      enforceOAuthRateLimit('exchange', clientIp)
+    } else {
+      enforceOAuthRateLimit('token', clientIp)
+    }
+
+    let client: OAuthClientConfig
+    try {
+      client = authenticateClient(request, params)
+    } catch (err) {
+      if (err instanceof OAuthError && err.error === 'invalid_client') {
+        consumeOAuthRateLimit('clientAuthFailure', clientIp)
+      }
+      throw err
+    }
+
     if (!grantType) {
       throw new OAuthError('invalid_request', 'grant_type is required', 400)
     }
