@@ -20,6 +20,22 @@ import { Permission } from '@/lib/permissions/permission-definitions'
 import { assertTransition, type SprintState } from '@/lib/standup/sprint-states'
 import { standupStrings } from '@/lib/standup/strings'
 import { logActivity } from '@/lib/activity-logger'
+import {
+  pickFields,
+  refId,
+  rejectLinksOutsideProject,
+  rejectUnlessProjectMoveAllowed
+} from '@/lib/api/update-fields'
+
+/**
+ * Sprint fields a client may change (F7). Lifecycle and planning fields
+ * (actualStartDate, actualEndDate, activePlanningSession, plannedAt,
+ * planningWaiver, health warnings…) are set only by their own endpoints.
+ */
+const SPRINT_EDITABLE_FIELDS = [
+  'name', 'description', 'status', 'startDate', 'endDate', 'goal', 'capacity',
+  'velocity', 'plannedVelocity', 'project', 'teamMembers', 'tasks', 'stories', 'archived'
+] as const
 
 export async function GET(
   request: NextRequest,
@@ -306,7 +322,8 @@ export async function PUT(
     const organizationId = user.organization
     const sprintId = params.id
 
-    const updateData = await request.json()
+    // F7: only fields a client may edit (the body used to be spread straight into the update).
+    const updateData: Record<string, any> = pickFields(await request.json(), SPRINT_EDITABLE_FIELDS)
 
     // Update sprint by id only (visibility/auth policy relaxed for PUT by id)
     const existingSprint = await Sprint.findById(sprintId)
@@ -343,6 +360,35 @@ export async function PUT(
         { status: 403 }
       )
     }
+
+    // Moving the sprint to another project: the target must be one the caller can access.
+    if (updateData.project !== undefined && String(updateData.project) !== sprintProjectId) {
+      const moveDenied = await rejectUnlessProjectMoveAllowed({
+        requestedProjectId: updateData.project,
+        currentProjectId: sprintProjectId,
+        organizationId,
+        permissions: await PermissionService.getUserPermissions(userId)
+      })
+      if (moveDenied) return moveDenied
+    }
+
+    // The sprint's tasks and stories must be in the sprint's project. Without
+    // this a sprint could list another project's tasks, and reopening a
+    // completed sprint (below) would then unarchive them. Only ids this request
+    // adds are checked (all submitted ones when the sprint moves project), so a
+    // sprint with older links can still be saved.
+    const effectiveProjectId = refId(updateData.project) || sprintProjectId || ''
+    const projectChanges = effectiveProjectId !== sprintProjectId
+    const addedIds = (field: 'tasks' | 'stories') => {
+      if (!Array.isArray(updateData[field])) return []
+      const current = new Set(((existingSprint as any)[field] || []).map(refId))
+      return updateData[field].map(refId).filter((id: string) => projectChanges || !current.has(id))
+    }
+    const linkDenied = await rejectLinksOutsideProject(effectiveProjectId, [
+      { label: 'task', model: Task, ids: addedIds('tasks') },
+      { label: 'story', model: Story, ids: addedIds('stories') }
+    ])
+    if (linkDenied) return linkDenied
 
     const updatePayload: any = { ...updateData }
     if (Object.prototype.hasOwnProperty.call(updateData, 'teamMembers')) {
@@ -423,6 +469,9 @@ export async function PUT(
         updatePayload.actualEndDate = null
       }
 
+      // Only items in the sprint's own project: a cross-project link made
+      // before the same-project rule must not let a reopen touch another
+      // project's tasks or stories.
       await Promise.all([
         Task.updateMany(
           {
@@ -430,12 +479,13 @@ export async function PUT(
               { sprint: sprintId },
               { _id: { $in: existingSprint.tasks || [] } }
             ],
+            project: sprintProjectId,
             archived: true
           },
           { archived: false }
         ),
         Story.updateMany(
-          { sprint: sprintId, archived: true },
+          { sprint: sprintId, project: sprintProjectId, archived: true },
           { archived: false }
         )
       ])

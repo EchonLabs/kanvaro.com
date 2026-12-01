@@ -1,8 +1,8 @@
 import connectDB from '@/lib/db-config'
-import { getJwtRefreshSecret, getJwtSecret } from '@/lib/jwt-secrets'
 import { User } from '@/models/User'
 import jwt from 'jsonwebtoken'
 import { cookies, headers } from 'next/headers'
+import { API_TOKEN_USE, getJwtSecret, getJwtRefreshSecret } from '@/lib/auth/jwt-secrets'
 
 /**
  * The authenticated caller, as every route sees them.
@@ -34,15 +34,37 @@ export async function withAuth(request: any, handler: (user: AuthUser) => Promis
 }
 
 export async function authenticateUser(): Promise<{ user: AuthUser } | { error: string; status: number }> {
+  const result = await authenticateUserWithDocument()
+  return 'error' in result ? result : { user: result.user }
+}
+
+/**
+ * `authenticateUser`, plus the user document it already loaded. For routes
+ * that need more of the user than `AuthUser` (GET /api/auth/me), so they don't
+ * load the same user a second time.
+ *
+ * `allowBearer: false` makes the check cookie-only: the browser session counts,
+ * an `Authorization: Bearer` header is ignored. The OAuth consent endpoint uses
+ * this so an API token can never approve a new authorization. That relies on
+ * the cookie also refusing API tokens (the `tokenUse` claim, checked below):
+ * without it, the same token could be sent as `Cookie: accessToken=…`.
+ */
+export async function authenticateUserWithDocument(
+  options: { allowBearer?: boolean } = {}
+): Promise<{ user: AuthUser; document: any } | { error: string; status: number }> {
+  const { allowBearer = true } = options
   try {
-    const JWT_SECRET = getJwtSecret()
-    const JWT_REFRESH_SECRET = getJwtRefreshSecret()
+    // Read both secrets first: a misconfigured production server must surface
+    // here (logged, 500), not be swallowed by the token fallback logic below.
+    getJwtSecret()
+    getJwtRefreshSecret()
+
     await connectDB()
 
     const cookieStore = cookies()
     const headerStore = headers()
     const authorization = headerStore.get('authorization') || headerStore.get('Authorization')
-    const bearerToken = authorization?.startsWith('Bearer ')
+    const bearerToken = allowBearer && authorization?.startsWith('Bearer ')
       ? authorization.slice('Bearer '.length).trim()
       : undefined
 
@@ -58,13 +80,21 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
     }
 
     let userData = null
+    let document: any = null
 
     // Try to verify access token first
     if (effectiveAccessToken) {
       try {
-        const decoded = jwt.verify(effectiveAccessToken, JWT_SECRET) as any
+        const decoded = jwt.verify(effectiveAccessToken, getJwtSecret()) as any
+        // An API token (from OAuth token exchange) is valid only as a Bearer
+        // header. In the cookie it is treated as an invalid session token, so
+        // it can't pass as a browser session.
+        if (!bearerToken && decoded?.tokenUse === API_TOKEN_USE) {
+          throw new Error('API token sent as the session cookie')
+        }
         const user = await User.findById(decoded.userId)
         if (user && user.isActive) {
+          document = user
           userData = {
             id: user._id.toString(),
             organization: user.organization?.toString(),
@@ -76,13 +106,14 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
         // Access token is invalid, try refresh token
         if (refreshToken) {
           try {
-            const decoded = jwt.verify(refreshToken, JWT_REFRESH_SECRET) as any
+            const decoded = jwt.verify(refreshToken, getJwtRefreshSecret()) as any
             const user = await User.findById(decoded.userId)
             if (user && user.isActive) {
+              document = user
               // Create new access token
               const newAccessToken = jwt.sign(
                 { userId: user._id, email: user.email, role: user.role },
-                JWT_SECRET,
+                getJwtSecret(),
                 { expiresIn: '15m' }
               )
 
@@ -115,13 +146,14 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
     } else if (refreshToken) {
       // Only refresh token available
       try {
-        const decoded = jwt.verify(refreshToken, JWT_REFRESH_SECRET) as any
+        const decoded = jwt.verify(refreshToken, getJwtRefreshSecret()) as any
         const user = await User.findById(decoded.userId)
         if (user && user.isActive) {
+          document = user
           // Create new access token
           const newAccessToken = jwt.sign(
             { userId: user._id, email: user.email, role: user.role },
-            JWT_SECRET,
+            getJwtSecret(),
             { expiresIn: '15m' }
           )
 
@@ -149,7 +181,7 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
       return { error: 'User not found or inactive', status: 401 }
     }
 
-    return { user: userData }
+    return { user: userData, document }
   } catch (error) {
     console.error('Authentication error:', error)
     return { error: 'Internal server error', status: 500 }

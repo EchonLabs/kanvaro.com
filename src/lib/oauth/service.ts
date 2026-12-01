@@ -21,6 +21,7 @@ import {
   normalizeUrl,
   redirectUriMatches,
 } from './config'
+import { API_TOKEN_USE } from '@/lib/auth/jwt-secrets'
 import {
   McpAccessTokenPayload,
   randomToken,
@@ -817,6 +818,9 @@ export async function exchangeToken(params: {
       userId: user._id,
       email: user.email,
       role: user.role,
+      // Marks this as an API token: it is refused in the `accessToken` cookie,
+      // so it can't pass as a browser session (e.g. to approve OAuth consent).
+      tokenUse: API_TOKEN_USE,
     },
     jwtSecret,
     { expiresIn }
