@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { peopleTools } from '../src/tools/people.js'
 import { timeTools } from '../src/tools/time.js'
-import { tools } from '../src/tools/index.js'
+import { readTools } from '../src/tools/index.js'
 import { ID, ME, harness, kanvaroUser, ok } from './helpers/tools.js'
 
 const ORG = '6650f1c2a9e4b3d2c1f00c33'
@@ -15,9 +15,9 @@ const kanvaro = (body: unknown) => harness(path => (path === '/api/organization'
 
 describe('groups 5 and 6 read tools', () => {
   it('all 28 read tools of the catalogue are registered, read-only', () => {
-    expect(tools).toHaveLength(28)
+    expect(readTools).toHaveLength(28)
     expect([...peopleTools, ...timeTools].map(t => t.name)).toEqual(['people_list', 'search', 'time_view'])
-    for (const t of tools) expect(t.annotations.readOnlyHint, t.name).toBe(true)
+    for (const t of readTools) expect(t.annotations.readOnlyHint, t.name).toBe(true)
   })
 
   it('people_list: members reduced to id, name, email and role; no invitations', async () => {

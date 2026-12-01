@@ -36,6 +36,8 @@ const STORY = '6650f1c2a9e4b3d2c1f00d44'
 const EPIC = '6650f1c2a9e4b3d2c1f00e55'
 const STANDUP = '6650f1c2a9e4b3d2c1f01077'
 const POKER = '6650f1c2a9e4b3d2c1f01188'
+const PERSON = '6650f1c2a9e4b3d2c1f01299'
+const OTHER_TASK = '6650f1c2a9e4b3d2c1f013aa'
 
 export const DESCRIPTIONS = {
   // --- Projects and work items --------------------------------------------------------
@@ -212,6 +214,122 @@ export const DESCRIPTIONS = {
     when: 'Use it when you know words from an item but not where it is.',
     example: { search: 'login bug', type: 'task' },
     cannot: 'It cannot search inside attachments.',
+  },
+
+  // --- Everyday writes (5a, group A) ----------------------------------------------------
+  project_create: {
+    does: 'Creates a project with a name, dates, status, priority and tags.',
+    when: 'Use it when asked to start a new project. Add tasks with task_create afterwards.',
+    example: { name: 'Website redesign', startDate: '2026-12-01', endDate: '2027-02-28', priority: 'high' },
+    cannot: 'It cannot set the team, budget, clients or settings (those are confirmed changes).',
+  },
+  project_update: {
+    does: 'Changes a project\'s name, description, status, priority, dates, tags or links. Only the fields given change.',
+    when: 'Use it to rename a project, move its dates or change its status.',
+    example: { id: PROJECT, status: 'on_hold' },
+    cannot: 'It cannot change the team, budget, clients or settings, or delete the project.',
+  },
+  task_create: {
+    does: 'Creates a task in a project, with its category, assignees, due date, estimate and links to a story, epic or parent task.',
+    when: 'Use it for "add a task …". The category must be one of the project\'s (project_get with include task_categories).',
+    example: { projectId: PROJECT, title: 'Fix login timeout', category: 'development', priority: 'high', assigneeIds: ['me'] },
+    cannot: 'It cannot attach files or create several tasks in one call.',
+  },
+  task_update: {
+    does: 'Changes a task: title, description, status, priority, type, category, assignees, dates, estimate, labels, story, epic, parent or sprint. Only the fields given change.',
+    when: 'Use it for "move this to done", "assign it to me" or "push the due date".',
+    example: { id: TASK, status: 'done' },
+    cannot: 'It cannot move a task to another project, archive or delete it.',
+  },
+  task_estimate: {
+    does: 'Records an estimate for a task, in story points or hours, with a reason.',
+    when: 'Use it when someone gives or revises an estimate.',
+    example: { id: TASK, value: 5, unit: 'story_points', reason: 'Needs a database change' },
+    cannot: 'It cannot start a planning-poker vote (use poker).',
+  },
+  task_comment: {
+    does: 'Adds a comment to a task (or a reply), with mentions, or edits your own comment.',
+    when: 'Use it to post an update or answer a question on a task.',
+    example: { id: TASK, content: 'Deployed to staging, please test.', mentionIds: [PERSON] },
+    cannot: 'It cannot delete comments or attach files. Team members can comment only on tasks they are assigned to or created.',
+  },
+  task_link: {
+    does: 'Links two tasks in the same project: one is blocked by the other.',
+    when: 'Use it for "this can\'t start until that is done".',
+    example: { id: TASK, targetTaskId: OTHER_TASK, relationship: 'blocked_by' },
+    cannot: 'It cannot link tasks across projects, link finished tasks or remove a link.',
+  },
+  story_save: {
+    does: 'Creates a story (without id) or updates one (with id): title, description, acceptance criteria, epic, sprint, assignee, status, points, dates.',
+    when: 'Use it for user stories. To create, give projectId, title and storyPoints.',
+    example: { projectId: PROJECT, title: 'As a user I can reset my password', storyPoints: 3 },
+    cannot: 'It cannot move a story to another project or delete it.',
+  },
+  epic_save: {
+    does: 'Creates an epic (without id) or updates one (with id): title, description, assignee, status, priority, estimate, due date, tags.',
+    when: 'Use it for large pieces of work that group stories. To create, give projectId and title.',
+    example: { id: EPIC, status: 'inprogress' },
+    cannot: 'It cannot move an epic to another project or delete it.',
+  },
+  sprint_save: {
+    does: 'Creates a sprint (without id) or updates one (with id): name, goal, dates, capacity, team.',
+    when: 'Use it to plan a new sprint or change its dates or team. To create, give projectId, name, startDate and endDate.',
+    example: { projectId: PROJECT, name: 'Sprint 14', startDate: '2026-12-01', endDate: '2026-12-14', goal: 'Password reset' },
+    cannot: 'It cannot start, complete or cancel a sprint (those are confirmed changes).',
+  },
+  project_setup: {
+    does: 'Adds a task status, task category, release version or working-calendar day off to a project, renames a category or updates a version (`action`).',
+    when: 'Use it for "add a Review column", "add version 2.1", "the 25th is a holiday for this project". Needs project update rights (calendar: stand-up configure).',
+    example: { id: PROJECT, action: 'add_version', name: 'Spring release', version: '2.1.0', releaseDate: '2027-03-15' },
+    cannot: 'It cannot delete or reorder statuses, categories or versions, or change other project settings.',
+  },
+  sprint_planning: {
+    does: 'Changes a sprint\'s planning session (`action`): open it, update the goal, notes, participants and accepted checks, or assign the sprint\'s tasks.',
+    when: 'Use it while planning a sprint. Read the session and checklist first with sprint_get include planning_session, planning_checklist.',
+    example: { id: SPRINT, action: 'assign', assignments: [{ taskId: TASK, assigneeId: PERSON }] },
+    cannot: 'It cannot finish planning, waive checks or start the sprint (those are confirmed changes).',
+  },
+  sprint_event_save: {
+    does: 'Creates a sprint event such as a review or retrospective (without id) or updates one (with id), including its status and outcomes.',
+    when: 'Use it to schedule a ceremony or record what it decided. To create, give projectId, sprintId, eventType, title, scheduledDate and duration.',
+    example: { projectId: PROJECT, sprintId: SPRINT, eventType: 'retrospective', title: 'Sprint 14 retro', scheduledDate: '2026-12-14', startTime: '15:00', duration: 60 },
+    cannot: 'It cannot create recurring events, attach files or delete an event.',
+  },
+  standup_update: {
+    does: 'Records a change in a stand-up (`action`): allocate work, change an allocation, mark attendance, raise or update a blocker, note a carried-forward item, update your yesterday rows or revise an estimate.',
+    when: 'Use it during or before a stand-up; read it first with standup_get. Team members change only their own rows.',
+    example: { id: STANDUP, action: 'raise_blocker', taskId: TASK, description: 'Waiting for the payment API keys', blockerType: 'external_party', severity: 'high' },
+    cannot: 'It cannot start, complete or reopen a stand-up, backfill, or change someone else\'s yesterday rows.',
+  },
+  poker: {
+    does: 'Creates a planning poker session for some of a sprint\'s tasks, or records your vote on a task (`action`).',
+    when: 'Use it to estimate tasks together (create), or to vote as a participant (poker_get lists sessions open for you).',
+    example: { action: 'vote', sessionId: POKER, taskId: TASK, card: 5 },
+    cannot: 'It cannot reveal votes or set the final estimate (those are confirmed changes).',
+  },
+  testing_save: {
+    does: 'Creates (without id) or updates (with id) a test suite, test case, test plan or test execution (`part`), or adds test cases to a plan.',
+    when: 'Use it to write test cases, plan a test run or record a result. To create a case give projectId, testSuiteId, title and description; to record a result give testCaseId and result.',
+    example: { part: 'test_execution', testCaseId: TASK, result: 'failed', actualResult: 'Login button does nothing', environment: 'staging' },
+    cannot: 'It cannot delete test items, attach files or create a bug from a result (use task_create with type bug).',
+  },
+  docs_save: {
+    does: 'Creates or updates a help article (`action`) by its slug: title, summary, Markdown content, who can see it and its category.',
+    when: 'Use it to write or correct the organisation\'s help articles. A new article must say its visibility; public articles are visible without signing in.',
+    example: { action: 'create', slug: 'logging-time', title: 'Logging time', visibility: 'internal', category: 'how-to', content: '## Start a timer\n…' },
+    cannot: 'It cannot delete articles or change document, project or task templates.',
+  },
+  notifications_mark: {
+    does: 'Changes your notifications to read: one (`read`, with notificationId) or all (`read_all`).',
+    when: 'Use it after going through your notifications (notifications_list).',
+    example: { action: 'read_all' },
+    cannot: 'It cannot delete notifications or mark them unread.',
+  },
+  time_log: {
+    does: 'Records your own time (`action`): log a past period, edit your entry, or start, pause, resume or stop your timer.',
+    when: 'Use it for "log 2 hours on the login task this morning" or "start my timer". Give start and end times; Kanvaro works out the duration.',
+    example: { action: 'log', projectId: PROJECT, taskId: TASK, start: '2026-12-01T09:00:00+05:30', end: '2026-12-01T11:00:00+05:30', description: 'Fixed login timeout' },
+    cannot: 'It cannot log or change anyone else\'s time, change approved entries, set rates, or approve time.',
   },
 } as const satisfies Record<string, ToolDescription>
 

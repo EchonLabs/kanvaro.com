@@ -32,6 +32,7 @@ const server = createServer((req, res) => {
     if (path === '/api/leaky-400') return json(res, 400, { error: 'Cast to ObjectId failed for value 6afe8d4b4b155d4a3e5eb268 at path _id' })
     if (path === '/api/long-400') return json(res, 400, { error: 'x'.repeat(500) })
     if (path === '/api/forbidden-msg') return json(res, 403, { error: 'You do not have permission to edit this story' })
+    if (path === '/api/standup-msg') return json(res, 422, { error: { code: 'VALIDATION_FAILED', message: 'You can only add work to your own day.' } })
     if (path === '/api/notfound-msg') return json(res, 404, { error: 'Task 6b00 exists but belongs to another project' })
     if (path === '/api/redirect') { res.writeHead(302, { Location: '/login?returnTo=/api/redirect' }); return res.end() }
     if (path === '/api/html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html>login</html>') }
@@ -102,6 +103,19 @@ describe('identity can only come from the server', () => {
     await expect(client.post('/api/echo', { token: TOKEN, body: { userId: 'someone-else' } })).rejects.toBeInstanceOf(KanvaroUsageError)
   })
 
+  it('adds your own user id to a body only when the server supplies it', async () => {
+    await client.post('/api/echo', { token: TOKEN, body: { projectId: 'p1' }, bodyUserId: 'u1' })
+    expect(JSON.parse(last.body)).toEqual({ projectId: 'p1', userId: 'u1' })
+    // An input that already carries a userId is still refused, server id or not.
+    await expect(client.post('/api/echo', { token: TOKEN, body: { userId: 'someone-else' }, bodyUserId: 'u1' })).rejects.toBeInstanceOf(KanvaroUsageError)
+  })
+
+  it('sends the stand-up version header only as a whole number', async () => {
+    await client.patch('/api/echo', { token: TOKEN, body: {}, standupVersion: 3 })
+    expect(last.headers['x-standup-version']).toBe('3')
+    await expect(client.patch('/api/echo', { token: TOKEN, body: {}, standupVersion: 1.5 })).rejects.toBeInstanceOf(KanvaroUsageError)
+  })
+
   it('adds the identity when the server supplies it', async () => {
     await client.get('/api/echo', { token: TOKEN, serverIdentity: { userId: 'u1', organizationId: 'o1' } })
     const q = new URL(last.url ?? '', baseUrl).searchParams
@@ -142,6 +156,11 @@ describe('errors', () => {
   it('passes Kanvaro\'s short validation message on', async () => {
     const err = (await errorOf(client.post('/api/status/400', { token: TOKEN, body: {} }))) as KanvaroError
     expect(err.message).toContain('Title, project, and category are required.')
+  })
+
+  it("passes on the stand-up routes' { error: { message } } too", async () => {
+    const err = (await errorOf(client.post('/api/standup-msg', { token: TOKEN, body: {} }))) as KanvaroError
+    expect(err.message).toBe('Kanvaro rejected the request as invalid. You can only add work to your own day.')
   })
 
   it('passes a permission message on', async () => {

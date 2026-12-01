@@ -27,6 +27,13 @@ export interface RequestOptions {
   paging?: { page?: number; limit?: number }
   /** Identity the SERVER adds for routes that need it in the query (e.g. time tracking). */
   serverIdentity?: { userId: string; organizationId: string }
+  /**
+   * The signed-in user's id, added by the SERVER as `userId` in the body, for the one route
+   * that takes it there (a manual time entry, always for yourself: decision D11).
+   */
+  bodyUserId?: string
+  /** The stand-up version a stand-up change is based on (Kanvaro's `X-Standup-Version`). */
+  standupVersion?: number
   requestId?: string
   signal?: AbortSignal
 }
@@ -133,6 +140,11 @@ export function createKanvaroClient(options: KanvaroClientOptions): KanvaroClien
     if (!opts.token || opts.token.trim() === '') throw new KanvaroUsageError('A Kanvaro API token is required')
     const url = buildUrl(base, path, opts)
     if (opts.body !== undefined) refuseIdentity(opts.body, 'body')
+    let body = opts.body
+    if (opts.bodyUserId !== undefined) {
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new KanvaroUsageError('bodyUserId needs an object body')
+      body = { ...body, userId: opts.bodyUserId }
+    }
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${opts.token}`,
@@ -141,6 +153,10 @@ export function createKanvaroClient(options: KanvaroClientOptions): KanvaroClien
     }
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
     if (opts.requestId) headers['X-Request-Id'] = opts.requestId
+    if (opts.standupVersion !== undefined) {
+      if (!Number.isInteger(opts.standupVersion) || opts.standupVersion < 0) throw new KanvaroUsageError('standupVersion must be a whole number')
+      headers['X-Standup-Version'] = String(opts.standupVersion)
+    }
 
     const timeout = AbortSignal.timeout(options.timeoutMs)
     const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout
@@ -150,7 +166,7 @@ export function createKanvaroClient(options: KanvaroClientOptions): KanvaroClien
       res = await doFetch(url, {
         method,
         headers,
-        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'manual',
         signal,
       })
@@ -268,6 +284,8 @@ function safeMessage(text: string): string | undefined {
   try {
     const body = JSON.parse(text) as { error?: unknown; message?: unknown }
     msg = body.error ?? body.message
+    // Stand-up, sprint and poker routes send `{ error: { code, message } }`.
+    if (msg && typeof msg === 'object' && 'message' in msg) msg = msg.message
   } catch {
     return undefined
   }

@@ -19,7 +19,7 @@ import { ATTACHMENT, PROJECT_REF, SPRINT_REF, itemWith } from './shapes.js'
 const EVENT_TYPES = ['planning', 'review', 'retrospective', 'daily_standup', 'demo', 'other'] as const
 const EVENT_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled'] as const
 
-const SPRINT_EVENT: Fields = {
+export const SPRINT_EVENT: Fields = {
   _id: true, title: true, description: true, eventType: true, status: true,
   sprint: SPRINT_REF, project: PROJECT_REF,
   scheduledDate: true, startTime: true, endTime: true, actualDate: true, duration: true,

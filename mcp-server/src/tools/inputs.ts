@@ -5,7 +5,7 @@
 import { z } from 'zod'
 import { KanvaroError } from '../kanvaro/client.js'
 import type { CallOptions, ToolContext } from './define.js'
-import { kanvaroId } from './define.js'
+import { ToolInputError, kanvaroId } from './define.js'
 
 export { kanvaroId }
 
@@ -82,4 +82,40 @@ export async function withSections(
 function sectionError(err: unknown): { error: string } {
   if (err instanceof KanvaroError && err.kind !== 'unauthorized') return { error: err.message }
   throw err
+}
+
+// --- Write helpers (task 5a) ------------------------------------------------------------
+
+/** Required free text, trimmed, at most `max` characters. */
+export const text = (max: number) => z.string().trim().min(1).max(max)
+
+/** The fields actually given (undefined dropped), so an update changes only those. */
+export function given(fields: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
+}
+
+/** As `given`, but refuses an update that changes nothing. */
+export function needsChange(fields: Record<string, unknown>): Record<string, unknown> {
+  const body = given(fields)
+  if (Object.keys(body).length === 0) throw new ToolInputError('Give at least one field to change.')
+  return body
+}
+
+/** A write's result: Kanvaro's saved item. */
+export const saved = (body: unknown) => ({ data: unwrap(body) })
+
+/**
+ * For tools with an `action`: each action takes only its own fields. Any other field given is
+ * refused (it would be ignored, or worse, sent), and missing required ones are named.
+ */
+export function actionFields(
+  input: Record<string, unknown>,
+  allowed: readonly string[],
+  required: readonly string[] = [],
+): void {
+  const action = String(input.action)
+  const extra = Object.keys(input).filter(k => k !== 'action' && k !== 'id' && input[k] !== undefined && !allowed.includes(k))
+  if (extra.length) throw new ToolInputError(`${action} does not take: ${extra.join(', ')}.`)
+  const missing = required.filter(k => input[k] === undefined)
+  if (missing.length) throw new ToolInputError(`${action} needs: ${missing.join(', ')}.`)
 }

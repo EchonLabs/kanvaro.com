@@ -18,12 +18,21 @@ export const ID = '6650f1c2a9e4b3d2c1f00a11'
 
 export type Reply = { status: number; body?: unknown }
 
-export function harness(reply: (path: string) => Reply) {
+/** A request the tool sent to the fake Kanvaro: method, path and parsed JSON body. */
+export type Sent = { method: string; path: string; body?: unknown }
+
+export function harness(reply: (path: string, method: string) => Reply) {
   const calls: URL[] = []
-  const fetchImpl: typeof fetch = input => {
+  const sent: Sent[] = []
+  /** The headers of each request, in the same order as `sent`. */
+  const headers: Record<string, string>[] = []
+  const fetchImpl: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
+    const method = init?.method ?? 'GET'
     calls.push(url)
-    const r = reply(url.pathname)
+    sent.push({ method, path: url.pathname, ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {}) })
+    headers.push({ ...(init?.headers as Record<string, string> | undefined) })
+    const r = reply(url.pathname, method)
     return Promise.resolve(new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status }))
   }
   const entries: AuditEntry[] = []
@@ -44,7 +53,7 @@ export function harness(reply: (path: string) => Reply) {
     const text = (result.content as { text: string }[]).map(c => c.text).join('\n')
     return { result, text, json: result.isError ? undefined : (JSON.parse(text.split('\n')[0] ?? '') as Record<string, unknown>) }
   }
-  return { calls, entries, call }
+  return { calls, sent, headers, entries, call }
 }
 
 export const ok = (body: unknown): Reply => ({ status: 200, body })
