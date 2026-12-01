@@ -5,6 +5,7 @@ import { Search } from 'lucide-react'
 
 import { GravatarAvatar } from '@/components/ui/GravatarAvatar'
 import { cn } from '@/lib/utils'
+import { HISTORY_WINDOW } from '@/lib/resource-allocation/workload'
 
 import { fetchHistory, type HistoryEntry } from './api'
 import { SheetPagination } from './SheetPagination'
@@ -39,6 +40,7 @@ export function HistoryTab() {
   const [limit, setLimit] = useState(10)
   const [data, setData] = useState<{ items: HistoryEntry[]; total: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const maxPages = Math.floor(HISTORY_WINDOW / limit)
 
   useEffect(() => {
     let cancelled = false
@@ -157,6 +159,12 @@ export function HistoryTab() {
         </div>
       )}
 
+      {data && data.total > HISTORY_WINDOW && (
+        <p className="border-t border-[var(--apple-separator)] px-4 py-3 text-center text-[12px] text-[var(--apple-secondary-label)]">
+          Showing the newest {HISTORY_WINDOW.toLocaleString()} records. Search to find older changes.
+        </p>
+      )}
+
       {data && data.total > 0 && (
         <SheetPagination
           page={page}
@@ -164,6 +172,7 @@ export function HistoryTab() {
           total={data.total}
           shown={data.items.length}
           noun="records"
+          maxPages={maxPages}
           onPage={setPage}
           onLimit={(next) => {
             setLimit(next)

@@ -83,4 +83,27 @@ describe('HistoryTab', () => {
     )
     expect(await screen.findByText('No allocation changes yet.')).toBeInTheDocument()
   })
+
+  it('stops paging at the history window and points to search', async () => {
+    const fetchMock = jest.fn((url: string) => {
+      const page = Number(new URL(url, 'http://x').searchParams.get('page'))
+      return json({ success: true, data: { items: [entry(`e${page}`, 'updated')], total: 25000 } })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    render(<HistoryTab />)
+
+    // 10 per page: the server serves pages 1–1000 of the 25,000 records.
+    expect(await screen.findByText('1 / 1000')).toBeInTheDocument()
+    expect(screen.getByText('Showing the newest 10,000 records. Search to find older changes.')).toBeInTheDocument()
+  })
+
+  it('shows no window notice for a history that fits', async () => {
+    global.fetch = jest.fn(() => json({ success: true, data: { items: [entry('e1', 'updated')], total: 13 } })) as unknown as typeof fetch
+
+    render(<HistoryTab />)
+
+    expect(await screen.findByText('1 / 2')).toBeInTheDocument()
+    expect(screen.queryByText(/Search to find older changes/)).not.toBeInTheDocument()
+  })
 })

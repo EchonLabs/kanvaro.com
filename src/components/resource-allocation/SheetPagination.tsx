@@ -8,14 +8,16 @@ interface Props {
   total: number
   shown: number
   noun: string
+  /** Stop paging here even when `total` implies more pages (the server refuses deeper ones). */
+  maxPages?: number
   onPage(page: number): void
   onLimit(limit: number): void
 }
 
 const SIZES = [10, 25, 50]
 
-export function SheetPagination({ page, limit, total, shown, noun, onPage, onLimit }: Props) {
-  const totalPages = Math.max(1, Math.ceil(total / limit))
+export function SheetPagination({ page, limit, total, shown, noun, maxPages, onPage, onLimit }: Props) {
+  const totalPages = Math.max(1, Math.min(Math.ceil(total / limit), maxPages ?? Infinity))
   const button =
     'rounded-[var(--apple-radius-pill)] border border-[var(--apple-separator)] px-3 py-1.5 text-[12px] font-medium text-[var(--apple-label)] hover:bg-[var(--apple-quaternary-fill)] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)]'
 
