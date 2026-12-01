@@ -7,6 +7,7 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 
 export async function GET(request: NextRequest) {
   try {
@@ -273,6 +274,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+
+    // F17: this route checked nothing, so anyone signed in could create an
+    // epic in any project, even in another organisation. Now needs
+    // epic:create (as the epics and backlog pages already require) and access
+    // to the project.
+    const access = await checkProjectAccess({ user, projectId: project, permission: Permission.EPIC_CREATE })
+    if (!access.ok) return access.response
 
     // Create epic
     const epic = new Epic({

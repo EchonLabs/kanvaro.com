@@ -20,6 +20,7 @@ import { logActivity } from '@/lib/activity-logger'
 import { countWords, TASK_TITLE_MAX_WORDS } from '@/lib/text/word-limit'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { CompletionService } from '@/lib/completion-service'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -710,28 +711,26 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Fetch project and check permissions in parallel for better performance
-    const [projectDoc, canCreateTask] = await Promise.all([
-      Project.findById(project).select('projectNumber organization name teamMembers createdBy isBillableByDefault settings.taskCategories'),
-      PermissionService.hasPermission(userId, Permission.TASK_CREATE, project)
-    ])
+    // F17: task:create is held organisation-wide by admins, HR, PMs, QA
+    // engineers and testers, and checking it never looked at the project, so
+    // they could create tasks in projects they are not on (and the project was
+    // loaded without an organisation filter). The membership fallback never
+    // matched either: it compared team member subdocuments to the user id.
+    // Now: task:create (global or from a project role) AND access to the project.
+    const access = await checkProjectAccess({ user, projectId: project, permission: Permission.TASK_CREATE })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Project not found' }, { status: 400 })
+        : NextResponse.json({ error: 'Insufficient permissions to create tasks' }, { status: 403 })
+    }
+
+    const projectDoc = await Project.findOne({ _id: project, organization: user.organization })
+      .select('projectNumber organization name teamMembers createdBy isBillableByDefault settings.taskCategories')
 
     if (!projectDoc) {
       return NextResponse.json(
         { error: 'Project not found' },
         { status: 400 }
-      )
-    }
-
-    // Verify user has access to this project (quick check before permission check)
-    const isProjectMember = projectDoc.teamMembers?.some((member: any) =>
-      member.toString() === userId || (typeof member === 'object' && member._id?.toString() === userId)
-    ) || projectDoc.createdBy?.toString() === userId
-
-    if (!canCreateTask && !isProjectMember) {
-      return NextResponse.json(
-        { error: 'Insufficient permissions to create tasks' },
-        { status: 403 }
       )
     }
 
