@@ -4,6 +4,8 @@ import connectDB from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { Task } from '@/models/Task'
 import { authenticateUser } from '@/lib/auth-utils'
+import { Permission } from '@/lib/permissions/permission-definitions'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 import { logActivity } from '@/lib/activity-logger'
 import {
   DEFAULT_TASK_STATUS_KEYS,
@@ -145,6 +147,12 @@ export async function POST(
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
 
+    // F18: adding or removing a project's statuses checked no permission, so
+    // any member of the organisation (viewers and clients included) could
+    // change any project's board. Now needs project:update on this project.
+    const access = await checkProjectAccess({ user, projectId, permission: Permission.PROJECT_UPDATE })
+    if (!access.ok) return access.response
+
     const body = await request.json().catch(() => ({}))
     const { title, color, key: customKey } = body
 
@@ -285,6 +293,12 @@ export async function DELETE(
     if (!project) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
+
+    // F18: adding or removing a project's statuses checked no permission, so
+    // any member of the organisation (viewers and clients included) could
+    // change any project's board. Now needs project:update on this project.
+    const access = await checkProjectAccess({ user, projectId, permission: Permission.PROJECT_UPDATE })
+    if (!access.ok) return access.response
 
     const currentStatuses = normalizeStatuses(project.settings?.kanbanStatuses)
     const statusIndex = currentStatuses.findIndex((s: any) => s.key === statusKey)

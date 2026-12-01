@@ -3,10 +3,15 @@ import { connectDB } from '@/lib/db-config'
 import { SprintEvent } from '@/models/SprintEvent'
 import { Sprint } from '@/models/Sprint'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { LIVE_SPRINT_STATES } from '@/lib/standup/sprint-states'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+
+const PATCHABLE_FIELDS = new Set([
+  'title', 'description', 'scheduledDate', 'startTime', 'endTime', 'actualDate', 'duration',
+  'attendees', 'status', 'outcomes', 'location', 'meetingLink', 'attachments', 'notificationSettings'
+])
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -135,10 +140,21 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
     }
 
-    // Check if user has access to this project
-    const hasProjectAccess = await hasPermission(userId, Permission.PROJECT_READ, sprintEvent.project._id.toString())
-    if (!hasProjectAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions to access this project' }, { status: 403 })
+    // The event's project must be in the caller's organisation, and anyone
+    // other than its facilitator or an attendee must have access to it. This
+    // used to check project:read, which every role holds organisation-wide,
+    // so sprint_event:view_all reached any event in any organisation.
+    const isParticipant =
+      rawEvent.facilitator.toString() === userId ||
+      (rawEvent.attendees || []).some((a: any) => a.toString() === userId)
+    const projectAccess = await checkProjectAccess({ user: authResult.user, projectId: sprintEvent.project._id })
+    if (!projectAccess.ok) {
+      if (projectAccess.response.status === 404) {
+        return NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
+      }
+      if (!isParticipant) {
+        return NextResponse.json({ error: 'Insufficient permissions to access this project' }, { status: 403 })
+      }
     }
 
     return NextResponse.json(sprintEvent)
@@ -180,10 +196,19 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
     }
 
-    // Check if user has permission to manage sprints for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.SPRINT_EVENT_VIEW, sprintEvent.project.toString())
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F18: sprint_event:view is held organisation-wide by team members, so
+    // checking it alone let them change events in projects they are not on
+    // (and the event was loaded without an organisation check). Now also
+    // needs access to the event's project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId: sprintEvent.project,
+      permission: Permission.SPRINT_EVENT_VIEW
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
     // Ensure facilitator is included in attendees when updating
@@ -281,14 +306,26 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
     }
 
-    // Check if user has permission to manage sprints for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.SPRINT_EVENT_VIEW, sprintEvent.project.toString())
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F18: sprint_event:view is held organisation-wide by team members, so
+    // checking it alone let them change events in projects they are not on
+    // (and the event was loaded without an organisation check). Now also
+    // needs access to the event's project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId: sprintEvent.project,
+      permission: Permission.SPRINT_EVENT_VIEW
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
-    // Update only provided fields
-    Object.keys(body).forEach(key => {
+    // Update only provided fields, and only the ones an event's editor may
+    // change (the same fields PUT accepts). This used to copy every field
+    // sent, so project, sprint, organization or facilitator could be
+    // rewritten: a team member moved an event into another project.
+    Object.keys(body).filter(key => PATCHABLE_FIELDS.has(key)).forEach(key => {
       if (key === 'scheduledDate' || key === 'actualDate') {
         sprintEvent[key] = body[key] ? new Date(body[key]) : undefined
       } else if (key === 'attachments' && body[key]) {
@@ -355,10 +392,19 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       return NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
     }
 
-    // Check if user has permission to manage sprints for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.SPRINT_EVENT_VIEW, sprintEvent.project.toString())
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F18: sprint_event:view is held organisation-wide by team members, so
+    // checking it alone let them change events in projects they are not on
+    // (and the event was loaded without an organisation check). Now also
+    // needs access to the event's project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId: sprintEvent.project,
+      permission: Permission.SPRINT_EVENT_VIEW
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
     await SprintEvent.findByIdAndDelete(params.id)
