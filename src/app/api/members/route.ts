@@ -6,9 +6,8 @@ import { UserInvitation } from '@/models/UserInvitation'
 import '@/models/CustomRole' // Ensure CustomRole model is registered for populate
 import { authenticateUser } from '@/lib/auth-utils'
 import { normalizeUploadUrl } from '@/lib/file-utils'
-import { Permission } from '@/lib/permissions/permission-definitions'
+import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { Role } from '@/lib/permissions/permission-definitions'
 import { convertOpenAllocationsToCarryForward } from '@/lib/standup/carry-forward-service'
 import { revokeAllForUser } from '@/lib/oauth'
 
@@ -42,8 +41,8 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '10000')
+    const page = Number.parseInt(searchParams.get('page') || '1', 10)
+    const limit = Number.parseInt(searchParams.get('limit') || '10000', 10)
     const search = searchParams.get('search') || ''
     const role = searchParams.get('role') || ''
     const status = searchParams.get('status') || ''
@@ -406,6 +405,15 @@ export async function DELETE(request: NextRequest) {
     )
 
     await User.deleteOne({ _id: memberId, organization: organizationId })
+
+    try {
+      await revokeAllForUser(member._id.toString())
+    } catch (revokeError) {
+      console.error(
+        'Failed to revoke OAuth tokens on user deletion:',
+        revokeError instanceof Error ? revokeError.message : 'Unknown error'
+      )
+    }
 
     return NextResponse.json({
       success: true,
