@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
@@ -30,8 +31,13 @@ export async function GET(
     const organizationId = user.organization
     const projectId = params.id
 
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+
     // Check if user has budget handling permission
-    const hasBudgetPermission = await PermissionService.hasPermission(userId, Permission.BUDGET_HANDLING)
+    const permissions = await PermissionService.getUserPermissions(userId)
+    const hasBudgetPermission = PermissionService.hasPermissionIn(permissions, Permission.BUDGET_HANDLING)
 
     // Find project and populate team members
     const project = await Project.findOne({
@@ -59,19 +65,36 @@ export async function GET(
       )
     }
 
-    // Get all organization members who are not yet in the team
+    // Any member of the organisation could read any project's team: only the
+    // project's own people (and admins / project:view_all) may now.
+    if (!PermissionService.canAccessProjectIn(permissions, projectId)) {
+      return NextResponse.json(
+        { error: 'You do not have access to this project' },
+        { status: 403 }
+      )
+    }
+
+    // Get all organization members who are not yet in the team.
+    // teamMembers holds { memberId, hourlyRate } subdocuments, so excluding
+    // the array itself never excluded anyone: compare the member ids.
+    const teamMemberIds = (project.teamMembers || [])
+      .map((m: any) => m?.memberId?._id ?? m?.memberId)
+      .filter(Boolean)
     const organizationMembers = await User.find({
       organization: organizationId,
       isActive: true,
-      _id: { $nin: project.teamMembers }
+      _id: { $nin: teamMemberIds }
     })
       .select('firstName lastName email avatar role hourlyRate customRole')
       .populate('customRole', 'name')
       .lean()
 
     // Normalize avatar URLs for all members
-    const normalizeUserAvatar = (user: any) => {
-      if (!user) return user
+    // Populated users are Mongoose documents: spreading one copies Mongoose's
+    // internals, so convert to a plain object first.
+    const normalizeUserAvatar = (doc: any) => {
+      if (!doc) return doc
+      const user = typeof doc.toObject === 'function' ? doc.toObject() : doc
       return {
         ...user,
         avatar: normalizeUploadUrl(user.avatar || '')
@@ -142,16 +165,24 @@ export async function GET(
         teamMembers: Array.isArray(project.teamMembers)
           ? project.teamMembers.map(enhanceMemberWithRate)
           : project.teamMembers ? [enhanceMemberWithRate(project.teamMembers)] : [],
-        projectRoles: (project.projectRoles || []).map((pr: any) => ({
-          ...pr,
-          user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
-        })),
+        // Spreading the subdocument itself sent Mongoose internals, including
+        // $__parent: the whole project with its budget and member rates, to
+        // every caller (about 141 KB). Use the plain object instead.
+        projectRoles: (project.projectRoles || []).map((pr: any) => {
+          const role = typeof pr?.toObject === 'function' ? pr.toObject() : pr
+          return {
+            ...role,
+            user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
+          }
+        }),
         createdBy: normalizeUserAvatar(project.createdBy),
         client: normalizeUserAvatar(project.client),
-        availableMembers: organizationMembers.map((member: any) => ({
-          ...normalizeUserAvatar(member),
-          hourlyRate: member.hourlyRate
-        })),
+        // Rates only with budget:handling, as for team members above; this
+        // list used to send every organisation member's rate to everyone.
+        availableMembers: organizationMembers.map((member: any) => {
+          const { hourlyRate, ...rest } = normalizeUserAvatar(member)
+          return hasBudgetPermission ? { ...rest, hourlyRate } : rest
+        }),
         // Include project budget info if user has permission
         budget: hasBudgetPermission ? project.budget : undefined
       }
