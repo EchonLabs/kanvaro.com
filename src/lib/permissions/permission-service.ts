@@ -16,6 +16,14 @@ export interface UserPermissions {
   projectRoles: Map<string, ProjectRole>; // projectId -> projectRole
 }
 
+/** Org roles that may read their projects but not add work to them (Q6). */
+const READ_ONLY_ORG_ROLES = new Set<Role>([Role.VIEWER, Role.CLIENT]);
+const CREATE_WORK_PERMISSIONS = new Set<Permission>([
+  Permission.TASK_CREATE,
+  Permission.STORY_CREATE,
+  Permission.EPIC_CREATE
+]);
+
 export class PermissionService {
   static async getUserPermissions(userId: string): Promise<UserPermissions> {
     const user = await User.findById(userId).populate('customRole');
@@ -39,6 +47,8 @@ export class PermissionService {
 
     // Find all projects where user is a team member
     const projects = await Project.find({
+      // F22: a soft-deleted project gives its members no access.
+      is_deleted: { $ne: true },
       $or: [
         // `teamMembers` is an array of subdocuments ({ memberId, hourlyRate }),
         // so the member id lives one level down. Matching the array itself never
@@ -55,7 +65,13 @@ export class PermissionService {
       const projectRole = this.getUserProjectRole(user, project);
       const permissions = this.getProjectPermissions(projectRole);
 
-      projectPermissions.set(project._id.toString(), permissions);
+      // Viewers and clients never create work items, even when added to a
+      // project's team (which makes them project members).
+      const allowed = READ_ONLY_ORG_ROLES.has(user.role as Role)
+        ? permissions.filter((permission) => !CREATE_WORK_PERMISSIONS.has(permission))
+        : permissions;
+
+      projectPermissions.set(project._id.toString(), allowed);
       projectRoles.set(project._id.toString(), projectRole);
     }
 
