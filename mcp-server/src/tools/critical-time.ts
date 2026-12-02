@@ -140,6 +140,8 @@ async function plan(i: Input, ctx: ToolContext): Promise<{ summary: string; requ
     }
     case 'delete_entry': {
       const e = await readEntry(ctx, i.entryId!)
+      // As for approving and editing: your own time is changed by someone else (F30).
+      if (idOf(e.user) === ctx.userId) throw new ToolInputError('You cannot delete your own time entry here; another admin or HR must.')
       const state = approvalState(e)
       return { summary: `Delete the time entry ${describeEntry(e)}${state ? `, ${state}` : ''}. This cannot be undone.`, request: { method: 'DELETE', path: apiPath('time-tracking', 'entries', i.entryId!) } }
     }
