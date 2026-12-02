@@ -7,7 +7,7 @@
  *    gracefully on SIGTERM / SIGINT.
  * All output is structured JSON logs with secrets removed (1.6).
  */
-import { createAuditLog } from './audit.js'
+import { createAuditGate, createAuditLog } from './audit.js'
 import { mountResourceMetadata, resourceMetadataUrl } from './auth/metadata.js'
 import { createTokenExchanger, kanvaroTokenUrl } from './auth/exchange.js'
 import { requireKanvaroExchange, requireKanvaroToken } from './auth/middleware.js'
@@ -94,6 +94,8 @@ async function main(): Promise<void> {
       limiter: createRateLimiter(),
       // Pending two-step confirmation codes for critical tools (D5), in this process.
       confirmations: createConfirmationStore(),
+      // Fail closed when the audit database is down (8.3).
+      auditReady: createAuditGate(databaseCheck(database.db)),
       log,
     },
   })

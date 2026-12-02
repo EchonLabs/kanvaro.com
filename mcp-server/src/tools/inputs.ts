@@ -56,7 +56,8 @@ export function unwrap(body: unknown): unknown {
 /**
  * Gets one item and the sections asked for, in parallel. A section Kanvaro refuses (for
  * example the team, which needs budget permission) is returned as `{ error }` instead of
- * failing the whole call; an ended session or a bug still fails it.
+ * failing the whole call. An outage, a timeout, a rate limit, an ended session or a Kanvaro
+ * error fails the whole call (8.3): never a result that is partly data, partly failure.
  */
 export async function withSections(
   ctx: ToolContext,
@@ -79,8 +80,11 @@ export async function withSections(
 }
 
 
+/** Kanvaro's answers about this user's access or input: a section can show these as its result. */
+const SECTION_REFUSALS = new Set(['forbidden', 'not_found', 'invalid_input', 'conflict'])
+
 function sectionError(err: unknown): { error: string } {
-  if (err instanceof KanvaroError && err.kind !== 'unauthorized') return { error: err.message }
+  if (err instanceof KanvaroError && SECTION_REFUSALS.has(err.kind)) return { error: err.message }
   throw err
 }
 

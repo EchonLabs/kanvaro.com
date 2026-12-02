@@ -95,6 +95,8 @@ export interface ToolRuntime {
   maxResultBytes?: number
   /** Pending confirmation codes (one store per process; a default one is used if left out). */
   confirmations?: ConfirmationStore
+  /** Whether audit entries can be written now (8.3). Left out: assumed yes (tests). */
+  auditReady?: () => Promise<boolean>
 }
 
 /** What one call can ask of the user, from the MCP request (critical tools only use it). */
@@ -197,6 +199,12 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
       log.warn({ outcome: 'refused' }, 'tool rate limited')
       audit({ outcome: 'refused', ...(target ? { target } : {}), detail: 'rate_limited' }, true)
       return failure(`Too many ${spec.kind === 'read' ? 'requests' : 'changes'} in a minute. Try again in ${wait} seconds.`)
+    }
+
+    // Fail closed (8.3): nothing runs that could not be recorded in the audit log.
+    if (rt.auditReady && !(await rt.auditReady())) {
+      log.error({ outcome: 'failed' }, 'audit log unavailable: tool refused')
+      return failure('This server cannot record what it does right now, so it is not running Kanvaro tools. Nothing was read or changed. Try again in a minute.')
     }
 
     // 3. Paging.

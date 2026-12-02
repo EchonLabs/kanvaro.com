@@ -36,6 +36,34 @@ export interface AuditOptions {
   now?: () => number
 }
 
+/**
+ * Whether audit entries can be written right now (task 8.3): the tools fail closed when the
+ * audit database is down, so nothing runs that the server could not record. One check (a ping)
+ * at most every `ttlMs`, each limited to `timeoutMs`; a failed or slow check counts as down.
+ */
+export function createAuditGate(check: () => Promise<void>, opts: { ttlMs?: number; timeoutMs?: number; now?: () => number } = {}): () => Promise<boolean> {
+  const ttl = opts.ttlMs ?? 5_000
+  const timeoutMs = opts.timeoutMs ?? 1_000
+  const now = opts.now ?? Date.now
+  let last: { at: number; ok: boolean } | undefined
+  let pending: Promise<boolean> | undefined
+  return () => {
+    if (last && now() - last.at < ttl) return Promise.resolve(last.ok)
+    pending ??= (async () => {
+      let timer: NodeJS.Timeout | undefined
+      const ok = await Promise.race([
+        check().then(() => true, () => false),
+        new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs) }),
+      ])
+      clearTimeout(timer)
+      last = { at: now(), ok }
+      pending = undefined
+      return ok
+    })()
+    return pending
+  }
+}
+
 export function createAuditLog(collection: Collection<AuditLogDoc>, log: Logger, opts: AuditOptions = {}): AuditLog {
   const now = opts.now ?? Date.now
   const perMinute = opts.perMinute ?? 20

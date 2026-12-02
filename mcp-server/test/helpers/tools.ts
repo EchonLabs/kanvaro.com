@@ -22,7 +22,7 @@ export type Reply = { status: number; body?: unknown }
 /** A request the tool sent to the fake Kanvaro: method, path and parsed JSON body. */
 export type Sent = { method: string; path: string; body?: unknown }
 
-export function harness(reply: (path: string, method: string) => Reply) {
+export function harness(reply: (path: string, method: string) => Reply, opts: { auditReady?: () => Promise<boolean> } = {}) {
   const calls: URL[] = []
   const sent: Sent[] = []
   /** The headers of each request, in the same order as `sent`. */
@@ -41,6 +41,7 @@ export function harness(reply: (path: string, method: string) => Reply) {
   const runtime: ToolRuntime = {
     kanvaro: createKanvaroClient({ baseUrl: 'http://kanvaro.internal', timeoutMs: 1000, fetchImpl }),
     audit, limiter: createRateLimiter(), log,
+    ...(opts.auditReady ? { auditReady: opts.auditReady } : {}),
   }
   const exchanger = { exchange: () => Promise.reject(new Error('no')), exchangeWithInfo: () => Promise.reject(new Error('no')), invalidate: () => undefined, size: 0 } as unknown as TokenExchanger
   const ctx: SignedInContext = {
