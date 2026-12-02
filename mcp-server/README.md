@@ -40,8 +40,8 @@ rates only in the finance tools.
 Kanvaro with the 0.7 test data, one file at a time:
 
 ```bash
-bash tools/run-live.sh                                   # all of them, logs in .live-logs/
-bash tools/run-live.sh test/tools-team.live.test.ts      # one file
+node tools/run-live.mjs                                  # all of them, logs in .live-logs/
+node tools/run-live.mjs test/tools-team.live.test.ts     # one file
 ```
 
 Setup (users, test data, the Kanvaro version to run) is in
