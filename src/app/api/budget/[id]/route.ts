@@ -3,7 +3,8 @@ import { connectDB } from '@/lib/db-config'
 import { BudgetEntry } from '@/models/BudgetEntry'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { checkBudgetValues } from '@/lib/finance/budget-values'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
@@ -56,18 +57,34 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Budget entry not found' }, { status: 404 })
     }
 
-    // Check if user has permission to manage budget for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.FINANCIAL_MANAGE_BUDGET, budgetEntry.project.toString())
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // Permission and access in the entry's project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId: budgetEntry.project,
+      permission: Permission.FINANCIAL_MANAGE_BUDGET
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Budget entry not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
+
+    // F29: checked before anything is saved.
+    const invalid = checkBudgetValues({ amount, category }, false)
+    if (invalid) {
+      return NextResponse.json({ error: invalid }, { status: 400 })
     }
 
     const oldAmount = budgetEntry.amount
     const oldCategory = budgetEntry.category
+    // F29: an update without `amount` was treated as a change to undefined,
+    // which made the project's budget total NaN. Missing means unchanged.
+    const newAmount = amount !== undefined ? amount : oldAmount
+    const newCategory = category !== undefined ? category : oldCategory
 
     // Update budget entry
-    if (amount !== undefined) budgetEntry.amount = amount
-    if (category !== undefined) budgetEntry.category = category
+    budgetEntry.amount = newAmount
+    budgetEntry.category = newCategory
     if (description !== undefined) budgetEntry.description = description
     if (billingReference !== undefined) budgetEntry.billingReference = billingReference
     if (status !== undefined) budgetEntry.status = status
@@ -76,7 +93,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     await budgetEntry.save()
 
     // Update project budget if amount or category changed
-    if (amount !== oldAmount || category !== oldCategory) {
+    if (newAmount !== oldAmount || newCategory !== oldCategory) {
       const project = await Project.findById(budgetEntry.project)
       if (project && project.budget) {
         // Remove old amount from old category
@@ -84,8 +101,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         project.budget.categories[oldCategory] = (project.budget.categories[oldCategory] || 0) - oldAmount
         
         // Add new amount to new category
-        project.budget.total += amount
-        project.budget.categories[category] = (project.budget.categories[category] || 0) + amount
+        project.budget.total += newAmount
+        project.budget.categories[newCategory] = (project.budget.categories[newCategory] || 0) + newAmount
         project.budget.lastUpdated = new Date()
         project.budget.updatedBy = authResult.user.id
         await project.save()
@@ -119,9 +136,15 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     }
 
     // Check if user has permission to manage budget for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.FINANCIAL_MANAGE_BUDGET, budgetEntry.project.toString())
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId: budgetEntry.project,
+      permission: Permission.FINANCIAL_MANAGE_BUDGET
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Budget entry not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
     // Update project budget
