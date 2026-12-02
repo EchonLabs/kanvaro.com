@@ -14,8 +14,8 @@ const query = (u: URL | undefined) => Object.fromEntries(u?.searchParams ?? [])
 const kanvaro = (body: unknown) => harness(path => (path === '/api/organization' ? ok({ id: ORG }) : ok(body)))
 
 describe('groups 5 and 6 read tools', () => {
-  it('all 28 read tools of the catalogue are registered, read-only', () => {
-    expect(readTools).toHaveLength(28)
+  it('all 29 read tools are registered (28 of the catalogue and team_overview), read-only', () => {
+    expect(readTools).toHaveLength(29)
     expect([...peopleTools, ...timeTools].map(t => t.name)).toEqual(['people_list', 'search', 'time_view'])
     for (const t of readTools) expect(t.annotations.readOnlyHint, t.name).toBe(true)
   })

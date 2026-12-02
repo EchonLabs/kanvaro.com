@@ -13,8 +13,8 @@ const writes = new Set(writeTools.map(t => t.name))
 const criticals = new Set(criticalTools.map(t => t.name))
 
 describe('tool descriptions', () => {
-  it('cover the 28 read tools and every write tool built so far, and nothing else', () => {
-    expect(reads.size).toBe(28)
+  it('cover the 29 read tools (28 of 4.3, team_overview of Phase 6) and every write tool built so far, and nothing else', () => {
+    expect(reads.size).toBe(29)
     expect(entries.map(([n]) => n).sort()).toEqual([...reads, ...writes, ...criticals].sort())
   })
 

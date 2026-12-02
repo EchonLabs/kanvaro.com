@@ -209,6 +209,12 @@ export const DESCRIPTIONS = {
     example: { part: 'entries', from: '2026-11-17', to: '2026-11-21' },
     cannot: 'It cannot start or stop timers or change entries.',
   },
+  team_overview: {
+    does: 'Shows a team overview from the tasks you can see (`view`): open work per person, overdue and blocked tasks, or progress per project.',
+    when: 'Use it for "who is working on what?", "what is late or stuck?" or "how far along is each project?". For recent changes use activity_list; for stand-up blockers, standup_get.',
+    example: { view: 'at_risk', projectId: PROJECT },
+    cannot: 'It cannot change tasks or show people\'s time (time_view).',
+  },
   search: {
     does: 'Searches projects, tasks, stories and other items by text, with optional filters.',
     when: 'Use it when you know words from an item but not where it is.',
