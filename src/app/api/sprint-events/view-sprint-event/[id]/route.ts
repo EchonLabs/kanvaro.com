@@ -4,7 +4,7 @@ import { SprintEvent } from '@/models/SprintEvent'
 import { Sprint } from '@/models/Sprint'
 import { authenticateUser } from '@/lib/auth-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
-import { PermissionService } from '@/lib/permissions/permission-service'
+import { PermissionService, type UserPermissions } from '@/lib/permissions/permission-service'
 import { LIVE_SPRINT_STATES } from '@/lib/standup/sprint-states'
 import { checkProjectAccess } from '@/lib/permissions/project-access'
 
@@ -12,6 +12,27 @@ const PATCHABLE_FIELDS = new Set([
   'title', 'description', 'scheduledDate', 'startTime', 'endTime', 'actualDate', 'duration',
   'attendees', 'status', 'outcomes', 'location', 'meetingLink', 'attachments', 'notificationSettings'
 ])
+
+/**
+ * F14: create, edit and delete only checked sprint_event:view, which team
+ * members hold for every project. Changing or deleting an event now needs its
+ * facilitator, sprint_event:view_all (as the event page shows the edit
+ * button), or sprint:edit / sprint:delete in the event's project.
+ */
+function canChangeEvent(
+  permissions: UserPermissions,
+  sprintEvent: any,
+  userId: string,
+  permission: Permission
+): boolean {
+  const facilitator = String(sprintEvent.facilitator?._id ?? sprintEvent.facilitator ?? '')
+  if (facilitator === String(userId)) return true
+  const projectId = String(sprintEvent.project?._id ?? sprintEvent.project ?? '')
+  return (
+    PermissionService.hasPermissionIn(permissions, Permission.SPRINT_EVENT_VIEW_ALL) ||
+    PermissionService.hasPermissionIn(permissions, permission, projectId)
+  )
+}
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -210,6 +231,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
         : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
+    if (!canChangeEvent(access.permissions, sprintEvent, authResult.user.id, Permission.SPRINT_EDIT)) {
+      return NextResponse.json({ error: 'Only the facilitator or a sprint manager can change this event' }, { status: 403 })
+    }
 
     // Ensure facilitator is included in attendees when updating
     // Filter out any invalid IDs and ensure we have valid ObjectIds
@@ -320,6 +344,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
         : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
+    if (!canChangeEvent(access.permissions, sprintEvent, authResult.user.id, Permission.SPRINT_EDIT)) {
+      return NextResponse.json({ error: 'Only the facilitator or a sprint manager can change this event' }, { status: 403 })
+    }
 
     // Update only provided fields, and only the ones an event's editor may
     // change (the same fields PUT accepts). This used to copy every field
@@ -405,6 +432,9 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       return access.response.status === 404
         ? NextResponse.json({ error: 'Sprint event not found' }, { status: 404 })
         : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
+    if (!canChangeEvent(access.permissions, sprintEvent, authResult.user.id, Permission.SPRINT_DELETE)) {
+      return NextResponse.json({ error: 'Only the facilitator or a sprint manager can change this event' }, { status: 403 })
     }
 
     await SprintEvent.findByIdAndDelete(params.id)
