@@ -280,7 +280,10 @@ async function handleCreate(
       priority: typeof priority === 'string' && ['low', 'medium', 'high', 'critical'].includes(priority) ? priority : 'medium',
       type: typeof type === 'string' && ['bug', 'feature', 'improvement', 'task', 'subtask'].includes(type) ? type : 'task',
       project: project.trim(),
-      assignedTo: Array.isArray(assignedTo) ? assignedTo : [],
+      // F25: never store an assignee rate sent by the client.
+      assignedTo: (Array.isArray(assignedTo) ? assignedTo : [])
+        .filter((a: any) => a && typeof a === 'object' && a.user)
+        .map(({ hourlyRate: _rate, billingRate: _billing, ...a }: any) => a),
       dueDate: dueDate ? new Date(dueDate) : undefined,
       estimatedHours: typeof estimatedHours === 'number' ? estimatedHours : undefined,
       labels: Array.isArray(labels) ? labels.filter((l: unknown) => typeof l === 'string') : [],
@@ -316,8 +319,13 @@ async function handleCreate(
     )
   }
 
+  // F25: task:create is held organisation-wide; also need access to the project.
+  const permissions = await PermissionService.getUserPermissions(userId)
   for (const project of projects) {
-    const canCreate = await PermissionService.hasPermission(userId, Permission.TASK_CREATE, project._id.toString())
+    const projectId = project._id.toString()
+    const canCreate =
+      PermissionService.hasPermissionIn(permissions, Permission.TASK_CREATE, projectId) &&
+      PermissionService.canAccessProjectIn(permissions, projectId)
     if (!canCreate) {
       return NextResponse.json(
         { success: false, error: `Access denied for project: ${project.name}` },
@@ -325,6 +333,16 @@ async function handleCreate(
       )
     }
   }
+
+  // Assignee rates come from each person's profile, looked up here, not from
+  // the request (F25).
+  const assigneeIds = Array.from(new Set(
+    tasksToCreate.flatMap((t: any) => (t.assignedTo || []).map((a: any) => String(a.user?._id ?? a.user)))
+  )).filter((id) => mongoose.Types.ObjectId.isValid(id))
+  const assigneeRates = new Map<string, number | undefined>(
+    ((await User.find({ _id: { $in: assigneeIds }, organization: organizationId }).select('hourlyRate').lean()) as any[])
+      .map((u) => [String(u._id), typeof u.hourlyRate === 'number' ? u.hourlyRate : undefined])
+  )
 
   // Build project info map
   const projectInfoMap = new Map<string, { projectNumber: number; isBillableByDefault: boolean; organization: string }>()
@@ -377,7 +395,7 @@ async function handleCreate(
       project: taskData.project,
       taskNumber: counter.seq,
       displayId: `${projectInfo.projectNumber}.${counter.seq}`,
-      assignedTo: taskData.assignedTo,
+      assignedTo: (taskData.assignedTo || []).map((a: any) => ({ ...a, hourlyRate: assigneeRates.get(String(a.user?._id ?? a.user)) })),
       createdBy: taskData.assignedBy || userId,
       dueDate: taskData.dueDate,
       estimatedHours: taskData.estimatedHours,

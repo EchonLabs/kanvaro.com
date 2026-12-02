@@ -19,6 +19,7 @@ import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
 import { hoursToMinutes } from '@/lib/standup/minutes'
+import { canViewTask } from '@/lib/tasks/task-access'
 import {
   pickFields,
   refId,
@@ -1650,8 +1651,22 @@ export async function DELETE(
       return NextResponse.json({ error: 'Task not found' }, { status: 404 })
     }
 
-    const canDeleteTask = await PermissionService.hasPermission(userId, Permission.TASK_DELETE)
-    if (!canDeleteTask) {
+    // F22: task:delete was checked for the whole organisation, so a QA
+    // engineer deleted a task in a project they could not even open. Load the
+    // task first, answer 404 unless the caller can open it, then need
+    // task:delete in the task's own project.
+    const target = await Task.findOne({ _id: taskId, organization: organizationId })
+      .select('project createdBy assignedTo')
+      .lean() as any
+    const permissions = await PermissionService.getUserPermissions(userId)
+    if (!target || !canViewTask(permissions, target, userId)) {
+      return NextResponse.json({ error: 'Task not found or unauthorized' }, { status: 404 })
+    }
+    const projectId = String(target.project ?? '')
+    if (
+      !PermissionService.hasPermissionIn(permissions, Permission.TASK_DELETE, projectId) ||
+      !PermissionService.canAccessProjectIn(permissions, projectId)
+    ) {
       return NextResponse.json(
         { error: 'You do not have permission to delete tasks' },
         { status: 403 }

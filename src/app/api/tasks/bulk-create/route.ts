@@ -84,7 +84,12 @@ export async function POST(request: NextRequest) {
         priority: typeof priority === 'string' && ['low', 'medium', 'high', 'critical'].includes(priority) ? priority : 'medium',
         type: typeof type === 'string' && ['bug', 'feature', 'improvement', 'task', 'subtask'].includes(type) ? type : 'task',
         project: project.trim(),
-        assignedTo: Array.isArray(assignedTo) ? assignedTo : [],
+        // F25: assignees were stored as sent, rates included. Keep only the
+        // person; rates come from the project and the budget routes.
+        assignedTo: (Array.isArray(assignedTo) ? assignedTo : [])
+          .map((a: any) => String(typeof a === 'object' && a !== null ? (a.user?._id ?? a.user ?? '') : a ?? '').trim())
+          .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+          .map((id: string) => ({ user: id })),
         dueDate: dueDate ? new Date(dueDate) : undefined,
         estimatedHours: typeof estimatedHours === 'number' ? estimatedHours : undefined,
         labels: Array.isArray(labels) ? labels.filter((l: unknown) => typeof l === 'string') : [],
@@ -108,13 +113,33 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check permissions for each project
+    // F25: task:create is held organisation-wide by most roles, so it said
+    // nothing about the project. Also need access to each project, and every
+    // assignee must be on that project.
+    const permissions = await PermissionService.getUserPermissions(userId)
     for (const project of projects) {
-      const canCreateTask = await PermissionService.hasPermission(userId, Permission.TASK_CREATE, project._id.toString())
-      if (!canCreateTask) {
+      const projectId = project._id.toString()
+      if (
+        !PermissionService.hasPermissionIn(permissions, Permission.TASK_CREATE, projectId) ||
+        !PermissionService.canAccessProjectIn(permissions, projectId)
+      ) {
         return NextResponse.json(
           { success: false, error: `Access denied to create tasks in project: ${project.name}` },
           { status: 403 }
+        )
+      }
+      const members = new Set<string>([
+        String(project.createdBy ?? ''),
+        ...((project.teamMembers ?? []) as any[]).map((tm) => String(tm?.memberId?._id ?? tm?.memberId ?? ''))
+      ])
+      const outsider = tasksToCreate
+        .filter((t) => t.project === projectId)
+        .flatMap((t) => t.assignedTo)
+        .find((a: { user: string }) => !members.has(a.user))
+      if (outsider) {
+        return NextResponse.json(
+          { success: false, error: `Assignees must be on the project team: ${project.name}` },
+          { status: 400 }
         )
       }
     }
