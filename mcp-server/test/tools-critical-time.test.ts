@@ -85,6 +85,8 @@ describe('time_admin (C9)', () => {
     expect(r.summary).toMatch(/^Change Bo Lee, 1\.5h on 2026-12-01 \(Alpha\): description\. It was approved by Ann Admin; it stays so\./)
     expect((await h.confirmed('time_admin', { action: 'edit_for', entryId: MINE, description: 'x' })).text).toBe('For your own entries, use time_log.')
     expect((await h.confirmed('time_admin', { action: 'delete_entry', entryId: E1 })).summary).toMatch(/^Delete the time entry Bo Lee, 2h on 2026-12-01 \(Alpha\)\. This cannot be undone\./)
+    // Found in the 8.7 demo: your own entry is refused here too, before any form (F30).
+    expect((await h.confirmed('time_admin', { action: 'delete_entry', entryId: MINE })).text).toBe('You cannot delete your own time entry here; another admin or HR must.')
     expect(writes(h)).toEqual([
       { method: 'PUT', path: `/api/time-tracking/entries/${E2}`, body: { description: 'Workshop prep' } },
       { method: 'DELETE', path: `/api/time-tracking/entries/${E1}` },
