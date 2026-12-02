@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { REDACTED, clientRequestIdFrom, createLogger, isSensitiveKey, newRequestId, sanitize, scrubString } from '../src/log.js'
 import type { LogLevel } from '../src/log.js'
 
-const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1MSIsImF1ZCI6Im1jcCJ9.c2lnbmF0dXJlLXZhbHVlLWhlcmU'
+const JWT = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1MSIsImF1ZCI6Im1jcCJ9.c2lnbmF0dXJlLXZhbHVlLWhlcmU' // gitleaks:allow (fake: "signature-value-here")
 const SECRETS = ['tok-access-111', 'tok-refresh-222', 'client-secret-333', 'p@ssw0rd-444', 'db-pass-555', 'code-666', JWT, 'otp-777', 'confirm-888']
 
 /** A logger whose output lines are collected for inspection. */
