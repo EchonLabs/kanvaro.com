@@ -314,10 +314,10 @@ export const DESCRIPTIONS = {
     cannot: 'It cannot delete test items, attach files or create a bug from a result (use task_create with type bug).',
   },
   docs_save: {
-    does: 'Creates or updates a help article (`action`) by its slug: title, summary, Markdown content, who can see it and its category.',
-    when: 'Use it to write or correct the organisation\'s help articles. A new article must say its visibility; public articles are visible without signing in.',
-    example: { action: 'create', slug: 'logging-time', title: 'Logging time', visibility: 'internal', category: 'how-to', content: '## Start a timer\n…' },
-    cannot: 'It cannot delete articles or change document, project or task templates.',
+    does: 'Creates or updates a public help article (`action`) by its slug: title, summary, Markdown content, audiences and category.',
+    when: 'Use it to write or correct the organisation\'s help articles. To create, give a summary and visibility "public": anyone can read them, signed in or not.',
+    example: { action: 'create', slug: 'logging-time', title: 'Logging time', summary: 'How to log your time', visibility: 'public', category: 'how-to', content: '## Start a timer\n…' },
+    cannot: 'It cannot write internal (private) articles, delete articles, or change document, project or task templates.',
   },
   notifications_mark: {
     does: 'Changes your notifications to read: one (`read`, with notificationId) or all (`read_all`).',
@@ -330,6 +330,78 @@ export const DESCRIPTIONS = {
     when: 'Use it for "log 2 hours on the login task this morning" or "start my timer". Give start and end times; Kanvaro works out the duration.',
     example: { action: 'log', projectId: PROJECT, taskId: TASK, start: '2026-12-01T09:00:00+05:30', end: '2026-12-01T11:00:00+05:30', description: 'Fixed login timeout' },
     cannot: 'It cannot log or change anyone else\'s time, change approved entries, set rates, or approve time.',
+  },
+  delete_item: {
+    does: 'Deletes one item for good (`type`): work items, comments and task links, project statuses, categories, versions and calendar days, sprint events, allocations, test items, articles, notifications.',
+    when: 'Use it for "delete …" or "remove …". The user is shown what will go and must confirm in a form; nothing changes otherwise.',
+    example: { type: 'comment', id: TASK, commentId: OTHER_TASK },
+    cannot: 'It cannot delete a project, attachment or template, undo a delete, or delete several items in one call.',
+  },
+  tasks_bulk: {
+    does: 'Changes many tasks at once (`action`): the same change to up to 50 tasks, up to 50 new tasks in a project, or the order of a column.',
+    when: 'Use it for "move all these to done" or "add these 12 tasks". The user confirms in a form; each task is checked by Kanvaro.',
+    example: { action: 'update_many', taskIds: [TASK, OTHER_TASK], changes: { status: 'done' } },
+    cannot: 'It cannot delete tasks (use delete_item), import a CSV file directly, or change more than 50 tasks in one call.',
+  },
+  sprint_lifecycle: {
+    does: 'Starts or completes a sprint, finishes its planning, waives or restores planning checks, or generates its stand-ups (`action`).',
+    when: 'Use it for "start sprint 14" or "close the sprint and move what\'s left to the next one". Read the sprint first with sprint_get.',
+    example: { id: SPRINT, action: 'complete', moveToSprintId: OTHER_TASK },
+    cannot: 'It cannot reopen a completed sprint, move tasks to another project\'s sprint, or repair a stand-up schedule.',
+  },
+  poker_reveal: {
+    does: 'Changes a planning poker round you facilitate (`action`): reveal the votes on a task, set its agreed estimate, or start a new round.',
+    when: 'Use it after everyone has voted (poker_get shows progress). The agreed estimate becomes the task\'s original estimate.',
+    example: { sessionId: POKER, taskId: TASK, action: 'finalize', finalValue: 5 },
+    cannot: 'It cannot vote for others, change an estimate frozen after planning, or act on a session someone else facilitates.',
+  },
+  standup_lifecycle: {
+    does: 'Changes a stand-up\'s state (`action`): start, complete, reopen or backfill it, override a completion check, write off estimate debt, resolve carried-forward work, or decide a task at sprint close.',
+    when: 'Use it to run the daily stand-up. Read it first with standup_get (include checks, carry_forward, sprint_close as needed).',
+    example: { id: STANDUP, action: 'reopen', reason: 'Attendance was recorded for the wrong day.' },
+    cannot: 'It cannot delete a stand-up, change its schedule, or repost variance on its own (completing does that).',
+  },
+  project_team: {
+    does: 'Changes who works on a project or how it is set up (`action`): add or remove a team member, set its client, change its time and expense settings, or set a member\'s daily capacity.',
+    when: 'Use it for "add Ana to Alpha as a tester" or "turn on approval of time for this project". Read the team first with project_get include team.',
+    example: { id: PROJECT, action: 'add_member', memberId: PERSON, role: 'project_tester' },
+    cannot: 'It cannot set rates or budgets (finance), remove the project\'s creator, or change organisation roles.',
+  },
+  project_config: {
+    does: 'Changes a project\'s stand-up settings, its points-to-hours factor (reconverting estimates), or its working calendar: working days, hours a day, timezone, holiday sets (`action`).',
+    when: 'Use it for "move the stand-up to 10:00" or "this project works Monday to Thursday". The user sees what changes and which stand-ups are affected.',
+    example: { id: PROJECT, action: 'working_calendar', workingDays: ['mon', 'tue', 'wed', 'thu'] },
+    cannot: 'It cannot add or remove single days off (project_setup, delete_item), or change the organisation\'s calendar.',
+  },
+  finance_write: {
+    does: 'Changes a project\'s money (`action`): add, change or delete budget entries, expenses and income, record a burn rate, or set a team member\'s hourly rate.',
+    when: 'Use it for "add a 5,000 budget for the design agency" or "log the 2 laptops we bought". Read the figures first with finance_get. The user sees the amounts before confirming.',
+    example: { projectId: PROJECT, action: 'add_expense', name: 'Laptops', unitPrice: 1500, quantity: 2, expenseDate: '2026-12-01', category: 'materials' },
+    cannot: 'It cannot attach receipts, change the organisation\'s currencies, or approve time (time_admin).',
+  },
+  time_admin: {
+    does: 'Changes other people\'s time (`action`), for admins and HR: approve or reject entries, log or change time for someone, delete an entry, or change the organisation\'s time-tracking rules.',
+    when: 'Use it for "approve Bo\'s time for last week" or "log 2 hours for Ana on Alpha yesterday". Find entries first with time_view. For your own time use time_log.',
+    example: { action: 'approve', entryIds: [TASK, OTHER_TASK] },
+    cannot: 'It cannot approve your own time, set rates (finance_write), stop someone else\'s timer, or upload time in bulk.',
+  },
+  people_admin: {
+    does: 'Changes who is in the organisation (`action`): invite or cancel an invitation, change a member\'s name, employee code or role, deactivate or reactivate them, or give or take away a custom role.',
+    when: 'Use it for "invite ana@example.com as a project manager" or "deactivate Bo, he has left". Find people first with people_list. The user sees what the person will be able to do.',
+    example: { action: 'deactivate', memberId: PERSON },
+    cannot: 'It cannot delete accounts (deactivate instead), change your own role or access, set rates, or grant more than you hold.',
+  },
+  roles_admin: {
+    does: 'Changes the organisation\'s custom roles (`action`): create one with its permissions, rename it or add and remove permissions, or delete one nobody has.',
+    when: 'Use it for "make a QA lead role that can manage test plans". See roles first with organization_get roles. The user sees every permission and who is affected.',
+    example: { action: 'update', roleId: PERSON, addPermissions: ['test_plan:manage'] },
+    cannot: 'It cannot change the built-in roles, give permissions you don\'t hold, or delete a role people still have.',
+  },
+  organization_admin: {
+    does: 'Changes the organisation (`action`): its profile (name, timezone, currency, language and the like), or its holiday sets and holidays: create, make default, refresh, add, change, revoke.',
+    when: 'Use it for "add next year\'s public holidays". Read the current values first with organization_get.',
+    example: { action: 'add_holidays', holidaySetId: PERSON, holidays: [{ name: 'Pongal', date: '2027-01-14', type: 'public' }] },
+    cannot: 'It cannot set API keys, logos or time-tracking rules (time_admin), or delete a holiday (revoke it).',
   },
 } as const satisfies Record<string, ToolDescription>
 

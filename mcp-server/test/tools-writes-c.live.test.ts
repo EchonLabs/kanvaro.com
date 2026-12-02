@@ -106,9 +106,11 @@ describe.skipIf(!LIVE)('group C write tools as each test role (live Kanvaro)', (
       expect(await count('testexecutions', { testCase: oid(beta.testCase) }), 'result on Beta case').toBe(0)
     }
 
-    // docs_save: an internal article; a path outside the docs folder never reaches Kanvaro (F20).
+    // docs_save: a public article (internal ones are readable by anyone, F24); a path outside the
+    // docs folder never reaches Kanvaro (F20).
     const slug = `mcp-test-write-${role.replace(/_/g, '-')}`
-    const doc = mark('article', await as('docs_save', { action: 'create', slug, title: `${P} article ${role}`, visibility: 'internal', content: 'MCP write test' }))
+    const doc = mark('article', await as('docs_save', { action: 'create', slug, title: `${P} article ${role}`, summary: 'MCP write test', visibility: 'public', content: 'MCP write test' }))
+    expect((await as('docs_save', { action: 'create', slug: `${slug}-x`, title: 'x', summary: 'x', visibility: 'internal' })).error, 'internal article').toBe(true)
     if (!doc.error) slugs.push(slug)
     expect((await as('docs_save', { action: 'update', slug: '../README', title: 'x' })).error, 'traversal slug').toBe(true)
 

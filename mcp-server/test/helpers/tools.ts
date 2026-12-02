@@ -8,7 +8,8 @@ import { runSignedIn } from '../../src/auth/context.js'
 import type { TokenExchanger } from '../../src/auth/exchange.js'
 import { createKanvaroClient } from '../../src/kanvaro/client.js'
 import { createLogger } from '../../src/log.js'
-import type { ToolRuntime } from '../../src/tools/define.js'
+import type { CallToolResult } from '@modelcontextprotocol/server'
+import type { AskUser, ToolResult, ToolRuntime } from '../../src/tools/define.js'
 import { tools } from '../../src/tools/index.js'
 import { createRateLimiter } from '../../src/tools/limits.js'
 
@@ -46,14 +47,30 @@ export function harness(reply: (path: string, method: string) => Reply) {
     requestId: 'r1', mcp: { token: 'm', userId: ME, clientId: 'kanvaro-claude-code', scopes: ['kanvaro'], expiresAt: 9e9, jti: 'j' },
     kanvaro: { token: 'k', expiresAt: 9e9 }, exchanger,
   }
-  const call = async (name: string, args: Record<string, unknown>) => {
+  const find = (name: string) => {
     const tool = tools.find(t => t.name === name)
     if (!tool) throw new Error(`no tool ${name}`)
-    const result = await runSignedIn(ctx, () => tool.call(args, runtime))
-    const text = (result.content as { text: string }[]).map(c => c.text).join('\n')
-    return { result, text, json: result.isError ? undefined : (JSON.parse(text.split('\n')[0] ?? '') as Record<string, unknown>) }
+    return tool
   }
-  return { calls, sent, headers, entries, call }
+  const format = (result: ToolResult) => {
+    const r = result as CallToolResult
+    const text = (r.content ?? []).map(c => (c as { text: string }).text).join('\n')
+    return { result: r, text, json: r.isError ? undefined : (JSON.parse(text.split('\n')[0] ?? '') as Record<string, unknown>) }
+  }
+  const call = async (name: string, args: Record<string, unknown>, ask?: AskUser) =>
+    format(await runSignedIn(ctx, () => find(name).call(args, runtime, ask)))
+  /**
+   * A critical tool's two rounds, with the test playing the user: `summary` is what the form
+   * showed (undefined if the first round was refused, which is then the result).
+   */
+  const confirmed = async (name: string, args: Record<string, unknown>, answer: 'accept' | 'decline' = 'accept') => {
+    const first = (await runSignedIn(ctx, () => find(name).call(args, runtime, { canAsk: true }))) as Record<string, unknown>
+    if (first.resultType !== 'input_required') return { summary: undefined, ...format(first as ToolResult) }
+    const summary = (first.inputRequests as { confirm: { params: { message: string } } }).confirm.params.message
+    const inputResponses = { confirm: answer === 'accept' ? { action: 'accept', content: { confirm: true } } : { action: 'decline' } }
+    return { summary, ...(await call(name, args, { canAsk: true, requestState: first.requestState, inputResponses })) }
+  }
+  return { calls, sent, headers, entries, call, confirmed }
 }
 
 export const ok = (body: unknown): Reply => ({ status: 200, body })

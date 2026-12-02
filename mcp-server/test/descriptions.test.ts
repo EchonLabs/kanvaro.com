@@ -5,21 +5,22 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolDescription } from '../src/tools/descriptions.js'
 import { DESCRIPTIONS, descriptionOf, formatDescription } from '../src/tools/descriptions.js'
-import { readTools, tools, writeTools } from '../src/tools/index.js'
+import { criticalTools, readTools, tools, writeTools } from '../src/tools/index.js'
 
 const entries = Object.entries(DESCRIPTIONS) as [keyof typeof DESCRIPTIONS, ToolDescription][]
 const reads = new Set(readTools.map(t => t.name))
 const writes = new Set(writeTools.map(t => t.name))
+const criticals = new Set(criticalTools.map(t => t.name))
 
 describe('tool descriptions', () => {
   it('cover the 28 read tools and every write tool built so far, and nothing else', () => {
     expect(reads.size).toBe(28)
-    expect(entries.map(([n]) => n).sort()).toEqual([...reads, ...writes].sort())
+    expect(entries.map(([n]) => n).sort()).toEqual([...reads, ...writes, ...criticals].sort())
   })
 
   it.each(entries)('%s follows the format', (name, d) => {
     expect(name).toMatch(/^[a-z][a-z0-9_]{0,63}$/)
-    const verbs = reads.has(name) ? 'Lists|Gets|Shows|Searches' : 'Creates|Changes|Records|Adds|Links'
+    const verbs = reads.has(name) ? 'Lists|Gets|Shows|Searches' : criticals.has(name) ? 'Deletes|Removes|Starts|Completes|Changes' : 'Creates|Changes|Records|Adds|Links'
     expect(d.does).toMatch(new RegExp(`^(${verbs}) .+\\.$`))
     expect(d.when).toMatch(/^Use it .+\.$/)
     expect(d.cannot).toMatch(/^It cannot .+\.$/)
@@ -55,7 +56,8 @@ describe('built tools', () => {
     }
   })
 
-  it('write tools are marked as writes for the client', () => {
+  it('write tools are marked as writes for the client, critical ones as destructive', () => {
     for (const tool of writeTools) expect(tool.annotations.readOnlyHint, tool.name).toBe(false)
+    for (const tool of criticalTools) expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: false, destructiveHint: true })
   })
 })

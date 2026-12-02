@@ -24,6 +24,7 @@ import { createKanvaroClient } from './kanvaro/client.js'
 import { createMcpEndpoint, mountMcp } from './mcp/server.js'
 import { tools } from './tools/index.js'
 import { createRateLimiter } from './tools/limits.js'
+import { createConfirmationStore } from './tools/confirm.js'
 
 async function main(): Promise<void> {
   // Before the configuration is read, log at the default level.
@@ -91,6 +92,8 @@ async function main(): Promise<void> {
       kanvaro: createKanvaroClient({ baseUrl: config.kanvaro.apiBaseUrl, timeoutMs: config.kanvaro.requestTimeoutMs }),
       audit,
       limiter: createRateLimiter(),
+      // Pending two-step confirmation codes for critical tools (D5), in this process.
+      confirmations: createConfirmationStore(),
       log,
     },
   })

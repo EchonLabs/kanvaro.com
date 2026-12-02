@@ -210,7 +210,7 @@ function setup(reply: FakeKanvaro['reply'], extra: Partial<ToolRuntime> = {}) {
   return { kanvaro, audit, runtime }
 }
 
-const textOf = (r: { content: unknown }) => (r.content as { type: string; text: string }[]).map(c => c.text).join('\n')
+const textOf = (r: object) => (((r as { content?: unknown }).content ?? []) as { type: string; text: string }[]).map(c => c.text).join('\n')
 
 const listTasks = defineTool({
   name: 'tasks_list',
@@ -299,8 +299,8 @@ describe('tool wrapper', () => {
   it('hides Kanvaro\'s internal errors', async () => {
     const { audit, runtime } = setup(() => ({ status: 500, body: { error: 'MongoServerError: E11000 at db.tasks' } }))
     const result = await runSignedIn(signedIn(), () => listTasks.call({}, runtime))
-    expect(textOf(result)).toBe('Kanvaro is not reachable right now; try again later.')
-    expect(audit.entries[0]).toMatchObject({ outcome: 'error', detail: 'unavailable 500' })
+    expect(textOf(result)).toBe('Kanvaro hit an error on its side and could not finish this. Check whether anything changed before trying again.')
+    expect(audit.entries[0]).toMatchObject({ outcome: 'error', detail: 'unexpected 500' })
   })
 
   it('hides bugs in a tool behind a reference id', async () => {

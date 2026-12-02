@@ -31,7 +31,7 @@ function assignees(ids: readonly string[] | undefined, ctx: ToolContext) {
  * it gets "not found". Kanvaro's create routes for tasks and epics don't check project
  * membership (finding F17), so without this a non-member could add items to any project.
  */
-async function canSeeProject(ctx: ToolContext, projectId: string): Promise<void> {
+export async function canSeeProject(ctx: ToolContext, projectId: string): Promise<void> {
   await ctx.kanvaro.get(apiPath('projects', projectId))
 }
 
@@ -85,7 +85,7 @@ const projectUpdate = defineTool({
 
 // --- Tasks (W4–W8) ----------------------------------------------------------------------
 
-const taskFields = {
+export const taskFields = {
   description: text(10000).optional(),
   type: z.enum(TASK_TYPES).optional(),
   status: label().optional().describe('A status of the project, e.g. todo, in_progress, done.'),
@@ -102,7 +102,7 @@ const taskFields = {
 }
 
 /** Shared input names → Kanvaro's task fields. */
-function taskBody(i: Partial<Record<keyof typeof taskFields | 'title' | 'category' | 'sprintId', unknown>>, ctx: ToolContext) {
+export function taskBody(i: Partial<Record<keyof typeof taskFields | 'title' | 'category' | 'sprintId', unknown>>, ctx: ToolContext) {
   return given({
     title: i.title, description: i.description, type: i.type, status: i.status, priority: i.priority,
     category: i.category, assignedTo: assignees(i.assigneeIds as string[] | undefined, ctx),

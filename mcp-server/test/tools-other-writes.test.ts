@@ -101,15 +101,17 @@ describe('group C write tools', () => {
       expect(h.sent).toHaveLength(0)
     })
 
-    it('a new article must say who can see it; an update changes only what is given', async () => {
-      const h = kanvaro(member(), (path, method) => (path.startsWith('/api/docs/admin') ? ok({ success: true, article: { slug: 'logging-time', title: 'Logging time', visibility: method === 'POST' ? 'internal' : 'public' } }) : undefined))
-      expect((await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time' })).text).toBe('To create, say who can see it: visibility public or internal.')
-      const { json } = await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time', visibility: 'internal', content: '# Hi' })
-      expect(json).toEqual({ data: { slug: 'logging-time', title: 'Logging time', visibility: 'internal' } })
-      await h.call('docs_save', { action: 'update', slug: 'logging-time', title: 'Logging time', summary: 'How to' })
+    it('a new article must be public (internal ones are readable by anyone, F24) and have a summary; an update changes only what is given', async () => {
+      const h = kanvaro(member(), (path) => (path.startsWith('/api/docs/admin') ? ok({ success: true, article: { slug: 'logging-time', title: 'Logging time', visibility: 'public' } }) : undefined))
+      expect((await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time', summary: 'How to' })).text).toBe('To create, confirm it is public (visibility: "public"): articles are visible to anyone, without signing in.')
+      expect((await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time', visibility: 'public' })).text).toBe('To create, give a summary: Kanvaro does not show articles without one.')
+      expect((await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time', summary: 'How to', visibility: 'internal' })).result.isError).toBe(true)
+      const { json } = await h.call('docs_save', { action: 'create', slug: 'logging-time', title: 'Logging time', summary: 'How to', visibility: 'public', content: '# Hi' })
+      expect(json).toEqual({ data: { slug: 'logging-time', title: 'Logging time', visibility: 'public' } })
+      await h.call('docs_save', { action: 'update', slug: 'logging-time', title: 'Logging time', summary: 'How to log time' })
       expect(h.sent).toEqual([
-        { method: 'POST', path: '/api/docs/admin', body: { slug: 'logging-time', title: 'Logging time', visibility: 'internal', content: '# Hi' } },
-        { method: 'PUT', path: '/api/docs/admin/logging-time', body: { title: 'Logging time', summary: 'How to' } },
+        { method: 'POST', path: '/api/docs/admin', body: { slug: 'logging-time', title: 'Logging time', summary: 'How to', visibility: 'public', content: '# Hi' } },
+        { method: 'PUT', path: '/api/docs/admin/logging-time', body: { title: 'Logging time', summary: 'How to log time' } },
       ])
     })
   })

@@ -9,8 +9,9 @@
  *   plan only through `test-plans/{id}/test-cases`, which checks they are from the same project.
  *   Not offered: attachments, custom fields, and bug creation (Kanvaro's route always fails).
  * - Help articles: the slug is checked here (`^[a-z0-9-]+$`), because Kanvaro builds a file path
- *   from it without checking on update (F20). A new article must say who can see it.
- *   Templates are not written until F12 is fixed.
+ *   from it without checking on update (F20). Only public articles: Kanvaro's "internal" ones
+ *   are readable by anyone, signed in or not (F24), and a new one must say it is public and have
+ *   a summary (Kanvaro hides articles without one). Templates are not written until F12 is fixed.
  * - Time: always your own (decision D11). Kanvaro computes the duration from start and end
  *   (`duration` and rates are never sent, F19); times are checked here (start before end, not in
  *   the future, at most 24 hours); only entries no one has approved or rejected can be edited; a
@@ -149,9 +150,11 @@ const docsSave = defineTool({
     action: z.enum(['create', 'update']),
     slug: z.string().regex(/^[a-z0-9-]{1,100}$/, 'must be lowercase letters, numbers and hyphens'),
     title: text(200).describe('Kanvaro needs it on every update too: give the current title to keep it.'),
-    summary: text(500).optional(),
+    summary: text(500).optional().describe('Needed to create: Kanvaro does not show articles without one.'),
     content: z.string().max(100_000).optional().describe('Markdown.'),
-    visibility: z.enum(['public', 'internal']).optional().describe('Needed to create: public articles are visible without signing in.'),
+    // Kanvaro's "internal" articles are readable by anyone, signed in or not (F24), so only
+    // public ones are written here, and the caller must say so.
+    visibility: z.literal('public').optional().describe('Needed to create: "public". Articles are visible to anyone, without signing in.'),
     audiences: z.array(z.enum(AUDIENCES)).max(AUDIENCES.length).optional(),
     category: z.enum(['concepts', 'how-to', 'tutorial', 'reference', 'operations', 'self-hosting']).optional(),
     order: z.number().int().min(1).max(10_000).optional(),
@@ -160,7 +163,8 @@ const docsSave = defineTool({
   target: i => `doc:${i.slug}`,
   run: async ({ action, slug, ...fields }, ctx) => {
     if (action === 'create') {
-      if (!fields.visibility) throw new ToolInputError('To create, say who can see it: visibility public or internal.')
+      if (!fields.visibility) throw new ToolInputError('To create, confirm it is public (visibility: "public"): articles are visible to anyone, without signing in.')
+      if (!fields.summary) throw new ToolInputError('To create, give a summary: Kanvaro does not show articles without one.')
       return { data: unwrapArticle(await ctx.kanvaro.post('/api/docs/admin', { body: given({ slug, ...fields }) })) }
     }
     return { data: unwrapArticle(await ctx.kanvaro.put(apiPath('docs', 'admin', slug), { body: given(fields) })) }
@@ -193,7 +197,7 @@ const notificationsMark = defineTool({
 
 // --- W19 time_log -------------------------------------------------------------------------
 
-const TIME_ENTRY: Fields = {
+export const TIME_ENTRY: Fields = {
   _id: true, description: true, startTime: true, endTime: true, duration: true, isBillable: true, status: true,
   category: true, tags: true, notes: true, isApproved: true, isReject: true, approvedBy: 'user', approvedAt: true,
   project: PROJECT_REF, task: TITLE_REF, user: 'user', createdAt: true, updatedAt: true,
@@ -278,7 +282,7 @@ const timeLog = defineTool({
 const idOf = (v: unknown): string => (typeof v === 'string' ? v : v && typeof v === 'object' && '_id' in v ? String(v._id) : '')
 
 /** Start before end, not in the future, at most 24 hours. */
-function checkTimes(start: Date, end: Date): void {
+export function checkTimes(start: Date, end: Date): void {
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new ToolInputError('Give both start and end times.')
   if (start >= end) throw new ToolInputError('start must be before end.')
   if (end.getTime() > Date.now() + CLOCK_SKEW_MS) throw new ToolInputError('Time cannot be logged in the future.')
@@ -286,7 +290,7 @@ function checkTimes(start: Date, end: Date): void {
 }
 
 /** A task given with time must be one you can read, in that project (Kanvaro checks neither for the timer, F19). */
-async function taskInProject(ctx: ToolContext, taskId: string | undefined, projectId: string): Promise<void> {
+export async function taskInProject(ctx: ToolContext, taskId: string | undefined, projectId: string): Promise<void> {
   if (!taskId) return
   const task = await ctx.kanvaro.get(apiPath('tasks', taskId))
   if (projectOf(task) !== projectId) throw new ToolInputError('That task is not in this project.')

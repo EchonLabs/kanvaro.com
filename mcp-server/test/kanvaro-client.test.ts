@@ -145,7 +145,7 @@ describe('errors', () => {
 
   it.each([
     [400, 'invalid_input'], [422, 'invalid_input'], [403, 'forbidden'], [404, 'not_found'],
-    [409, 'conflict'], [429, 'rate_limited'], [500, 'unavailable'], [503, 'unavailable'],
+    [409, 'conflict'], [429, 'rate_limited'], [500, 'unexpected'], [502, 'unavailable'], [503, 'unavailable'], [504, 'unavailable'],
   ])('maps %i to %s', async (code, kind) => {
     const err = await errorOf(client.get(`/api/status/${code}`, { token: TOKEN }))
     expect(err).toBeInstanceOf(KanvaroError)
@@ -175,8 +175,8 @@ describe('errors', () => {
 
   it('never passes 5xx details on', async () => {
     const err = (await errorOf(client.get('/api/internal', { token: TOKEN }))) as KanvaroError
-    expect(err.kind).toBe('unavailable')
-    expect(err.message).toBe('Kanvaro is not reachable right now; try again later.')
+    expect(err.kind).toBe('unexpected')
+    expect(err.message).toBe('Kanvaro hit an error on its side and could not finish this. Check whether anything changed before trying again.')
     expect(err.message).not.toMatch(/Mongo|E11000|secret|duplicate/i)
   })
 

@@ -316,7 +316,7 @@ const standupUpdate = defineTool({
 })
 
 /** Reads the stand-up as the user (refused if they can't see it) and returns its version. */
-async function standupVersion(ctx: ToolContext, id: string): Promise<number> {
+export async function standupVersion(ctx: ToolContext, id: string): Promise<number> {
   const body = await ctx.kanvaro.get<{ data?: { standup?: { version?: unknown } } }>(apiPath('standups', id))
   const v = body.data?.standup?.version ?? 0
   if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new ToolInputError('Kanvaro returned no stand-up version; reload and try again.')

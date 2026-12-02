@@ -11,10 +11,17 @@
  *   7. Audit         one entry per call: tool, target, outcome, changed field names (never values)
  *   8. Errors        plain tool errors (isError), no stack traces or Kanvaro internals
  *
+ * Critical tools (wave 3) need the user's own confirmation (decision D5, confirm.ts). The first
+ * round runs only the tool's `preview` (reads) and asks the client to show the user a
+ * confirmation form (MCP elicitation, the 2026-07-28 multi-round-trip `input_required` result).
+ * The client retries with the user's answer; the change runs only if they accepted. The AI
+ * model never builds that answer. Clients that can't show the form can't run critical tools.
+ *
  * Tools never see a token: the Kanvaro client gets it from the signed-in request context.
  * Kanvaro checks every permission itself; the wrapper does not repeat those checks.
  */
-import type { CallToolResult, McpServer, ToolAnnotations } from '@modelcontextprotocol/server'
+import type { CallToolResult, InputRequiredResult, McpServer, ServerContext, ToolAnnotations } from '@modelcontextprotocol/server'
+import { inputRequired, inputResponse } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import type { AuditEntry, AuditLog } from '../audit.js'
 import { SessionEndedError, currentSignIn, withKanvaroToken } from '../auth/context.js'
@@ -23,6 +30,8 @@ import { DEFAULT_LIMIT, KanvaroError, MAX_LIMIT } from '../kanvaro/client.js'
 import type { Logger } from '../log.js'
 import type { Shape } from './filter.js'
 import { filterResponse } from './filter.js'
+import type { ConfirmationStore } from './confirm.js'
+import { CODE, CONFIRM_FORM, createConfirmationStore, inputHash } from './confirm.js'
 import type { RateLimiter } from './limits.js'
 import { MAX_RESULT_BYTES, capSize } from './limits.js'
 
@@ -69,6 +78,12 @@ export interface ToolSpec<S extends z.ZodRawShape> {
   /** What the call acts on, for the audit log, e.g. `task:${input.id}`. */
   target?: (input: z.infer<z.ZodObject<S>>) => string | undefined
   run: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>
+  /**
+   * Critical tools only (and required for them): reads the current state as the user and says
+   * in a sentence or two what the change will do, e.g. "Delete task PRJ-42 'Fix login' and its
+   * 3 comments." It must not change anything.
+   */
+  preview?: (input: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>
 }
 
 /** Shared services every tool call uses (one set per server process). */
@@ -78,7 +93,22 @@ export interface ToolRuntime {
   limiter: RateLimiter
   log: Logger
   maxResultBytes?: number
+  /** Pending confirmation codes (one store per process; a default one is used if left out). */
+  confirmations?: ConfirmationStore
 }
+
+/** What one call can ask of the user, from the MCP request (critical tools only use it). */
+export interface AskUser {
+  /** The client declared form elicitation on this request (protocol 2026-07-28). */
+  canAsk: boolean
+  /** On a retried call: the user's answers, as the client sent them (untrusted). */
+  inputResponses?: Record<string, unknown>
+  /** On a retried call: the state this server handed out on the first round (untrusted). */
+  requestState?: unknown
+}
+
+/** A tool result, or (critical tools) a request for the user's confirmation. */
+export type ToolResult = CallToolResult | InputRequiredResult
 
 /** A defined tool, ready to register. */
 export interface Tool {
@@ -88,7 +118,7 @@ export interface Tool {
   readonly kind: ToolKind
   readonly schema: z.ZodObject<z.ZodRawShape>
   readonly annotations: ToolAnnotations
-  call(args: unknown, runtime: ToolRuntime): Promise<CallToolResult>
+  call(args: unknown, runtime: ToolRuntime, ask?: AskUser): Promise<ToolResult>
 }
 
 /** A problem with the input that the schema can't express. The message is shown as is. */
@@ -116,14 +146,19 @@ const ANNOTATIONS: Record<ToolKind, ToolAnnotations> = {
 const NAME = /^[a-z][a-z0-9_]{0,63}$/
 const NOT_AUDITED_FIELDS = new Set(['id', 'page', 'limit'])
 
+let processConfirmations: ConfirmationStore | undefined
+const confirmationsOf = (rt: ToolRuntime) => rt.confirmations ?? (processConfirmations ??= createConfirmationStore())
+
 export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
   if (!NAME.test(spec.name)) throw new Error(`tool name "${spec.name}" must be snake_case`)
   if (spec.paged && ('page' in spec.input || 'limit' in spec.input)) {
     throw new Error(`tool "${spec.name}": page and limit are added by the wrapper`)
   }
-  const schema = z.object(spec.paged ? { ...spec.input, ...PAGING } : spec.input).strict()
+  const critical = spec.kind === 'critical'
+  if (critical !== (spec.preview !== undefined)) throw new Error(`tool "${spec.name}": critical tools, and only they, need a preview`)
+  const schema = z.object({ ...spec.input, ...(spec.paged ? PAGING : {}) }).strict()
 
-  async function call(args: unknown, rt: ToolRuntime): Promise<CallToolResult> {
+  async function call(args: unknown, rt: ToolRuntime, ask?: AskUser): Promise<ToolResult> {
     const signIn = currentSignIn()
     if (!signIn) {
       rt.log.error({ tool: spec.name }, 'tool called outside a signed-in request')
@@ -153,9 +188,11 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
     const input = (spec.paged ? rest : parsed.data) as z.infer<z.ZodObject<S>>
     const target = safeTarget(spec, input)
     const fields = spec.kind === 'read' ? undefined : changedFields(parsed.data)
+    // A critical tool's first round only reads (the preview), so it counts as a read.
+    const previewing = critical && ask?.requestState === undefined
 
     // 2. Rate limit.
-    const wait = rt.limiter.take(mcp.userId, spec.kind === 'read' ? 'read' : 'write')
+    const wait = rt.limiter.take(mcp.userId, spec.kind === 'read' || previewing ? 'read' : 'write')
     if (wait > 0) {
       log.warn({ outcome: 'refused' }, 'tool rate limited')
       audit({ outcome: 'refused', ...(target ? { target } : {}), detail: 'rate_limited' }, true)
@@ -169,8 +206,43 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
     }
 
     try {
+      const ctx: ToolContext = { userId: mcp.userId, clientId: mcp.clientId, requestId, paging, kanvaro: userKanvaro(rt.kanvaro, requestId), log }
+
+      // Critical tools: the user confirms in the client's own form before anything changes (D5).
+      if (critical) {
+        const refuse = (code: string, message: string) => {
+          log.info({ outcome: 'refused', code }, 'critical change not confirmed')
+          audit({ outcome: 'refused', ...(target ? { target } : {}), detail: joinDetail(code, fields) })
+          return failure(message)
+        }
+        if (!ask?.canAsk) {
+          return refuse('confirm_unsupported', 'This change needs your confirmation in a form shown by your MCP client, and this client cannot show one (MCP elicitation). Nothing was changed. Use Claude Code, or make the change in Kanvaro.')
+        }
+        const key = { userId: mcp.userId, clientId: mcp.clientId, tool: spec.name, input: inputHash(input) }
+        if (previewing) {
+          const summary = (await spec.preview!(input, ctx)).slice(0, 1000)
+          const { code } = confirmationsOf(rt).issue(key)
+          log.info({ outcome: 'ok', ms: Date.now() - started }, 'confirmation requested')
+          audit({ outcome: 'ok', ...(target ? { target } : {}), detail: joinDetail('confirm_requested', fields) })
+          // The state is only a random handle to this pending change, kept here; nothing in it is trusted.
+          return inputRequired({
+            inputRequests: { confirm: inputRequired.elicit({ message: `${summary}\n\nMake this change? Nothing has changed yet.`, requestedSchema: CONFIRM_FORM }) },
+            requestState: code,
+          })
+        }
+        // The retry: the handle must be one issued for exactly this user, client, tool and input, once.
+        const state = ask.requestState
+        if (typeof state !== 'string' || !CODE.test(state) || !confirmationsOf(rt).redeem(key, state)) {
+          return refuse('confirm_invalid', 'This confirmation has expired or does not match the change. Nothing was changed. Ask again to see the change and confirm it.')
+        }
+        const answer = inputResponse(ask.inputResponses, 'confirm')
+        if (answer.kind !== 'elicit' || answer.action !== 'accept' || answer.content?.confirm !== true) {
+          return refuse('confirm_declined', 'You did not confirm the change, so nothing was changed.')
+        }
+      }
+
       // 4. Run.
-      const data = await spec.run(input, { userId: mcp.userId, clientId: mcp.clientId, requestId, paging, kanvaro: userKanvaro(rt.kanvaro, requestId), log })
+      const data = await spec.run(input, ctx)
 
       // 5. Filter, 6. size cap.
       const allowRates = typeof spec.allowRates === 'function' ? spec.allowRates(input) : spec.allowRates === true
@@ -184,7 +256,7 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
 
       // 7. Audit.
       log.info({ outcome: 'ok', ms: Date.now() - started, ...(capped.truncated ? { truncated: capped.truncated } : {}) }, 'tool call')
-      audit({ outcome: 'ok', ...(target ? { target } : {}), ...(fields ? { detail: joinDetail(undefined, fields) } : {}) })
+      audit({ outcome: 'ok', ...(target ? { target } : {}), ...(fields ? { detail: joinDetail(critical ? 'confirmed' : undefined, fields) } : {}) })
 
       const content: CallToolResult['content'] = [{ type: 'text', text: JSON.stringify(capped.value) }]
       if (capped.truncated) {
@@ -222,9 +294,24 @@ export function registerTools(server: McpServer, tools: readonly Tool[], runtime
     server.registerTool(
       tool.name,
       { title: tool.title, description: tool.description, inputSchema: tool.schema, annotations: tool.annotations },
-      args => tool.call(args, runtime),
+      (args, ctx) => tool.call(args, runtime, askUserOf(ctx)),
     )
   }
+}
+
+/**
+ * Whether this request can ask the user, and their answers on a retry. Form elicitation is
+ * declared per request on the 2026-07-28 protocol (an `elicitation` capability with `form`, or
+ * empty, which means form). 2025-era requests carry no such envelope here (this server keeps no
+ * session), so they can't be asked.
+ */
+function askUserOf(ctx: ServerContext): AskUser {
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined
+  const caps = envelope?.['io.modelcontextprotocol/clientCapabilities'] as { elicitation?: { form?: unknown; url?: unknown } | null } | undefined
+  const e = caps?.elicitation
+  const canAsk = e !== undefined && e !== null && (e.form !== undefined || e.url === undefined)
+  const requestState = ctx.mcpReq.requestState()
+  return { canAsk, ...(ctx.mcpReq.inputResponses ? { inputResponses: ctx.mcpReq.inputResponses } : {}), ...(requestState !== undefined ? { requestState } : {}) }
 }
 
 /** The Kanvaro client as the signed-in user: token from the request context, retried once on 401. */

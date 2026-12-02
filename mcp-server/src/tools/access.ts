@@ -36,6 +36,16 @@ export async function requireAccess(ctx: ToolContext, projectId: string, ...perm
   if (permissions.some(perm => !global.includes(perm) && !perProject.includes(perm))) throw new KanvaroError('forbidden')
 }
 
+/**
+ * Refuses unless the user holds every one of `permissions` organisation-wide: for settings that
+ * belong to no project, so Kanvaro's refusal comes before the confirmation form, not after it.
+ */
+export async function requireGlobal(ctx: ToolContext, ...permissions: string[]): Promise<void> {
+  const p = await ctx.kanvaro.get<UserPermissions>('/api/auth/permissions')
+  const global = strings(p.globalPermissions)
+  if (permissions.some(perm => !global.includes(perm))) throw new KanvaroError('forbidden')
+}
+
 /** The project id of an item Kanvaro returned (`project` as an id or as `{ _id }`). */
 export function projectOf(body: unknown): string {
   const item = unwrap(body) as { project?: unknown } | undefined

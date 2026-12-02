@@ -17,7 +17,7 @@ export const LIVE = process.env.KANVARO_LIVE === '1'
 const here = new URL('../../tools/', import.meta.url)
 const read = (f: string): unknown => JSON.parse(fs.readFileSync(new URL(f, here), 'utf8'))
 
-export type TestData = { base: string; projects: Record<string, string>; tasks: Record<string, string>; epic: string; sprint: string; timeEntries: string[] }
+export type TestData = { base: string; projects: Record<string, string>; tasks: Record<string, string>; epic: string; sprint: string; timeEntries: string[]; customRole: string }
 export const creds = LIVE ? (read('.test-users.json') as { users: Record<string, { id: string; email: string; password: string }> }) : { users: {} }
 export const data = LIVE ? (read('.test-data.json') as TestData) : undefined
 export const BASE = process.env.KANVARO_URL ?? data?.base ?? 'http://localhost:3000'
@@ -41,17 +41,29 @@ const runtime: ToolRuntime = {
 
 const noExchange = { exchange: () => Promise.reject(new Error('live test: no exchange')), exchangeWithInfo: () => Promise.reject(new Error('no')), invalidate: () => undefined, size: 0 } as unknown as TokenExchanger
 
-export type LiveResult = { error: boolean; text: string; json: { data?: Record<string, unknown> & { _id?: string } } | undefined }
+export type LiveResult = { error: boolean; text: string; json: { data?: Record<string, unknown> & { _id?: string } } | undefined; summary?: string }
 
-/** Signs in as `role` and returns a function that calls a tool as that user. */
+/**
+ * Signs in as `role` and returns a function that calls a tool as that user. A critical tool runs
+ * both rounds, the test playing the user: `answer` is what they do with the confirmation form
+ * (default accept); `summary` is what the form showed.
+ */
 export async function asUser(role: string) {
   const token = await login(role)
   const ctx = { requestId: `live-${role}`, mcp: { token: 'mcp', userId: creds.users[role]!.id, clientId: 'kanvaro-claude-code', scopes: ['kanvaro'], expiresAt: 9e9, jti: 'j' }, kanvaro: { token, expiresAt: 9e9 }, exchanger: noExchange }
-  return async (name: string, args: Record<string, unknown>): Promise<LiveResult> => {
+  return async (name: string, args: Record<string, unknown>, answer: 'accept' | 'decline' = 'accept'): Promise<LiveResult> => {
     const tool = tools.find(t => t.name === name)
     if (!tool) throw new Error(`no tool ${name}`)
-    const r = await runSignedIn(ctx, () => tool.call(args, runtime))
-    const text = (r.content as { text: string }[]).map(c => c.text).join('\n')
-    return { error: r.isError === true, text, json: r.isError ? undefined : (JSON.parse(text.split('\n')[0] ?? 'null') as LiveResult['json']) }
+    let r = (await runSignedIn(ctx, () => tool.call(args, runtime, { canAsk: true }))) as Record<string, unknown>
+    let summary: string | undefined
+    if (r.resultType === 'input_required') {
+      summary = (r.inputRequests as { confirm: { params: { message: string } } }).confirm.params.message
+      const inputResponses = { confirm: answer === 'accept' ? { action: 'accept', content: { confirm: true } } : { action: 'decline' } }
+      const requestState = r.requestState
+      r = await runSignedIn(ctx, () => tool.call(args, runtime, { canAsk: true, requestState, inputResponses }))
+    }
+    const text = ((r.content ?? []) as { text: string }[]).map(c => c.text).join('\n')
+    const error = r.isError === true
+    return { error, text, json: error ? undefined : (JSON.parse(text.split('\n')[0] ?? 'null') as LiveResult['json']), ...(summary ? { summary } : {}) }
   }
 }

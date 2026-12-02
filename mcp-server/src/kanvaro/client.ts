@@ -28,8 +28,9 @@ export interface RequestOptions {
   /** Identity the SERVER adds for routes that need it in the query (e.g. time tracking). */
   serverIdentity?: { userId: string; organizationId: string }
   /**
-   * The signed-in user's id, added by the SERVER as `userId` in the body, for the one route
-   * that takes it there (a manual time entry, always for yourself: decision D11).
+   * A user id added by the SERVER as `userId` in the body, for the one route that takes it there
+   * (a manual time entry). Never from tool input: `time_log` sets the signed-in user's own id;
+   * `time_admin` sets another person's only after checking the user is admin or HR (decision D11).
    */
   bodyUserId?: string
   /** The stand-up version a stand-up change is based on (Kanvaro's `X-Standup-Version`). */
@@ -270,7 +271,10 @@ function toError(res: Response, text: string): KanvaroError {
     const retry = Number(res.headers.get('retry-after'))
     return new KanvaroError('rate_limited', undefined, s, Number.isFinite(retry) && retry > 0 ? retry : undefined)
   }
-  if (s >= 500) return new KanvaroError('unavailable', undefined, s)
+  // A gateway error or outage is worth retrying later; an error inside Kanvaro (500) may have
+  // left part of a change done, so it is not presented as "try again" (details never pass).
+  if (s === 502 || s === 503 || s === 504) return new KanvaroError('unavailable', undefined, s)
+  if (s >= 500) return new KanvaroError('unexpected', 'Kanvaro hit an error on its side and could not finish this. Check whether anything changed before trying again.', s)
 
   const kind: KanvaroErrorKind = s === 403 ? 'forbidden' : s === 404 ? 'not_found' : s === 409 ? 'conflict' : s >= 400 ? 'invalid_input' : 'unexpected'
   // 404 always gets the generic message: Kanvaro's wording can reveal whether something exists.
