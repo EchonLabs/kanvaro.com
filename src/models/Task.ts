@@ -131,7 +131,8 @@ export interface ITask extends Document {
   startDate?: Date
   completedAt?: Date
   labels: string[]
-  dependencies: mongoose.Types.ObjectId[]
+  dependencies: mongoose.Types.ObjectId[] | any[]
+  blockingTasks?: mongoose.Types.ObjectId[] | any[]
   attachments: {
     name: string
     url: string
@@ -554,7 +555,6 @@ TaskSchema.index({ assignedTo: 1, status: 1 })
 TaskSchema.index({ organization: 1, assignedTo: 1 })
 TaskSchema.index({ organization: 1, createdBy: 1 })
 TaskSchema.index({ archived: 1 })
-TaskSchema.index({ organization: 1, archived: 1 })
 TaskSchema.index({ project: 1, archived: 1 })
 TaskSchema.index({ project: 1, status: 1, position: 1 })
 TaskSchema.index({ organization: 1, createdAt: -1 })
@@ -562,7 +562,21 @@ TaskSchema.index({ project: 1, status: 1, createdAt: -1 })
 TaskSchema.index({ dueDate: 1, status: 1, archived: 1 })
 TaskSchema.index({ dueDate: 1, 'remindersSent.dueSoon24h': 1 })
 TaskSchema.index({ dueDate: 1, 'remindersSent.overdue': 1 })
+TaskSchema.index({ dependencies: 1 })
+TaskSchema.index({ 'assignedTo.user': 1 })
+TaskSchema.index({ project: 1, 'assignedTo.user': 1 })
+TaskSchema.index({ project: 1, 'assignedTo.user': 1, title: 1 })
+TaskSchema.index({ organization: 1, 'assignedTo.user': 1 })
+TaskSchema.index({ organization: 1, 'assignedTo.user': 1, archived: 1, createdAt: -1 })
+TaskSchema.index({ organization: 1, project: 1, archived: 1, createdAt: -1 })
+TaskSchema.index({ organization: 1, updatedAt: -1 })
+TaskSchema.index({ organization: 1, 'assignedTo.user': 1, updatedAt: -1 })
+TaskSchema.index({ organization: 1, status: 1, completedAt: -1 })
+TaskSchema.index({ project: 1, title: 1 })
 TaskSchema.index({ title: 'text', description: 'text' })
+TaskSchema.index({ organization: 1, archived: 1, createdAt: -1 })
+TaskSchema.index({ organization: 1, sprint: 1, archived: 1 })
+TaskSchema.index({ project: 1, sprint: 1, archived: 1 })
 
 // ---------------------------------------------------------------------------
 // DAT-6 / DAT-7 — estimate immutability, enforced at the model layer.
