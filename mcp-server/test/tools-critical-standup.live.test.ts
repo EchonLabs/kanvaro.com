@@ -73,6 +73,9 @@ describe.skipIf(!LIVE)('standup_lifecycle as each test role (live Kanvaro)', () 
     expect((await admin('sprint_lifecycle', { id: sprint, action: 'start' })).error, 'sprint started').toBe(false)
     const first = (await db().collection('standups').find({ sprint: new ObjectId(sprint) }).sort({ standupDate: 1 }).limit(1).toArray())[0]
     expect(first, 'stand-ups generated').toBeTruthy()
+    // Kanvaro opens a stand-up only from its scheduled time (09:15 in the project's zone), so
+    // this test stand-up is set to have started an hour ago: the test doesn't depend on the clock.
+    await db().collection('standups').updateOne({ _id: first!._id }, { $set: { scheduledStartAt: new Date(Date.now() - 3_600_000) } })
     return String(first!._id)
   }
 

@@ -21,6 +21,28 @@ npm run build       # compile to dist/
 npm start           # run the compiled server
 ```
 
+## Tools
+
+60 tools, all acting as the signed-in user with Kanvaro's own permission checks; the full list,
+and where the server checks more than Kanvaro does, is in the
+[tool catalogue](docs/phase-0/0.6-tool-catalogue.md).
+
+- **29 read tools** (`src/tools/work.ts`, `ceremonies.ts`, `overview.ts`, `organisation.ts`,
+  `people.ts`, `time.ts`, `team.ts`).
+- **19 everyday writes** (`work-writes.ts`, `ceremony-writes.ts`, `other-writes.ts`).
+- **12 critical writes** (`critical-*.ts`): each change is shown to the user in a confirmation
+  form by the client (MCP elicitation, decision D5) and runs only if they confirm.
+
+Results pass a response filter (`filter.ts`): no passwords, reset codes or API keys ever, and
+rates only in the finance tools.
+
+**Live tests** (`test/*.live.test.ts`) run each tool as all nine test users against a local
+Kanvaro with the 0.7 test data, one file at a time:
+
+```bash
+KANVARO_LIVE=1 node scripts/vitest.mjs run --no-file-parallelism test/tools-team.live.test.ts
+```
+
 ## Layout
 
 | Path | Contents |
