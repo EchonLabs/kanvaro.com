@@ -60,7 +60,8 @@ for (const file of files) {
   fs.writeFileSync(path.join(OUT, `${name}.log`), log)
   const ok = run.status === 0
   if (!ok) failed++
-  const tests = (log.match(/^\s+Tests\s+.*$/m)?.[0] ?? '').replace(/\x1b\[[0-9;]*m/g, '').trim()
+  const plain = log.replace(/\x1b\[[0-9;]*m/g, '')
+  const tests = (plain.match(/^\s*Tests\s+.*$/m)?.[0] ?? '').trim()
   console.log(`${name}: ${ok ? 'pass' : 'FAIL'}  ${tests}`)
 }
 console.log(`done: ${files.length} files, ${failed} failed. Logs (with each tool's role table) in ${OUT}/`)
