@@ -18,6 +18,7 @@ import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
 import { hoursToMinutes } from '@/lib/standup/minutes'
+import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
 import { DEFAULT_TASK_STATUS_KEYS } from '@/constants/taskStatuses'
 
 const TASK_STATUS_SET = new Set<TaskStatus>(TASK_STATUS_VALUES)
@@ -1186,6 +1187,13 @@ export async function PUT(
     // Cast to LeanTask type for type safety (using unknown first to avoid type errors)
     const task: LeanTask = taskResultTyped as unknown as LeanTask
 
+    // An estimate typed in here makes the task unfinalizable in any open
+    // late-addition poker round, which would otherwise stay open (and keep
+    // inviting its voters) for the rest of the sprint.
+    if (typeof updateData.originalEstimateMinutes === 'number') {
+      await settleLateAdditionRoundsForTasks([taskId], 'Task PUT')
+    }
+
     // Automatically adjust dependent tasks' schedule if blocking task was delayed
     if (scheduleDelayMs > 0) {
       try {
@@ -1635,6 +1643,10 @@ export async function DELETE(
       console.error('Failed to auto-close carry-forward items for deleted task:', error)
       warnings.push('Failed to auto-close related carry-forward items')
     }
+
+    // A deleted task can never be finalized, so a late-addition round that
+    // queued it would never finish. Never throws.
+    await settleLateAdditionRoundsForTasks([taskId], 'Task DELETE')
 
     // Invalidate tasks cache for this organization (non-blocking)
     // Don't await to avoid blocking the response

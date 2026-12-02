@@ -17,7 +17,12 @@ import {
   type ReconcileTrigger
 } from '@/lib/standup/reconcile'
 import { Permission } from '@/lib/permissions/permission-definitions'
-import { assertTransition, type SprintState } from '@/lib/standup/sprint-states'
+import {
+  assertTransition,
+  TERMINAL_SPRINT_STATES,
+  type SprintState
+} from '@/lib/standup/sprint-states'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
 import { standupStrings } from '@/lib/standup/strings'
 import { logActivity } from '@/lib/activity-logger'
 
@@ -457,6 +462,15 @@ export async function PUT(
       )
     }
 
+    // A sprint completed or cancelled here can no longer use its poker rounds.
+    if (
+      updateData.status &&
+      updateData.status !== existingSprint.status &&
+      TERMINAL_SPRINT_STATES.includes(updateData.status as SprintState)
+    ) {
+      await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Update')
+    }
+
     if (reconcileTrigger) {
       // The schedule is repaired even if this throws — `generation-audit` finds
       // the drift within a tick — so a reconcile failure must not fail the
@@ -604,6 +618,10 @@ export async function DELETE(
     }
 
     await Sprint.findByIdAndDelete(sprintId)
+
+    // A round on a deleted sprint can never finish; left open, its voters are
+    // invited to estimate a sprint that no longer exists.
+    await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Delete')
 
     return NextResponse.json({
       success: true,
