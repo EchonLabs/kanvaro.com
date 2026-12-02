@@ -40,8 +40,12 @@ rates only in the finance tools.
 Kanvaro with the 0.7 test data, one file at a time:
 
 ```bash
-KANVARO_LIVE=1 node scripts/vitest.mjs run --no-file-parallelism test/tools-team.live.test.ts
+bash tools/run-live.sh                                   # all of them, logs in .live-logs/
+bash tools/run-live.sh test/tools-team.live.test.ts      # one file
 ```
+
+Setup (users, test data, the Kanvaro version to run) is in
+[0.7 test instance](docs/phase-0/0.7-test-instance.md).
 
 ## Layout
 

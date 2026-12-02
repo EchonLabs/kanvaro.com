@@ -8,3 +8,4 @@ coverage/
 
 # Kanvaro's root .gitignore ignores .dockerignore files; this package needs its own.
 !.dockerignore
+.live-logs/
