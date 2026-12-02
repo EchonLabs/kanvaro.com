@@ -76,7 +76,7 @@ it('limits a team member to their own projects in their organisation', async () 
     projects: [doc({ _id: 'p1', name: 'Mine' })]
   })
   await route.GET(search('website'))
-  expect(calls.Project[0]).toEqual({ _id: { $in: ['p1'] }, organization: 'org1' })
+  expect(calls.Project[0]).toEqual({ _id: { $in: ['p1'] }, organization: 'org1', is_deleted: { $ne: true } })
   expect(calls.Task[0].project).toEqual({ $in: ['p1'] })
   expect(calls.Story[0].project).toEqual({ $in: ['p1'] })
   expect(calls.Epic[0].project).toEqual({ $in: ['p1'] })
@@ -88,7 +88,7 @@ it('gives an admin every project in their organisation, not the whole database',
     projects: [doc({ _id: 'p1', name: 'A' }), doc({ _id: 'p2', name: 'B' })]
   })
   await route.GET(search('website'))
-  expect(calls.Project[0]).toEqual({ organization: 'org1' })
+  expect(calls.Project[0]).toEqual({ organization: 'org1', is_deleted: { $ne: true } })
   expect(calls.Task[0].project).toEqual({ $in: ['p1', 'p2'] })
 })
 
