@@ -297,10 +297,12 @@ export async function DELETE(
       }
     }
 
-    // Check if time entry is already approved
-    // if (timeEntry.isApproved) {
-    //   return NextResponse.json({ error: 'Cannot delete approved time entry' }, { status: 400 })
-    // }
+    // F30: an approved entry is locked for its owner (this check was commented
+    // out, so people deleted hours after they were approved). Admin and HR may
+    // still remove someone else's approved entry.
+    if (timeEntry.isApproved && isOwner) {
+      return NextResponse.json({ error: 'Cannot delete approved time entry' }, { status: 400 })
+    }
 
     // Check time-based editing restrictions
     const settings = await TimeTrackingSettings.findOne({
