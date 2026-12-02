@@ -9,6 +9,8 @@ import { Permission, Role, ROLE_PERMISSIONS } from '@/lib/permissions/permission
 import { Types } from 'mongoose'
 import { User } from '@/models/User'
 import { logActivity } from '@/lib/activity-logger'
+import { invalidateCache } from '@/lib/redis'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 
 /** Removes every hourly rate from a project (plain object), in place. */
 function stripRates(projectData: any) {
@@ -267,8 +269,13 @@ export async function PUT(
     const projectId = params.id
 
     // Check if user can update this project
-    const canUpdateProject = await PermissionService.hasPermission(userId, Permission.PROJECT_UPDATE, projectId)
-    if (!canUpdateProject) {
+    // F27: project:update is granted organisation-wide to project managers, so
+    // also need access to this project.
+    const updateAccess = await checkProjectAccess({ user, projectId, permission: Permission.PROJECT_UPDATE })
+    if (!updateAccess.ok && updateAccess.response.status === 404) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+    if (!updateAccess.ok) {
       return NextResponse.json(
         { error: 'Insufficient permissions to update project' },
         { status: 403 }
@@ -338,44 +345,90 @@ export async function PUT(
     // strips them), so the edit form sends members without rates and a
     // fallback default rate: keep the stored rates instead of overwriting
     // them, and ignore any rate sent.
-    const canSetRates = await PermissionService.hasPermission(userId, Permission.BUDGET_HANDLING)
-    const storedProject = canSetRates || (updateData.budget === undefined && updateData.teamMembers === undefined)
+    const callerPermissions = await PermissionService.getUserPermissions(userId)
+    const canSetRates = PermissionService.hasPermissionIn(callerPermissions, Permission.BUDGET_HANDLING)
+    const storedProject = updateData.budget === undefined && updateData.teamMembers === undefined
       ? null
       : await Project.findOne({ _id: projectId, organization: organizationId })
-          .select('teamMembers budget.defaultHourlyRate')
+          .select('teamMembers budget')
           .lean() as any
 
-    // Handle budget updates (nested object)
+    // F27: the edit form always sends the whole budget and team. Changing the
+    // money needs financial:manage_budget, and changing who is on the team
+    // needs project:manage_team (as on the team routes); project:update alone
+    // only re-sends what is already stored, which is then left alone.
     if (updateData.budget !== undefined) {
-      let budget = updateData.budget
-      if (!canSetRates && budget && typeof budget === 'object') {
-        const { defaultHourlyRate, ...rest } = budget
-        const stored = storedProject?.budget?.defaultHourlyRate
-        budget = stored === undefined ? rest : { ...rest, defaultHourlyRate: stored }
+      const sent = updateData.budget && typeof updateData.budget === 'object' ? updateData.budget : {}
+      const stored = storedProject?.budget || {}
+      const num = (v: unknown) => (v === undefined || v === null || v === '' ? 0 : Number(v))
+      const moneyChanged =
+        num(sent.total) !== num(stored.total) ||
+        ['materials', 'overhead', 'external'].some(
+          (key) => num(sent.categories?.[key]) !== num(stored.categories?.[key])
+        )
+      if (moneyChanged) {
+        if (!PermissionService.hasPermissionIn(callerPermissions, Permission.FINANCIAL_MANAGE_BUDGET, projectId)) {
+          return NextResponse.json(
+            { error: 'You do not have permission to change the project budget' },
+            { status: 403 }
+          )
+        }
+        const values = [sent.total, ...['materials', 'overhead', 'external'].map((k) => sent.categories?.[k])]
+        if (values.some((v) => v !== undefined && v !== null && v !== '' && (!Number.isFinite(Number(v)) || Number(v) < 0))) {
+          return NextResponse.json({ error: 'Budget amounts must be numbers of 0 or more' }, { status: 400 })
+        }
+        const { defaultHourlyRate, spent: _spent, lastUpdated: _lu, updatedBy: _ub, ...rest } = sent
+        const budget: any = {
+          ...rest,
+          // Spent is worked out from expenses; never taken from the form.
+          spent: stored.spent ?? 0,
+          defaultHourlyRate: canSetRates && defaultHourlyRate !== undefined ? defaultHourlyRate : stored.defaultHourlyRate,
+          lastUpdated: new Date(),
+          updatedBy: userId
+        }
+        updateObject.$set['budget'] = budget
+      } else if (canSetRates && sent.defaultHourlyRate !== undefined && num(sent.defaultHourlyRate) !== num(stored.defaultHourlyRate)) {
+        updateObject.$set['budget.defaultHourlyRate'] = sent.defaultHourlyRate
       }
-      updateObject.$set['budget'] = budget
     }
 
     // Handle billable default toggle
     if (updateData.isBillableByDefault !== undefined) {
       updateObject.$set['isBillableByDefault'] = !!updateData.isBillableByDefault
     }
-    
+
     // Handle teamMembers array
     if (updateData.teamMembers !== undefined) {
+      if (!Array.isArray(updateData.teamMembers)) {
+        return NextResponse.json({ error: 'teamMembers must be a list' }, { status: 400 })
+      }
+      const memberIdOf = (tm: any) => String(typeof tm === 'object' && tm ? (tm.memberId?._id ?? tm.memberId) : tm)
+      const storedMembers = (storedProject?.teamMembers || []) as any[]
+      const before = new Set(storedMembers.map(memberIdOf))
+      const after = new Set((updateData.teamMembers as any[]).map(memberIdOf))
+      const membersChanged = before.size !== after.size || Array.from(after).some((id) => !before.has(id))
+      if (membersChanged && !PermissionService.hasPermissionIn(callerPermissions, Permission.PROJECT_MANAGE_TEAM, projectId)) {
+        return NextResponse.json(
+          { error: 'You do not have permission to change the project team' },
+          { status: 403 }
+        )
+      }
+
       let teamMembers = updateData.teamMembers
-      if (!canSetRates && Array.isArray(teamMembers)) {
+      if (!canSetRates) {
         const storedRates = new Map<string, number | undefined>(
-          (storedProject?.teamMembers || []).map((tm: any) => [String(tm.memberId), tm.hourlyRate])
+          storedMembers.map((tm: any) => [String(tm.memberId), tm.hourlyRate])
         )
         teamMembers = teamMembers.map((tm: any) => {
-          const memberId = typeof tm === 'object' && tm ? (tm.memberId?._id ?? tm.memberId) : tm
+          const memberId = memberIdOf(tm)
           const { hourlyRate, ...rest } = typeof tm === 'object' && tm ? tm : { memberId: tm }
-          const stored = storedRates.get(String(memberId))
+          const stored = storedRates.get(memberId)
           return stored === undefined ? rest : { ...rest, hourlyRate: stored }
         })
       }
-      updateObject.$set['teamMembers'] = teamMembers
+      if (membersChanged || canSetRates) {
+        updateObject.$set['teamMembers'] = teamMembers
+      }
     }
     
     // Handle client (single value, but may come as array from frontend)
@@ -657,12 +710,19 @@ export async function DELETE(
       )
     }
 
-    // Find and delete project (only non-deleted projects)
-    const project = await Project.findOneAndDelete({
-      _id: projectId,
-      organization: organizationId,
-      is_deleted: { $ne: true } // Only delete non-deleted projects
-    })
+    // F22: soft delete. Deleting the document left its tasks, sprints,
+    // stories and epics pointing at nothing. The project is now marked deleted
+    // instead: lists and access checks skip it, and its work is kept, so the
+    // delete can be undone in the database.
+    const project = await Project.findOneAndUpdate(
+      {
+        _id: projectId,
+        organization: organizationId,
+        is_deleted: { $ne: true }
+      },
+      { $set: { is_deleted: true, deletedAt: new Date(), deletedBy: userId } },
+      { new: true }
+    )
 
     if (!project) {
       return NextResponse.json(
@@ -670,6 +730,9 @@ export async function DELETE(
         { status: 404 }
       )
     }
+
+    // Cached task lists for this project would still show its tasks.
+    invalidateCache(`tasks:*project:${projectId}*`).catch(() => {})
 
     return NextResponse.json({
       success: true,
