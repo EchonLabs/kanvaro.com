@@ -9,6 +9,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import '@/models/Sprint'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 const PRIORITY_WEIGHT: Record<string, number> = {
   critical: 4,
@@ -538,6 +539,13 @@ export async function GET(request: NextRequest) {
       storyFilter.status = { $nin: ['done', 'completed'] }
       epicFilter.status = { $nin: ['done', 'completed'] }
     }
+
+    // F22: items of soft-deleted projects stay stored but are not listed.
+    await Promise.all([
+      hideDeletedProjects(taskFilter, organizationId),
+      hideDeletedProjects(storyFilter, organizationId),
+      hideDeletedProjects(epicFilter, organizationId)
+    ])
 
     const [tasks, stories, epics] = await Promise.all([
       includeTasks

@@ -10,6 +10,7 @@ import { Permission } from '@/lib/permissions/permission-definitions'
 import { EmailService } from '@/lib/email/EmailService'
 import { logActivity } from '@/lib/activity-logger'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 // Helper function to send sprint assignment email to team members
 async function sendSprintAssignmentEmails(
@@ -256,6 +257,9 @@ export async function GET(request: NextRequest) {
     } else if (!hasSprintViewAll) {
       sprintQueryFilters.project = { $in: accessibleProjectIds }
     }
+
+    // F22: sprints of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(sprintQueryFilters, organizationId)
 
     // Check if only count is requested
     if (countOnly) {

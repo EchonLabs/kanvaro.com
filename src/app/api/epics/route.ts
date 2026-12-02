@@ -8,6 +8,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { escapeRegex } from '@/lib/text/escape-regex'
 import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 export async function GET(request: NextRequest) {
   try {
@@ -141,6 +142,9 @@ export async function GET(request: NextRequest) {
         epicQuery.project = { $in: accessibleProjectIds }
       }
     }
+
+    // F22: epics of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(epicQuery, organizationId)
 
     const epics = await Epic.find(epicQuery)
       .populate('project', 'name')

@@ -21,6 +21,7 @@ import { countWords, TASK_TITLE_MAX_WORDS } from '@/lib/text/word-limit'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { CompletionService } from '@/lib/completion-service'
 import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -577,6 +578,9 @@ export async function GET(request: NextRequest) {
       { path: 'movedFromSprint', select: '_id name' },
       { path: 'dependencies', select: '_id displayId taskNumber title status' }
     ];
+
+    // F22: tasks of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(taskQueryFilters, organizationId);
 
     console.log('[Tasks GET] Executing database query');
     console.log('[Tasks GET] Query filters:', JSON.stringify(taskQueryFilters, null, 2));

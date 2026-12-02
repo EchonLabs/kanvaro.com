@@ -93,6 +93,10 @@ export interface IProject extends Document {
     createdAt: Date
   }[]
   archived: boolean
+  /** Soft delete (F22): hidden everywhere, children kept so it can be undone. */
+  is_deleted?: boolean
+  deletedAt?: Date
+  deletedBy?: mongoose.Types.ObjectId
   createdAt: Date
   updatedAt: Date
 }
@@ -198,7 +202,11 @@ const ProjectSchema = new Schema<IProject>({
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     createdAt: { type: Date, default: Date.now }
   }],
-  archived: { type: Boolean, default: false }
+  archived: { type: Boolean, default: false },
+  // Soft delete (F22). Queries filter `is_deleted: { $ne: true }`.
+  is_deleted: { type: Boolean, default: false },
+  deletedAt: Date,
+  deletedBy: { type: Schema.Types.ObjectId, ref: 'User' }
 }, {
   timestamps: true,
   minimize: false // Prevent Mongoose from removing empty objects
