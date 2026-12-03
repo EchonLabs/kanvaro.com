@@ -30,11 +30,9 @@ export async function GET(
     }
 
     const project = await Project.findById(testExecution.project)
-    const userIdStr = (authResult as any)?.user?.id?.toString?.() || String((authResult as any)?.user?.id)
-    const isExecutor = (testExecution as any)?.executedBy?.toString?.() === userIdStr
-    const roleStr = (((authResult as any)?.user?.role ?? (authResult as any)?.role) || '').toString()
     // F21: role permission alone used to grant access to any project (and
-    // any organisation); see checkTestItemAccess.
+    // any organisation); see checkTestItemAccess. Having run the test no
+    // longer grants access on its own: access follows the project role.
     const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_EXECUTION_READ, mode: 'read' })
     if (accessDenied) return accessDenied
 
@@ -73,11 +71,9 @@ export async function PUT(
     }
 
     const project = await Project.findById(testExecution.project)
-    const userIdStr = (authResult as any)?.user?.id?.toString?.() || String((authResult as any)?.user?.id)
-    const isExecutor = (testExecution as any)?.executedBy?.toString?.() === userIdStr
-    const roleStr = (((authResult as any)?.user?.role ?? (authResult as any)?.role) || '').toString()
     // F21: role permission alone used to grant access to any project (and
-    // any organisation); see checkTestItemAccess.
+    // any organisation); see checkTestItemAccess. Having run the test no
+    // longer grants access on its own: access follows the project role.
     const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_EXECUTION_UPDATE, mode: 'write' })
     if (accessDenied) return accessDenied
 
@@ -122,11 +118,9 @@ export async function DELETE(
     }
 
     const project = await Project.findById(testExecution.project)
-    const userIdStr = (authResult as any)?.user?.id?.toString?.() || String((authResult as any)?.user?.id)
-    const isExecutor = (testExecution as any)?.executedBy?.toString?.() === userIdStr
-    const roleStr = (((authResult as any)?.user?.role ?? (authResult as any)?.role) || '').toString()
     // F21: role permission alone used to grant access to any project (and
-    // any organisation); see checkTestItemAccess.
+    // any organisation); see checkTestItemAccess. Having run the test no
+    // longer grants access on its own: access follows the project role.
     const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_EXECUTION_UPDATE, mode: 'write' })
     if (accessDenied) return accessDenied
 

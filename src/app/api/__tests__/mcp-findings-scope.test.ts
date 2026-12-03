@@ -69,6 +69,7 @@ import { DELETE as deleteProject } from '@/app/api/projects/[id]/route'
 import { PUT as putProject } from '@/app/api/projects/[id]/route'
 import { GET as listTasks } from '@/app/api/tasks/route'
 import { POST as bulkTasks } from '@/app/api/tasks/bulk/route'
+import { POST as bulkCreateTasks } from '@/app/api/tasks/bulk-create/route'
 import { POST as approveTime } from '@/app/api/time-tracking/approve/route'
 import { DELETE as deleteEntry } from '@/app/api/time-tracking/entries/[id]/route'
 import { POST as completeSprint } from '@/app/api/sprints/[id]/complete/route'
@@ -164,6 +165,11 @@ describe('MCP findings: remaining route fixes', () => {
       expect(text).toContain('"name":"Org"')
     })
 
+    it('super admins read settings/organization too', async () => {
+      as('super_admin')
+      expect((await getOrgSettings(req('GET'))).status).toBe(200)
+    })
+
     it('PUT settings/organization changes only the fields sent', async () => {
       as('admin')
       const form = new FormData()
@@ -244,6 +250,52 @@ describe('MCP findings: remaining route fixes', () => {
       expect((await crossSprint.json()).error).toMatch(/own project/)
       expect((await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { status: 'not-a-column' } }))).status).toBe(400)
       expect((await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { status: 'done' } }))).status).toBe(200)
+    })
+  })
+
+  describe('bulk create', () => {
+    it("stores each assignee's hourly rate from their user record, not from the request", async () => {
+      await User.updateOne({ _id: me() }, { $set: { hourlyRate: 55 } })
+      as('admin')
+      const res = await bulkCreateTasks(req('POST', [
+        { title: 'Rated', project: String(mine._id), assignedTo: [{ user: mockCaller.id, hourlyRate: 9999 }] }
+      ]))
+      expect(res.status).toBeLessThan(300)
+      const task: any = await Task.findOne({ title: 'Rated' }).lean()
+      expect(task.assignedTo).toHaveLength(1)
+      expect(task.assignedTo[0].hourlyRate).toBe(55)
+    })
+  })
+
+  describe('bulk move into an older sprint without an organization field', () => {
+    const legacySprint = async (project: any) => {
+      const sprint = await Sprint.create({
+        name: 'Legacy', organization: mockOrg, project: project._id, createdBy: creator,
+        status: 'planning', startDate: new Date('2026-12-01'), endDate: new Date('2026-12-14'), capacity: 0
+      })
+      await Sprint.collection.updateOne({ _id: sprint._id }, { $unset: { organization: '' } })
+      return sprint
+    }
+
+    it('works when the sprint project is in the caller organisation', async () => {
+      const sprint = await legacySprint(mine)
+      const task = await makeTask(mine)
+      as('admin')
+      const res = await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { sprint: String(sprint._id) } }))
+      expect(res.status).toBe(200)
+      expect(((await Sprint.findById(sprint._id).lean()) as any).tasks.map(String)).toContain(String(task._id))
+    })
+
+    it('is refused when the sprint project is in another organisation', async () => {
+      const foreign = await Project.create({
+        name: 'Foreign', organization: otherOrg, createdBy: creator, projectNumber: 3, startDate: new Date('2026-08-01')
+      })
+      const sprint = await legacySprint(foreign)
+      const task = await makeTask(mine)
+      as('admin')
+      const res = await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { sprint: String(sprint._id) } }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Sprint not found')
     })
   })
 
@@ -363,6 +415,17 @@ describe('MCP findings: remaining route fixes', () => {
       const saved: any = await Project.findById(mine._id).lean()
       expect(saved.budget.total).toBe(1000)
       expect(saved.teamMembers).toHaveLength(1)
+    })
+
+    it('a currency-only budget change is saved for financial:manage_budget, refused without it', async () => {
+      const project: any = await Project.findById(mine._id).lean()
+      as('custom', {}, custom)
+      expect((await putProject(req('PUT', { budget: { ...project.budget, currency: 'EUR' } }), ctx({ id: String(mine._id) }))).status).toBe(403)
+      as('custom', {}, [...custom, Permission.FINANCIAL_MANAGE_BUDGET])
+      expect((await putProject(req('PUT', { budget: { ...project.budget, currency: 'EUR' } }), ctx({ id: String(mine._id) }))).status).toBe(200)
+      const saved: any = await Project.findById(mine._id).lean()
+      expect(saved.budget.currency).toBe('EUR')
+      expect(saved.budget.total).toBe(1000)
     })
 
     it('capacity is only stored for people on the team', async () => {
