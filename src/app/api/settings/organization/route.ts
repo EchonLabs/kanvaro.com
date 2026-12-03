@@ -4,7 +4,12 @@ import { Organization } from '@/models/Organization'
 import { authenticateUser } from '@/lib/auth-utils'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
-import { ensureDirectoryExists, getUploadDirectory, getUploadUrl, normalizeUploadUrl } from '@/lib/file-utils'
+import { ensureDirectoryExists, getUploadDirectory, getUploadUrl } from '@/lib/file-utils'
+import { toPublicOrganization } from '@/lib/organization/public-profile'
+
+// Admins and super admins only. Not a permission check: HR also holds
+// organization:update, and this page has always been admin-only.
+const ORGANIZATION_SETTINGS_ROLES = ['admin', 'super_admin']
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,6 +26,15 @@ export async function GET(request: NextRequest) {
     const { user } = authResult
     const organizationId = user.organization
 
+    // F32: this returned the whole organisation record, secrets included, to
+    // anyone signed in. The settings page using it is admin-only, like PUT.
+    if (!ORGANIZATION_SETTINGS_ROLES.includes(user.role)) {
+      return NextResponse.json(
+        { error: 'Insufficient permissions' },
+        { status: 403 }
+      )
+    }
+
     const organization = await Organization.findById(organizationId)
     if (!organization) {
       return NextResponse.json(
@@ -29,12 +43,8 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Normalize logo URLs before returning
-    const responseData = {
-      ...organization.toObject(),
-      logo: normalizeUploadUrl(organization.logo || ''),
-      darkLogo: normalizeUploadUrl(organization.darkLogo || '')
-    }
+    // Never the whole document: it holds email, database and holiday API secrets.
+    const responseData = toPublicOrganization(organization)
 
     return NextResponse.json({
       success: true,
@@ -66,7 +76,7 @@ export async function PUT(request: NextRequest) {
     const organizationId = user.organization
 
     // Check if user has permission to update organization
-    if (!['admin'].includes(user.role)) {
+    if (!ORGANIZATION_SETTINGS_ROLES.includes(user.role)) {
       return NextResponse.json(
         { error: 'Insufficient permissions' },
         { status: 403 }
@@ -75,15 +85,16 @@ export async function PUT(request: NextRequest) {
 
     const formData = await request.formData()
     
-    const updateData: any = {
-      name: formData.get('name'),
-      domain: formData.get('domain'),
-      timezone: formData.get('timezone'),
-      currency: formData.get('currency'),
-      language: formData.get('language'),
-      industry: formData.get('industry'),
-      size: formData.get('size'),
-      logoMode: formData.get('logoMode')
+    // F33: only fields that were sent. Every field not in the form used to be
+    // saved as null.
+    const updateData: any = {}
+    for (const field of ['name', 'domain', 'timezone', 'currency', 'language', 'industry', 'size', 'logoMode']) {
+      const value = formData.get(field)
+      if (typeof value === 'string') updateData[field] = value
+    }
+    // findByIdAndUpdate skips the schema enum check.
+    if (updateData.logoMode !== undefined && !['single', 'dual', 'both', 'light', 'dark'].includes(updateData.logoMode)) {
+      return NextResponse.json({ error: 'Unknown logo mode' }, { status: 400 })
     }
 
     // Handle logo uploads
@@ -113,12 +124,8 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // Normalize logo URLs before returning
-    const responseData = {
-      ...organization.toObject(),
-      logo: normalizeUploadUrl(organization.logo || ''),
-      darkLogo: normalizeUploadUrl(organization.darkLogo || '')
-    }
+    // Never the whole document: it holds email, database and holiday API secrets.
+    const responseData = toPublicOrganization(organization)
 
     return NextResponse.json({
       success: true,

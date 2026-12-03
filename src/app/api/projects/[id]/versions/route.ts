@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/db-config'
 import { Project } from '@/models'
-import { Permission, Role, ROLE_PERMISSIONS } from '@/lib/permissions/permission-definitions'
+import { Permission } from '@/lib/permissions/permission-definitions'
 import { authenticateUser } from '@/lib/auth-utils'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 
 export async function GET(
   req: NextRequest,
@@ -17,31 +18,15 @@ export async function GET(
     }
 
     const projectId = params.id
-    const project = await Project.findById(projectId)
+    const project = await Project.findOne({ _id: projectId, organization: authResult.user.organization, is_deleted: { $ne: true } })
 
     if (!project) {
       return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
     }
 
-    const userRole = (authResult.user.role || '').toString() as Role
-    const rolePermissions = ROLE_PERMISSIONS[userRole] || []
-    const roleHasProjectViewAll = rolePermissions.includes(Permission.PROJECT_VIEW_ALL)
-
-    const hasProjectRoleAccess = Array.isArray(project.projectRoles)
-      ? project.projectRoles.some((role: any) => role.user?.toString() === authResult.user.id)
-      : false
-
-    // Check if user has access to this project
-    const hasAccess = roleHasProjectViewAll ||
-      (Array.isArray(project.teamMembers)
-        ? project.teamMembers.some((m: any) => (m.memberId || m).toString() === authResult.user.id)
-        : project.teamMembers?.toString() === authResult.user.id) ||
-        project.createdBy.toString() === authResult.user.id ||
-        hasProjectRoleAccess
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // Shared access rule (custom roles and the project's client included).
+    const access = await checkProjectAccess({ user: authResult.user, projectId })
+    if (!access.ok) return access.response
 
     return NextResponse.json({
       success: true,
@@ -78,33 +63,18 @@ export async function POST(
       )
     }
 
-    const project = await Project.findById(projectId)
+    const project = await Project.findOne({ _id: projectId, organization: authResult.user.organization, is_deleted: { $ne: true } })
 
     if (!project) {
       return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
     }
 
-    // Check if user has permission to manage project
-    const userRole = (authResult.user.role || '').toString() as Role
-    const rolePermissions = ROLE_PERMISSIONS[userRole] || []
-    const roleHasProjectViewAll = rolePermissions.includes(Permission.PROJECT_VIEW_ALL)
-
-    const teamMembershipCheck = Array.isArray(project.teamMembers)
-      ? project.teamMembers.some((m: any) => (m.memberId || m).toString() === authResult.user.id)
-      : project.teamMembers?.toString() === authResult.user.id
-
-    const hasProjectRoleAccess = Array.isArray(project.projectRoles)
-      ? project.projectRoles.some((role: any) => role.user?.toString() === authResult.user.id)
-      : false
-
-    const hasPermission = roleHasProjectViewAll ||
-      teamMembershipCheck ||
-      project.createdBy.toString() === authResult.user.id ||
-      hasProjectRoleAccess
-
-    if (!hasPermission) {
-      return NextResponse.json({ success: false, error: 'Permission denied' }, { status: 403 })
-    }
+    // F18: versions only checked membership, so viewers and clients could add,
+    // edit and delete them (and roles with project:view_all could reach other
+    // organisations: the project was loaded without an organisation filter).
+    // Now needs project:update on this project.
+    const access = await checkProjectAccess({ user: authResult.user, projectId, permission: Permission.PROJECT_UPDATE })
+    if (!access.ok) return access.response
 
     // Check if version already exists
     const existingVersion = project.versions.find((v: any) => v.version === version)

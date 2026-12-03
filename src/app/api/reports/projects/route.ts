@@ -5,8 +5,9 @@ import { Task } from '@/models/Task'
 import { Sprint } from '@/models/Sprint'
 import { TimeEntry } from '@/models/TimeEntry'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { PermissionService } from '@/lib/permissions/permission-service'
+import { resolveReportScope } from '@/lib/reports/report-scope'
 import { escapeRegex } from '@/lib/text/escape-regex'
 
 export async function GET(req: NextRequest) {
@@ -18,11 +19,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: authResult.error }, { status: authResult.status })
     }
 
-    // Check if user has reporting permissions
-    const hasAccess = await hasPermission(authResult.user.id, Permission.REPORTING_VIEW)
-    if (!hasAccess) {
+    // reporting:view is held by every role, so on its own it let viewers and
+    // clients see every project in the database (no organisation filter
+    // either). The report now covers only the projects the caller can see.
+    const reportScope = await resolveReportScope(authResult.user)
+    if (!PermissionService.hasPermissionIn(reportScope.permissions, Permission.REPORTING_VIEW)) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
+    // Member rates are budget data: shown only with budget:handling, as on
+    // the project team page.
+    const canSeeRates = PermissionService.hasPermissionIn(reportScope.permissions, Permission.BUDGET_HANDLING)
 
     const { searchParams } = new URL(req.url)
     const search = searchParams.get('search')
@@ -34,8 +40,9 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get('sortBy') || 'name'
     const sortOrder = searchParams.get('sortOrder') || 'asc'
 
-    // Build query
-    let query: any = {}
+    // Build query (resolveReportScope already limits these to the caller's
+    // organisation and to non-deleted projects)
+    let query: any = { _id: { $in: reportScope.projectIds } }
     
     if (search) {
       query.$or = [
@@ -140,8 +147,19 @@ export async function GET(req: NextRequest) {
       const remaining = totalBudget - spent
       const utilizationRate = totalBudget > 0 ? (spent / totalBudget) * 100 : 0
 
+      const { memberRates, ...projectFields } = project
+      // Without budget:handling no rate goes out, as in GET /api/projects/[id]
+      // (stripRates): member rates, team rates and the default hourly rate.
+      if (!canSeeRates && projectFields.budget) {
+        const { defaultHourlyRate: _rate, ...budget } = projectFields.budget
+        projectFields.budget = budget
+      }
       return {
-        ...project,
+        ...projectFields,
+        ...(canSeeRates ? { memberRates } : {}),
+        teamMembers: canSeeRates
+          ? project.teamMembers
+          : (project.teamMembers || []).map(({ hourlyRate, ...member }: any) => member),
         status: project.status,
         stats: {
           tasks: {

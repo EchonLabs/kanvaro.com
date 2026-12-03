@@ -5,7 +5,8 @@ import { Project } from '@/models/Project'
 import { Sprint } from '@/models/Sprint'
 import { TimeEntry } from '@/models/TimeEntry'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import mongoose from 'mongoose'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
@@ -73,10 +74,30 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { projectId, sprintId, date, plannedBurn, actualBurn, velocity, capacity, utilization, notes } = body
 
-    // Check if user has permission to manage budget for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.FINANCIAL_MANAGE_BUDGET, projectId)
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F29: missing or out-of-range values surfaced only as a 500 from the model.
+    const isNum = (v: unknown, max?: number) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 && (max === undefined || v <= max)
+    const fieldErrors: string[] = []
+    if (!date || Number.isNaN(new Date(date).getTime())) fieldErrors.push('date')
+    if (!isNum(plannedBurn)) fieldErrors.push('plannedBurn (0 or more)')
+    if (!isNum(actualBurn)) fieldErrors.push('actualBurn (0 or more)')
+    if (!isNum(velocity)) fieldErrors.push('velocity (0 or more)')
+    if (!isNum(capacity)) fieldErrors.push('capacity (0 or more)')
+    if (!isNum(utilization, 1)) fieldErrors.push('utilization (a fraction from 0 to 1)')
+    if (fieldErrors.length > 0) {
+      return NextResponse.json({ error: `Missing or invalid: ${fieldErrors.join(', ')}` }, { status: 400 })
+    }
+
+    // Permission and access in this project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId,
+      permission: Permission.FINANCIAL_MANAGE_BUDGET
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Project not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
     // Get project to calculate remaining budget
@@ -85,7 +106,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
 
-    const budgetRemaining = project.budget ? project.budget.total - project.budget.spent : 0
+    // F29: the sprint was not checked to be this project's.
+    if (sprintId) {
+      const sprintInProject = mongoose.Types.ObjectId.isValid(String(sprintId)) &&
+        (await Sprint.exists({ _id: sprintId, project: projectId }))
+      if (!sprintInProject) {
+        return NextResponse.json({ error: 'Sprint not found in this project' }, { status: 400 })
+      }
+    }
+
+    // A budget with no spent figure, or one already overspent, made this NaN
+    // or negative and the save failed (500). Nothing left is 0.
+    const total = Number(project.budget?.total) || 0
+    const spent = Number(project.budget?.spent) || 0
+    const budgetRemaining = Math.max(0, total - spent)
 
     // Calculate forecasted completion if burn rate is consistent
     let forecastedCompletion

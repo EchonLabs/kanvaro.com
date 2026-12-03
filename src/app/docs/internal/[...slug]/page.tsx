@@ -9,15 +9,18 @@ interface PageProps {
   };
 }
 
-export default async function InternalDocPage({ params }: PageProps) {
-  // TEMPORARY: Skip auth for testing
-  // const auth = await authenticateUser();
-  
-  // if ('error' in auth) {
-  //   redirect('/login?redirect=/docs/internal');
-  // }
+// Internal docs need sign-in, checked on every request: this page used to be
+// pre-rendered for every internal doc (generateStaticParams) with the sign-in
+// check commented out "for testing", so anyone could read them.
+export const dynamic = 'force-dynamic';
 
+export default async function InternalDocPage({ params }: PageProps) {
   const slug = params.slug.join('/');
+
+  const auth = await authenticateUser();
+  if ('error' in auth) {
+    redirect(`/login?returnTo=${encodeURIComponent(`/docs/internal/${slug}`)}`);
+  }
   
   try {
     // Don't filter by visibility - show both internal and public docs
@@ -40,22 +43,13 @@ export default async function InternalDocPage({ params }: PageProps) {
   }
 }
 
-export async function generateStaticParams() {
-  try {
-    const index = await DocsLoader.getIndex();
-    const internalDocs = index.nodes.filter(doc => doc.visibility === 'internal');
-    
-    return internalDocs.map(doc => ({
-      slug: doc.slug.split('/')
-    }));
-  } catch (error) {
-    console.error('Error generating static params:', error);
-    return [];
-  }
-}
-
 export async function generateMetadata({ params }: { params: { slug: string[] } }) {
   const slug = params.slug.join('/');
+
+  // Titles and summaries of internal docs are internal too.
+  if ('error' in (await authenticateUser())) {
+    return { title: 'Kanvaro Internal Documentation' };
+  }
   
   try {
     // Don't filter by visibility - show both internal and public docs

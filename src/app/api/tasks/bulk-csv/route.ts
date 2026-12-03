@@ -9,6 +9,7 @@ import { invalidateCache } from '@/lib/redis'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { isProjectAssignableMember } from '@/lib/permissions/project-team-membership'
 import { fixImagePathsInDescription } from '@/lib/image-path-utils'
 
 /** Detect MIME type from file extension */
@@ -280,7 +281,10 @@ async function handleCreate(
       priority: typeof priority === 'string' && ['low', 'medium', 'high', 'critical'].includes(priority) ? priority : 'medium',
       type: typeof type === 'string' && ['bug', 'feature', 'improvement', 'task', 'subtask'].includes(type) ? type : 'task',
       project: project.trim(),
-      assignedTo: Array.isArray(assignedTo) ? assignedTo : [],
+      // F25: never store an assignee rate sent by the client.
+      assignedTo: (Array.isArray(assignedTo) ? assignedTo : [])
+        .filter((a: any) => a && typeof a === 'object' && a.user)
+        .map(({ hourlyRate: _rate, billingRate: _billing, ...a }: any) => a),
       dueDate: dueDate ? new Date(dueDate) : undefined,
       estimatedHours: typeof estimatedHours === 'number' ? estimatedHours : undefined,
       labels: Array.isArray(labels) ? labels.filter((l: unknown) => typeof l === 'string') : [],
@@ -307,7 +311,7 @@ async function handleCreate(
     organizationId
       ? { _id: { $in: projectIdsArray }, organization: organizationId }
       : { _id: { $in: projectIdsArray } }
-  ).select('_id projectNumber name isBillableByDefault organization createdBy')
+  ).select('_id projectNumber name isBillableByDefault organization createdBy teamMembers projectRoles')
 
   if (projects.length !== projectIdsArray.length) {
     return NextResponse.json(
@@ -316,15 +320,53 @@ async function handleCreate(
     )
   }
 
+  // F25: task:create is held organisation-wide; also need access to the project.
+  const permissions = await PermissionService.getUserPermissions(userId)
   for (const project of projects) {
-    const canCreate = await PermissionService.hasPermission(userId, Permission.TASK_CREATE, project._id.toString())
+    const projectId = project._id.toString()
+    const canCreate =
+      PermissionService.hasPermissionIn(permissions, Permission.TASK_CREATE, projectId) &&
+      PermissionService.canAccessProjectIn(permissions, projectId)
     if (!canCreate) {
       return NextResponse.json(
         { success: false, error: `Access denied for project: ${project.name}` },
         { status: 403 }
       )
     }
+    // Every assignee must work on the project, the same rule as bulk-create.
+    const outsider = tasksToCreate
+      .filter((t: any) => t.project === projectId)
+      .flatMap((t: any) => t.assignedTo || [])
+      .find((a: any) => !isProjectAssignableMember(project, a.user?._id ?? a.user))
+    if (outsider) {
+      return NextResponse.json(
+        { success: false, error: `Assignees must be on the project team: ${project.name}` },
+        { status: 400 }
+      )
+    }
   }
+
+  // Assignee rates come from each person's profile, looked up here, not from
+  // the request (F25).
+  const assigneeIds = Array.from(new Set(
+    tasksToCreate.flatMap((t: any) => (t.assignedTo || []).map((a: any) => String(a.user?._id ?? a.user)))
+  )).filter((id) => mongoose.Types.ObjectId.isValid(id))
+  const assigneeRates = new Map<string, number | undefined>(
+    ((await User.find({ _id: { $in: assigneeIds }, organization: organizationId }).select('hourlyRate').lean()) as any[])
+      .map((u) => [String(u._id), typeof u.hourlyRate === 'number' ? u.hourlyRate : undefined])
+  )
+
+  // `assignedBy` is kept only when it names someone in this organisation. The
+  // creator is always the caller: since the creator can open the task, taking
+  // it from the request let a caller grant someone else access.
+  const assignedByIds = Array.from(new Set(
+    tasksToCreate.map((t: any) => t.assignedBy).filter(Boolean)
+  )) as string[]
+  const orgAssigners = new Set<string>(
+    assignedByIds.length > 0
+      ? ((await User.find({ _id: { $in: assignedByIds }, organization: organizationId }).select('_id').lean()) as any[]).map((u) => String(u._id))
+      : []
+  )
 
   // Build project info map
   const projectInfoMap = new Map<string, { projectNumber: number; isBillableByDefault: boolean; organization: string }>()
@@ -377,14 +419,14 @@ async function handleCreate(
       project: taskData.project,
       taskNumber: counter.seq,
       displayId: `${projectInfo.projectNumber}.${counter.seq}`,
-      assignedTo: taskData.assignedTo,
-      createdBy: taskData.assignedBy || userId,
+      assignedTo: (taskData.assignedTo || []).map((a: any) => ({ ...a, hourlyRate: assigneeRates.get(String(a.user?._id ?? a.user)) })),
+      createdBy: userId,
       dueDate: taskData.dueDate,
       estimatedHours: taskData.estimatedHours,
       labels: taskData.labels,
       position: nextPosition,
       isBillable: taskData.isBillable ?? projectInfo.isBillableByDefault ?? true,
-      ...(taskData.assignedBy && { assignedBy: taskData.assignedBy }),
+      ...(taskData.assignedBy && orgAssigners.has(taskData.assignedBy) && { assignedBy: taskData.assignedBy }),
       ...(taskData.attachments.length > 0 && {
         attachments: taskData.attachments.map((a: any) => ({
           name: a.name || 'attachment',

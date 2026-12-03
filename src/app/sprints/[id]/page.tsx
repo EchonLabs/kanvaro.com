@@ -1431,17 +1431,7 @@ export default function SprintDetailPage() {
         throw new Error(data.error || 'Failed to move tasks')
       }
 
-      if (targetSprintId) {
-        const sRes = await fetch(`/api/sprints/${targetSprintId}`)
-        const sData = await sRes.json().catch(() => ({}))
-        const existing = (sData.data?.tasks || []).map((t: any) => typeof t === 'string' ? t : t._id)
-        await fetch(`/api/sprints/${targetSprintId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tasks: Array.from(new Set([...existing, ...selectedIds])) })
-        }).catch(err => console.warn('Sprint sync:', err))
-      }
-
+      // /api/tasks/bulk updates both sprints' task lists itself.
       notifySuccess({
         title: targetSprintId ? `Moved ${selectedIds.length} tasks to sprint` : `Moved ${selectedIds.length} tasks to backlog`
       })

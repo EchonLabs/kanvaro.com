@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
@@ -8,6 +9,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { normalizeUploadUrl } from '@/lib/file-utils'
 import { notificationService, NotificationService } from '@/lib/notification-service'
+import { resolveBaseUrl } from '@/lib/request-base-url'
 
 // GET /api/projects/[id]/team - Get project team members
 export async function GET(
@@ -30,8 +32,13 @@ export async function GET(
     const organizationId = user.organization
     const projectId = params.id
 
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+
     // Check if user has budget handling permission
-    const hasBudgetPermission = await PermissionService.hasPermission(userId, Permission.BUDGET_HANDLING)
+    const permissions = await PermissionService.getUserPermissions(userId)
+    const hasBudgetPermission = PermissionService.hasPermissionIn(permissions, Permission.BUDGET_HANDLING)
 
     // Find project and populate team members
     const project = await Project.findOne({
@@ -59,19 +66,36 @@ export async function GET(
       )
     }
 
-    // Get all organization members who are not yet in the team
+    // Any member of the organisation could read any project's team: only the
+    // project's own people (and admins / project:view_all) may now.
+    if (!PermissionService.canAccessProjectIn(permissions, projectId)) {
+      return NextResponse.json(
+        { error: 'You do not have access to this project' },
+        { status: 403 }
+      )
+    }
+
+    // Get all organization members who are not yet in the team.
+    // teamMembers holds { memberId, hourlyRate } subdocuments, so excluding
+    // the array itself never excluded anyone: compare the member ids.
+    const teamMemberIds = (project.teamMembers || [])
+      .map((m: any) => m?.memberId?._id ?? m?.memberId)
+      .filter(Boolean)
     const organizationMembers = await User.find({
       organization: organizationId,
       isActive: true,
-      _id: { $nin: project.teamMembers }
+      _id: { $nin: teamMemberIds }
     })
       .select('firstName lastName email avatar role hourlyRate customRole')
       .populate('customRole', 'name')
       .lean()
 
     // Normalize avatar URLs for all members
-    const normalizeUserAvatar = (user: any) => {
-      if (!user) return user
+    // Populated users are Mongoose documents: spreading one copies Mongoose's
+    // internals, so convert to a plain object first.
+    const normalizeUserAvatar = (doc: any) => {
+      if (!doc) return doc
+      const user = typeof doc.toObject === 'function' ? doc.toObject() : doc
       return {
         ...user,
         avatar: normalizeUploadUrl(user.avatar || '')
@@ -142,16 +166,24 @@ export async function GET(
         teamMembers: Array.isArray(project.teamMembers)
           ? project.teamMembers.map(enhanceMemberWithRate)
           : project.teamMembers ? [enhanceMemberWithRate(project.teamMembers)] : [],
-        projectRoles: (project.projectRoles || []).map((pr: any) => ({
-          ...pr,
-          user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
-        })),
+        // Spreading the subdocument itself sent Mongoose internals, including
+        // $__parent: the whole project with its budget and member rates, to
+        // every caller (about 141 KB). Use the plain object instead.
+        projectRoles: (project.projectRoles || []).map((pr: any) => {
+          const role = typeof pr?.toObject === 'function' ? pr.toObject() : pr
+          return {
+            ...role,
+            user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
+          }
+        }),
         createdBy: normalizeUserAvatar(project.createdBy),
         client: normalizeUserAvatar(project.client),
-        availableMembers: organizationMembers.map((member: any) => ({
-          ...normalizeUserAvatar(member),
-          hourlyRate: member.hourlyRate
-        })),
+        // Rates only with budget:handling, as for team members above; this
+        // list used to send every organisation member's rate to everyone.
+        availableMembers: organizationMembers.map((member: any) => {
+          const { hourlyRate, ...rest } = normalizeUserAvatar(member)
+          return hasBudgetPermission ? { ...rest, hourlyRate } : rest
+        }),
         // Include project budget info if user has permission
         budget: hasBudgetPermission ? project.budget : undefined
       }
@@ -426,80 +458,9 @@ export async function POST(
     }
 
     await project.save()
-    let baseUrl: string
-
-    // First, check if NEXT_PUBLIC_APP_URL is explicitly set (recommended for all environments)
-    if (process.env.NEXT_PUBLIC_APP_URL) {
-      baseUrl = process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '') // Remove trailing slash
-    } else {
-      // Fall back to detecting from request headers
-      // When behind a proxy/load balancer, check x-forwarded-* headers first
-      const forwardedHost = request.headers.get('x-forwarded-host')
-      const forwardedProto = request.headers.get('x-forwarded-proto')
-
-      // Get the host from various sources, prioritizing origin/referer headers for external URLs
-      const originHeader = request.headers.get('origin')
-      const refererHeader = request.headers.get('referer')
-      const hostHeader = request.headers.get('host')
-
-      // Extract host from origin or referer (these usually have the correct external domain)
-      let extractedHost: string | null = null
-      let extractedProtocol: string | null = null
-
-      if (originHeader) {
-        try {
-          const originUrl = new URL(originHeader)
-          extractedHost = originUrl.host
-          extractedProtocol = originUrl.protocol.replace(':', '')
-        } catch (e) {
-          // Invalid origin, continue
-        }
-      }
-
-      if (!extractedHost && refererHeader) {
-        try {
-          const refererUrl = new URL(refererHeader)
-          extractedHost = refererUrl.host
-          extractedProtocol = refererUrl.protocol.replace(':', '')
-        } catch (e) {
-          // Invalid referer, continue
-        }
-      }
-
-      // Determine protocol
-      let protocol: string
-      if (extractedProtocol) {
-        protocol = extractedProtocol
-      } else if (forwardedProto) {
-        protocol = forwardedProto.split(',')[0].trim() // Use first proto if multiple
-      } else if (hostHeader?.includes('localhost') || hostHeader?.includes('127.0.0.1')) {
-        protocol = 'http'
-      } else {
-        protocol = 'https' // Default to https for production domains
-      }
-
-      // Determine host - prefer extracted host from origin/referer, then forwarded host, then host header
-      let host: string
-      if (extractedHost && !extractedHost.includes('localhost') && !extractedHost.includes('127.0.0.1')) {
-        // Use extracted host if it's a valid external domain
-        host = extractedHost
-      } else if (forwardedHost) {
-        host = forwardedHost.split(',')[0].trim() // Use first host if multiple
-      } else if (hostHeader) {
-        host = hostHeader.replace(/^https?:\/\//, '') // Remove protocol if present
-      } else {
-        host = 'localhost:3000' // Fallback
-        protocol = 'http'
-      }
-
-      // Clean up host (remove any protocol prefix, remove trailing slash, remove port if default)
-      host = host.replace(/^https?:\/\//, '').replace(/\/$/, '')
-      // Remove default ports
-      host = host.replace(/^(.+):80$/, '$1')
-      host = host.replace(/^(.+):443$/, '$1')
-
-      baseUrl = `${protocol}://${host}`
-    }
+    // F27: one shared rule for links in emails; it no longer trusts the
+    // request's Origin / Referer.
+    const baseUrl = resolveBaseUrl(request)
 
     // Send notification to the added member
     await notificationService.notifyProjectTeamMemberAdded(

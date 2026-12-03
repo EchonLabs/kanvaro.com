@@ -440,11 +440,24 @@ export async function DELETE(request: NextRequest) {
       { $pull: { teamMembers: { memberId } } }
     )
 
-    await User.deleteOne({ _id: memberId, organization: organizationId })
+    // F31: deactivate instead of deleting. Deleting the account left their
+    // tasks, time and comments pointing at nobody and kept their sign-in
+    // tokens alive. A deactivated user cannot sign in (the shared sign-in
+    // check refuses inactive users), their OAuth tokens are revoked as on any
+    // deactivation, and an administrator can reactivate them.
+    await User.updateOne({ _id: memberId, organization: organizationId }, { $set: { isActive: false } })
+    try {
+      await revokeAllForUser(String(memberId))
+    } catch (revokeError) {
+      console.error(
+        'Failed to revoke OAuth tokens on member removal:',
+        revokeError instanceof Error ? revokeError.message : 'Unknown error'
+      )
+    }
 
     return NextResponse.json({
       success: true,
-      message: 'Member deleted successfully'
+      message: 'Member removed and deactivated'
     })
 
   } catch (error) {
