@@ -345,7 +345,7 @@ export async function PUT(
     // strips them), so the edit form sends members without rates and a
     // fallback default rate: keep the stored rates instead of overwriting
     // them, and ignore any rate sent.
-    const callerPermissions = await PermissionService.getUserPermissions(userId)
+    const callerPermissions = updateAccess.permissions
     const canSetRates = PermissionService.hasPermissionIn(callerPermissions, Permission.BUDGET_HANDLING)
     const storedProject = updateData.budget === undefined && updateData.teamMembers === undefined
       ? null
@@ -361,7 +361,12 @@ export async function PUT(
       const sent = updateData.budget && typeof updateData.budget === 'object' ? updateData.budget : {}
       const stored = storedProject?.budget || {}
       const num = (v: unknown) => (v === undefined || v === null || v === '' ? 0 : Number(v))
+      // Currency is part of the money too: a currency-only change must be
+      // saved, and needs the same permission as changing an amount.
+      const currencyChanged =
+        sent.currency !== undefined && String(sent.currency ?? '') !== String(stored.currency ?? 'USD')
       const moneyChanged =
+        currencyChanged ||
         num(sent.total) !== num(stored.total) ||
         ['materials', 'overhead', 'external'].some(
           (key) => num(sent.categories?.[key]) !== num(stored.categories?.[key])

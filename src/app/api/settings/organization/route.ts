@@ -7,6 +7,10 @@ import { join } from 'path'
 import { ensureDirectoryExists, getUploadDirectory, getUploadUrl } from '@/lib/file-utils'
 import { toPublicOrganization } from '@/lib/organization/public-profile'
 
+// Admins and super admins only. Not a permission check: HR also holds
+// organization:update, and this page has always been admin-only.
+const ORGANIZATION_SETTINGS_ROLES = ['admin', 'super_admin']
+
 export async function GET(request: NextRequest) {
   try {
     await connectDB()
@@ -24,7 +28,7 @@ export async function GET(request: NextRequest) {
 
     // F32: this returned the whole organisation record, secrets included, to
     // anyone signed in. The settings page using it is admin-only, like PUT.
-    if (!['admin'].includes(user.role)) {
+    if (!ORGANIZATION_SETTINGS_ROLES.includes(user.role)) {
       return NextResponse.json(
         { error: 'Insufficient permissions' },
         { status: 403 }
@@ -72,7 +76,7 @@ export async function PUT(request: NextRequest) {
     const organizationId = user.organization
 
     // Check if user has permission to update organization
-    if (!['admin'].includes(user.role)) {
+    if (!ORGANIZATION_SETTINGS_ROLES.includes(user.role)) {
       return NextResponse.json(
         { error: 'Insufficient permissions' },
         { status: 403 }
