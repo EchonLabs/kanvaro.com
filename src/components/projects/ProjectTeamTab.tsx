@@ -14,7 +14,10 @@ import {
   AlertTriangle,
   X,
   MoreHorizontal,
+  DollarSign,
   Edit2,
+  Check,
+  Info
 } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/DropdownMenu'
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
@@ -268,7 +271,6 @@ export function ProjectTeamTab({ projectId, project, onUpdate }: ProjectTeamTabP
         setSuccess('Member rate updated successfully')
         setEditingRate(null)
         fetchTeamData()
-        onUpdate()
         setTimeout(() => setSuccess(''), 3000)
       } else {
         setError(data.error || 'Failed to update member rate')
@@ -318,7 +320,7 @@ export function ProjectTeamTab({ projectId, project, onUpdate }: ProjectTeamTabP
 
     // Find the role by matching user IDs in various formats
     const role = projectRoles.find(r => {
-      if (!r?.user) return false
+      if (!r || !r.user) return false
 
       const user = r.user as any
       // Handle various data structures: _doc, direct _id, or string
@@ -515,7 +517,7 @@ export function ProjectTeamTab({ projectId, project, onUpdate }: ProjectTeamTabP
       </div>
 
       {/* Project Creator */}
-      {project?.createdBy && (
+      {project && (
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Project Creator</CardTitle>

@@ -21,7 +21,6 @@ import { formatToTitleCase } from '@/lib/utils'
 import { shouldTickWizardStep } from '@/lib/project-wizard-steps'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuthContext } from '@/contexts/AuthContext'
-import { ProjectTeamTab } from '@/components/projects/ProjectTeamTab'
 import {
   ArrowLeft,
   ArrowRight,
@@ -161,12 +160,6 @@ export default function CreateProjectPage() {
   const searchParams = useSearchParams()
   const editProjectId = searchParams.get('edit')
   const isEditMode = !!editProjectId
-  const [loadedProject, setLoadedProject] = useState<{
-    _id: string
-    createdBy: { firstName: string; lastName: string; email: string }
-    client?: { firstName: string; lastName: string; email: string }
-    budget?: { currency?: string }
-  } | null>(null)
 
   const [formData, setFormData] = useState<ProjectFormData>({
     name: '',
@@ -413,11 +406,6 @@ export default function CreateProjectPage() {
         ...formData,
         teamMembers: teamMembersWithRates,
         isDraft
-      }
-
-      // In edit mode, team members & project-specific rates are managed directly via ProjectTeamTab
-      if (isEditMode) {
-        delete payload.teamMembers
       }
 
       // Ensure requireApproval respects global setting
@@ -897,13 +885,6 @@ export default function CreateProjectPage() {
       if (data.success && data.data) {
         const project = data.data
 
-        setLoadedProject({
-          _id: project._id,
-          createdBy: project.createdBy,
-          client: typeof project.client === 'object' ? project.client : undefined,
-          budget: project.budget
-        })
-
         // Extract team members with hourly rates from database objects
         const teamMembersWithRates = Array.isArray(project.teamMembers)
           ? project.teamMembers.map((member: any) => {
@@ -919,7 +900,7 @@ export default function CreateProjectPage() {
         // Set hourly rates state from team members
         const hourlyRates: Record<string, string> = {}
         teamMembersWithRates.forEach((member: any) => {
-          if (member.hourlyRate !== undefined && member.hourlyRate !== null) {
+          if (member.hourlyRate) {
             hourlyRates[member.memberId] = member.hourlyRate.toString()
           }
         })
@@ -993,40 +974,6 @@ export default function CreateProjectPage() {
       notifyError({ title: 'Error', message: 'Failed to load project data' })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const refreshEditTeamData = async () => {
-    if (!editProjectId) return
-    try {
-      const response = await fetch(`/api/projects/${editProjectId}`)
-      const data = await response.json()
-      if (data.success && data.data) {
-        const project = data.data
-        const teamMembersWithRates = Array.isArray(project.teamMembers)
-          ? project.teamMembers.map((member: any) => {
-              const memberId = typeof member.memberId === 'object' ? member.memberId._id : member.memberId
-              return {
-                memberId,
-                hourlyRate: member.hourlyRate
-              }
-            })
-          : []
-
-        const hourlyRates: Record<string, string> = {}
-        teamMembersWithRates.forEach((member: any) => {
-          if (member.hourlyRate !== undefined && member.hourlyRate !== null) {
-            hourlyRates[member.memberId] = member.hourlyRate.toString()
-          }
-        })
-        setMemberHourlyRates(hourlyRates)
-        setFormData(prev => ({
-          ...prev,
-          teamMembers: teamMembersWithRates
-        }))
-      }
-    } catch (err) {
-      console.error('Failed to refresh project team data:', err)
     }
   }
 
@@ -1553,33 +1500,16 @@ export default function CreateProjectPage() {
           </TabsContent>
 
           {/* Step 4: Team */}
-          <TabsContent value="4" className="space-y-6">
-            {isEditMode && editProjectId && (
-              <ProjectTeamTab
-                projectId={editProjectId}
-                project={loadedProject ? {
-                  ...loadedProject,
-                  budget: {
-                    ...loadedProject.budget,
-                    currency: formData.budget?.currency || loadedProject.budget?.currency || orgCurrency
-                  }
-                } : null}
-                onUpdate={refreshEditTeamData}
-              />
-            )}
-
+          <TabsContent value="4" className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle>{isEditMode ? 'Client Assignment' : 'Team Assignment'}</CardTitle>
+                <CardTitle>Team Assignment</CardTitle>
                 <CardDescription>
-                  {isEditMode
-                    ? 'Assign a client to your project'
-                    : 'Assign team members and clients to your project'}
+                  Assign team members and clients to your project
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                {/* Team Members Section (Create mode only; Edit mode uses ProjectTeamTab above) */}
-                {!isEditMode && (
+                {/* Team Members Section */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <Label className="text-base font-medium">Team Members</Label>
@@ -1782,11 +1712,10 @@ export default function CreateProjectPage() {
                     </div>
                   )}
                 </div>
-                )}
 
                 {/* Client Section */}
-                <div className={isEditMode ? 'space-y-4' : 'space-y-4 mt-4'}>
-                  <div className={isEditMode ? 'flex items-center justify-between' : 'flex items-center justify-between mt-6'}>
+                <div className="space-y-4 mt-4">
+                  <div className="flex items-center justify-between mt-6">
                     <Label className="text-base font-medium">Client</Label>
                     <Button
                       type="button"
