@@ -64,3 +64,38 @@ export function isProjectTeamMember(
     return candidate.length > 0 && candidate === wanted;
   });
 }
+
+/**
+ * Can this user be assigned work in the project?
+ *
+ * True for anyone who works on the project: a team member, the creator, or a
+ * user given a role through `projectRoles` (e.g. a QA lead who is not in
+ * `teamMembers`). The project client is left out on purpose: clients read a
+ * project but never carry its work.
+ *
+ * Used by the bulk task create routes (JSON and CSV), so both accept the same
+ * assignees.
+ */
+export function isProjectAssignableMember(
+  project: { teamMembers?: unknown; createdBy?: unknown; projectRoles?: unknown } | null | undefined,
+  userId: unknown
+): boolean {
+  if (!project || userId === null || userId === undefined) {
+    return false;
+  }
+  const wanted = String(userId);
+  if (!wanted) {
+    return false;
+  }
+  if (isProjectTeamMember(project, wanted)) {
+    return true;
+  }
+  if (project.createdBy !== null && project.createdBy !== undefined && String(project.createdBy) === wanted) {
+    return true;
+  }
+  const roles = project.projectRoles;
+  return Array.isArray(roles) && roles.some((r: any) => {
+    const user = r?.user?._id ?? r?.user;
+    return user !== null && user !== undefined && String(user) === wanted;
+  });
+}

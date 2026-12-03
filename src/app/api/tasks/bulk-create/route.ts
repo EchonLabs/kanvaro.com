@@ -9,6 +9,7 @@ import { Counter } from '@/models/Counter'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { isProjectAssignableMember } from '@/lib/permissions/project-team-membership'
 
 export async function POST(request: NextRequest) {
   try {
@@ -105,7 +106,7 @@ export async function POST(request: NextRequest) {
       organizationId
         ? { _id: { $in: projectIdsArray }, organization: organizationId }
         : { _id: { $in: projectIdsArray } }
-    ).select('_id projectNumber name teamMembers createdBy isBillableByDefault organization')
+    ).select('_id projectNumber name teamMembers projectRoles createdBy isBillableByDefault organization')
 
     if (projects.length !== projectIdsArray.length) {
       return NextResponse.json(
@@ -129,14 +130,10 @@ export async function POST(request: NextRequest) {
           { status: 403 }
         )
       }
-      const members = new Set<string>([
-        String(project.createdBy ?? ''),
-        ...((project.teamMembers ?? []) as any[]).map((tm) => String(tm?.memberId?._id ?? tm?.memberId ?? ''))
-      ])
       const outsider = tasksToCreate
         .filter((t) => t.project === projectId)
         .flatMap((t) => t.assignedTo)
-        .find((a: { user: string }) => !members.has(a.user))
+        .find((a: { user: string }) => !isProjectAssignableMember(project, a.user))
       if (outsider) {
         return NextResponse.json(
           { success: false, error: `Assignees must be on the project team: ${project.name}` },

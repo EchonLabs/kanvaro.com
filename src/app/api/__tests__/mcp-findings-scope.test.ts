@@ -20,6 +20,8 @@ import { BudgetEntry } from '@/models/BudgetEntry'
 import { Expense } from '@/models/Expense'
 import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
 import { WorkingCalendar } from '@/models/WorkingCalendar'
+import { TimeTrackingSettings } from '@/models/TimeTrackingSettings'
+import { ActiveTimer } from '@/models/ActiveTimer'
 import '@/models'
 
 import { useMongo } from '@/lib/standup/__tests__/helpers/mongo'
@@ -70,8 +72,11 @@ import { PUT as putProject } from '@/app/api/projects/[id]/route'
 import { GET as listTasks } from '@/app/api/tasks/route'
 import { POST as bulkTasks } from '@/app/api/tasks/bulk/route'
 import { POST as bulkCreateTasks } from '@/app/api/tasks/bulk-create/route'
+import { POST as bulkCsvTasks } from '@/app/api/tasks/bulk-csv/route'
+import { POST as createEntry } from '@/app/api/time-tracking/entries/route'
+import { POST as startTimer } from '@/app/api/time-tracking/timer/route'
 import { POST as approveTime } from '@/app/api/time-tracking/approve/route'
-import { DELETE as deleteEntry } from '@/app/api/time-tracking/entries/[id]/route'
+import { DELETE as deleteEntry, PUT as putEntry } from '@/app/api/time-tracking/entries/[id]/route'
 import { POST as completeSprint } from '@/app/api/sprints/[id]/complete/route'
 import { PATCH as patchEvent, DELETE as deleteEvent } from '@/app/api/sprint-events/view-sprint-event/[id]/route'
 import { PUT as putCapacity } from '@/app/api/projects/[id]/member-capacity/route'
@@ -265,6 +270,50 @@ describe('MCP findings: remaining route fixes', () => {
       expect(task.assignedTo).toHaveLength(1)
       expect(task.assignedTo[0].hourlyRate).toBe(55)
     })
+
+    it('accepts an assignee who is on the project only through projectRoles, refuses an outsider', async () => {
+      const qaLead = oid()
+      await Project.updateOne({ _id: mine._id }, { $set: { projectRoles: [{ user: qaLead, role: 'project_qa_lead' }] } })
+      as('admin')
+      const ok = await bulkCreateTasks(req('POST', [{ title: 'For QA', project: String(mine._id), assignedTo: [String(qaLead)] }]))
+      expect(ok.status).toBeLessThan(300)
+      const outsider = await bulkCreateTasks(req('POST', [{ title: 'For nobody', project: String(mine._id), assignedTo: [String(oid())] }]))
+      expect(outsider.status).toBe(400)
+    })
+  })
+
+  describe('bulk CSV create', () => {
+    it('uses the same assignee rule as bulk create', async () => {
+      const qaLead = oid()
+      await Project.updateOne({ _id: mine._id }, { $set: { projectRoles: [{ user: qaLead, role: 'project_qa_lead' }] } })
+      as('admin')
+      const ok = await bulkCsvTasks(req('POST', { action: 'create', tasks: [{ title: 'CSV QA', project: String(mine._id), assignedTo: [{ user: String(qaLead) }] }] }))
+      expect(ok.status).toBeLessThan(300)
+      const outsider = await bulkCsvTasks(req('POST', { action: 'create', tasks: [{ title: 'CSV nobody', project: String(mine._id), assignedTo: [{ user: String(oid()) }] }] }))
+      expect(outsider.status).toBe(400)
+      expect(await Task.exists({ title: 'CSV nobody' })).toBeFalsy()
+    })
+
+    it('the creator is always the caller; assignedBy is kept only for someone in the organisation', async () => {
+      const colleague = await User.create({
+        firstName: 'Col', lastName: 'League', email: 'col@example.test', password: 'hashed',
+        role: 'team_member', organization: mockOrg, isActive: true
+      })
+      const stranger = oid()
+      as('admin')
+      const res = await bulkCsvTasks(req('POST', { action: 'create', tasks: [
+        { title: 'By colleague', project: String(mine._id), assignedBy: String(colleague._id) },
+        { title: 'By stranger', project: String(mine._id), assignedBy: String(stranger) }
+      ] }))
+      expect(res.status).toBeLessThan(300)
+      const [byColleague, byStranger]: any[] = await Promise.all([
+        Task.findOne({ title: 'By colleague' }).lean(), Task.findOne({ title: 'By stranger' }).lean()
+      ])
+      expect(String(byColleague.createdBy)).toBe(mockCaller.id)
+      expect(String(byColleague.assignedBy)).toBe(String(colleague._id))
+      expect(String(byStranger.createdBy)).toBe(mockCaller.id)
+      expect(byStranger.assignedBy).toBeUndefined()
+    })
   })
 
   describe('bulk move into an older sprint without an organization field', () => {
@@ -346,6 +395,46 @@ describe('MCP findings: remaining route fixes', () => {
       as('admin')
       expect((await approveTime(req('POST', { timeEntryIds: [String(foreign._id)], action: 'approve' }))).status).toBe(403)
       expect(((await TimeEntry.findById(foreign._id).lean()) as any).isApproved).toBeFalsy()
+    })
+
+    it('an older entry can be re-saved with the same times (description only); moving its times is still limited', async () => {
+      await TimeTrackingSettings.create({ organization: mockOrg, pastTimeLimitDays: 1, allowFutureTime: false })
+      const start = new Date(Date.now() - 10 * 86400000)
+      start.setSeconds(25, 0)
+      const end = new Date(start.getTime() + 3600000)
+      const old = await entry(me(), { startTime: start, endTime: end, duration: 60 })
+      as('team_member')
+      // The edit form re-sends start and end without seconds.
+      const minute = (d: Date) => new Date(Math.floor(d.getTime() / 60000) * 60000).toISOString()
+      const same = await putEntry(req('PUT', { description: 'fixed typo', startTime: minute(start), endTime: minute(end) }), ctx({ id: String(old._id) }))
+      expect(same.status).toBe(200)
+      expect(((await TimeEntry.findById(old._id).lean()) as any).description).toBe('fixed typo')
+      const moved = await putEntry(req('PUT', { startTime: minute(new Date(start.getTime() - 3600000)), endTime: minute(end) }), ctx({ id: String(old._id) }))
+      expect(moved.status).toBe(400)
+    })
+
+    it('changing the start of a running entry recomputes its duration up to now', async () => {
+      const running = await entry(me(), { startTime: new Date(Date.now() - 30 * 60000), endTime: undefined, duration: 0 })
+      as('team_member')
+      const res = await putEntry(req('PUT', { startTime: new Date(Date.now() - 90 * 60000).toISOString() }), ctx({ id: String(running._id) }))
+      expect(res.status).toBe(200)
+      const saved: any = await TimeEntry.findById(running._id).lean()
+      expect(saved.endTime).toBeFalsy()
+      expect(saved.duration).toBeGreaterThanOrEqual(89)
+      expect(saved.duration).toBeLessThanOrEqual(91)
+    })
+
+    it('no time is logged and no timer started on a deleted project', async () => {
+      await Project.updateOne({ _id: mine._id }, { $set: { is_deleted: true } })
+      as('admin')
+      const logged = await createEntry(req('POST', {
+        userId: mockCaller.id, projectId: String(mine._id), description: 'late',
+        startTime: new Date(Date.now() - 2 * 3600000).toISOString(), endTime: new Date(Date.now() - 3600000).toISOString()
+      }))
+      expect(logged.status).toBe(403)
+      const timer = await startTimer(req('POST', { projectId: String(mine._id), description: 'late' }))
+      expect(timer.status).toBe(403)
+      expect(await ActiveTimer.exists({ user: me() })).toBeFalsy()
     })
 
     it('the owner cannot delete an approved entry', async () => {
