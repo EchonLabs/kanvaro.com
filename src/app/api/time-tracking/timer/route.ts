@@ -125,8 +125,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Get project and check if time tracking is allowed
-    const project = await Project.findById(projectId)
-    if (!project || !project.settings.allowTimeTracking) {
+    // A deleted project is soft-deleted, so exclude it here: no new time on it.
+    const project = mongoose.Types.ObjectId.isValid(projectId)
+      ? await Project.findOne({ _id: projectId, is_deleted: { $ne: true } })
+      : null
+    if (!project || !project.settings?.allowTimeTracking) {
       return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
     }
     // The project must be in the caller's organisation and visible to them.

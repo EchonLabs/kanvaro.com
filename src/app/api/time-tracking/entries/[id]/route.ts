@@ -180,18 +180,24 @@ export async function PUT(
     // its own used to be stored as sent, and edits skipped the future, past,
     // session and daily limits that create applies. Without an end time, a
     // duration sets the end (start + duration). The limits run only when the
-    // times change, so a description can still be fixed on an older entry.
-    const timesChanged = !!startTime || !!endTime || duration !== undefined
-    if (timesChanged) {
-      const newStart = startTime ? new Date(startTime) : timeEntry.startTime
-      const bareDuration = !endTime && typeof duration === 'number' && Number.isFinite(duration) && duration > 0
-      const newEnd = endTime
-        ? new Date(endTime)
-        : bareDuration ? new Date(new Date(newStart).getTime() + duration * 60000) : timeEntry.endTime
+    // times really change, so a description can still be fixed on an older
+    // entry. The edit form always re-sends start and end, so they are compared
+    // with the stored values to the minute (the form has no seconds).
+    const newStart = startTime ? new Date(startTime) : timeEntry.startTime
+    const bareDuration = !endTime && typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+    const newEnd = endTime
+      ? new Date(endTime)
+      : bareDuration ? new Date(new Date(newStart).getTime() + duration * 60000) : timeEntry.endTime
 
-      if (!newStart || Number.isNaN(new Date(newStart).getTime()) || (newEnd && Number.isNaN(new Date(newEnd).getTime()))) {
-        return NextResponse.json({ error: 'Invalid start or end time' }, { status: 400 })
-      }
+    if (!newStart || Number.isNaN(new Date(newStart).getTime()) || (newEnd && Number.isNaN(new Date(newEnd).getTime()))) {
+      return NextResponse.json({ error: 'Invalid start or end time' }, { status: 400 })
+    }
+    const toMinute = (d: Date | string | null | undefined) =>
+      d ? Math.floor(new Date(d).getTime() / 60000) : null
+    const timesChanged =
+      toMinute(newStart) !== toMinute(timeEntry.startTime) ||
+      toMinute(newEnd) !== toMinute(timeEntry.endTime)
+    if (timesChanged) {
       if (newEnd && new Date(newStart) > new Date(newEnd)) {
         return NextResponse.json({ error: 'Start time cannot be after end time' }, { status: 400 })
       }
@@ -218,8 +224,10 @@ export async function PUT(
       timeEntry.startTime = new Date(newStart)
       if (newEnd) {
         timeEntry.endTime = new Date(newEnd)
-        timeEntry.duration = Math.round((timeEntry.endTime.getTime() - timeEntry.startTime.getTime()) / (1000 * 60))
       }
+      // A running entry (no end yet) counts up to now, as it did before F19.
+      const durationEnd = newEnd ? new Date(newEnd) : new Date()
+      timeEntry.duration = Math.max(0, Math.round((durationEnd.getTime() - timeEntry.startTime.getTime()) / (1000 * 60)))
     }
 
     // Update fields
