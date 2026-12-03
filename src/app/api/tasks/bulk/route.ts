@@ -8,6 +8,7 @@ import { invalidateCache } from '@/lib/redis'
 import { CompletionService } from '@/lib/completion-service'
 import mongoose from 'mongoose'
 import { Sprint } from '@/models/Sprint'
+import { Project } from '@/models/Project'
 import { canViewTask } from '@/lib/tasks/task-access'
 import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
 
@@ -60,8 +61,15 @@ async function checkBulkUpdates(
     if (!(field in updates) || updates[field] === null) continue
     const id = updates[field]
     if (typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id)) return `Invalid ${field}`
-    const sprint = await Sprint.findOne({ _id: id, organization: organizationId }).select('project').lean() as any
+    // Looked up by _id: older sprints may have no organization field (see
+    // sprints/[id]/complete, which backfills it). Their organisation is then
+    // the one their project belongs to.
+    const sprint = await Sprint.findById(id).select('project organization').lean() as any
     if (!sprint) return 'Sprint not found'
+    const inOrganization = sprint.organization
+      ? String(sprint.organization) === String(organizationId)
+      : !!(await Project.exists({ _id: sprint.project, organization: organizationId }))
+    if (!inOrganization) return 'Sprint not found'
     if (projectIds.some((projectId) => projectId !== String(sprint.project))) {
       return 'Tasks can only be moved into a sprint of their own project'
     }
@@ -205,8 +213,10 @@ export async function POST(request: NextRequest) {
           Sprint.updateOne({ _id: sprintId }, { $pull: { tasks: { $in: ids } } })
         ),
         ...(newSprintId
+          // _id only, for the same reason: checkBulkUpdates has already
+          // checked this sprint belongs to the caller's organisation.
           ? [Sprint.updateOne(
-              { _id: newSprintId, organization: organizationId },
+              { _id: newSprintId },
               { $addToSet: { tasks: { $each: validTaskIds } } }
             )]
           : [])

@@ -3,6 +3,7 @@ import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Task } from '@/models/Task'
 import { Project } from '@/models/Project'
+import { User } from '@/models/User'
 import { invalidateCache } from '@/lib/redis'
 import { Counter } from '@/models/Counter'
 import { authenticateUser } from '@/lib/auth-utils'
@@ -144,6 +145,19 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Each assignee's rate comes from their user record, as in bulk-csv and
+    // POST /api/tasks, so cost figures for these tasks are not 0. Never taken
+    // from the request (F25).
+    const assigneeIds = Array.from(new Set(tasksToCreate.flatMap((t) => t.assignedTo.map((a: { user: string }) => a.user))))
+    const assigneeRates = new Map<string, number | undefined>(
+      assigneeIds.length === 0
+        ? []
+        : ((await User.find(
+            organizationId ? { _id: { $in: assigneeIds }, organization: organizationId } : { _id: { $in: assigneeIds } }
+          ).select('hourlyRate').lean()) as any[])
+            .map((u) => [String(u._id), typeof u.hourlyRate === 'number' ? u.hourlyRate : undefined])
+    )
+
     // Build project info map
     const projectInfoMap = new Map<string, { projectNumber: number; isBillableByDefault: boolean; organization: string; createdBy: string }>()
     for (const project of projects) {
@@ -198,7 +212,7 @@ export async function POST(request: NextRequest) {
         project: taskData.project,
         taskNumber: counter.seq,
         displayId: `${projectInfo.projectNumber}.${counter.seq}`,
-        assignedTo: taskData.assignedTo,
+        assignedTo: taskData.assignedTo.map((a: { user: string }) => ({ ...a, hourlyRate: assigneeRates.get(a.user) })),
         createdBy: userId,
         dueDate: taskData.dueDate,
         estimatedHours: taskData.estimatedHours,
