@@ -47,6 +47,11 @@ node tools/run-live.mjs test/tools-team.live.test.ts     # one file
 Setup (users, test data, the Kanvaro version to run) is in
 [0.7 test instance](docs/phase-0/0.7-test-instance.md).
 
+**Trying it as a person** (sign in through Kanvaro's real sign-in page, then use the tools from
+Claude Code or from claude.ai in the browser): step-by-step in
+[live-signin-test.md](docs/live-signin-test.md). After an interrupted run,
+`node tools/clean-live-leftovers.mjs --yes` removes what the tests left behind.
+
 ## Layout
 
 | Path | Contents |
