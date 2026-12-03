@@ -417,10 +417,16 @@ describe('MCP findings: remaining route fixes', () => {
       expect(saved.teamMembers).toHaveLength(1)
     })
 
-    it('a currency-only budget change is saved for financial:manage_budget, refused without it', async () => {
+    it('a currency-only budget change is saved for financial:manage_budget, ignored (not refused) without it', async () => {
       const project: any = await Project.findById(mine._id).lean()
+      // The edit form always sends the organisation currency, so this must not
+      // block the rest of the edit.
       as('custom', {}, custom)
-      expect((await putProject(req('PUT', { budget: { ...project.budget, currency: 'EUR' } }), ctx({ id: String(mine._id) }))).status).toBe(403)
+      const without = await putProject(req('PUT', { budget: { ...project.budget, currency: 'EUR' }, description: 'still saved' }), ctx({ id: String(mine._id) }))
+      expect(without.status).toBe(200)
+      const unchanged: any = await Project.findById(mine._id).lean()
+      expect(unchanged.budget.currency).toBe('USD')
+      expect(unchanged.description).toBe('still saved')
       as('custom', {}, [...custom, Permission.FINANCIAL_MANAGE_BUDGET])
       expect((await putProject(req('PUT', { budget: { ...project.budget, currency: 'EUR' } }), ctx({ id: String(mine._id) }))).status).toBe(200)
       const saved: any = await Project.findById(mine._id).lean()

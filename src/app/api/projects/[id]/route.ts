@@ -361,12 +361,7 @@ export async function PUT(
       const sent = updateData.budget && typeof updateData.budget === 'object' ? updateData.budget : {}
       const stored = storedProject?.budget || {}
       const num = (v: unknown) => (v === undefined || v === null || v === '' ? 0 : Number(v))
-      // Currency is part of the money too: a currency-only change must be
-      // saved, and needs the same permission as changing an amount.
-      const currencyChanged =
-        sent.currency !== undefined && String(sent.currency ?? '') !== String(stored.currency ?? 'USD')
       const moneyChanged =
-        currencyChanged ||
         num(sent.total) !== num(stored.total) ||
         ['materials', 'overhead', 'external'].some(
           (key) => num(sent.categories?.[key]) !== num(stored.categories?.[key])
@@ -392,8 +387,22 @@ export async function PUT(
           updatedBy: userId
         }
         updateObject.$set['budget'] = budget
-      } else if (canSetRates && sent.defaultHourlyRate !== undefined && num(sent.defaultHourlyRate) !== num(stored.defaultHourlyRate)) {
-        updateObject.$set['budget.defaultHourlyRate'] = sent.defaultHourlyRate
+      } else {
+        if (canSetRates && sent.defaultHourlyRate !== undefined && num(sent.defaultHourlyRate) !== num(stored.defaultHourlyRate)) {
+          updateObject.$set['budget.defaultHourlyRate'] = sent.defaultHourlyRate
+        }
+        // Amounts unchanged: a currency change is still saved for callers who
+        // may manage the budget. Without that permission it is left alone, not
+        // refused: the edit form always sends the organisation currency, so
+        // refusing would block every edit of a project whose stored currency
+        // differs from it.
+        if (
+          typeof sent.currency === 'string' && sent.currency.trim() &&
+          sent.currency !== (stored.currency ?? 'USD') &&
+          PermissionService.hasPermissionIn(callerPermissions, Permission.FINANCIAL_MANAGE_BUDGET, projectId)
+        ) {
+          updateObject.$set['budget.currency'] = sent.currency
+        }
       }
     }
 
