@@ -177,6 +177,17 @@ describe('reports, test lists, templates, docs and project team are scoped to th
       expect(JSON.stringify(body.projects[0].teamMembers)).not.toContain('hourlyRate')
     })
 
+    it('hides the default hourly rate without budget:handling, as the project page does', async () => {
+      await Project.updateOne({ _id: mine._id }, { $set: { 'budget.defaultHourlyRate': 77 } })
+      as('viewer', [String(mine._id)])
+      const { body } = await names()
+      expect(body.projects[0].budget.defaultHourlyRate).toBeUndefined()
+      expect(body.projects[0].budget.total).toBe(50000)
+      as('admin')
+      const admin = await names()
+      expect(admin.body.projects.find((p: any) => p.name === 'Mine').budget.defaultHourlyRate).toBe(77)
+    })
+
     it('an admin sees their whole organisation, never another one', async () => {
       as('admin')
       const { body } = await names()

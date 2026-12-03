@@ -148,6 +148,12 @@ export async function GET(req: NextRequest) {
       const utilizationRate = totalBudget > 0 ? (spent / totalBudget) * 100 : 0
 
       const { memberRates, ...projectFields } = project
+      // Without budget:handling no rate goes out, as in GET /api/projects/[id]
+      // (stripRates): member rates, team rates and the default hourly rate.
+      if (!canSeeRates && projectFields.budget) {
+        const { defaultHourlyRate: _rate, ...budget } = projectFields.budget
+        projectFields.budget = budget
+      }
       return {
         ...projectFields,
         ...(canSeeRates ? { memberRates } : {}),
