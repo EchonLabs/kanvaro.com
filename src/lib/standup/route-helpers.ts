@@ -18,6 +18,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import type { Permission } from '@/lib/permissions/permission-definitions'
 
 import { StandupError, toErrorResponse } from './errors'
+import { storedSessionEstimationUnit } from './estimates'
 import { STANDUP_VERSION_HEADER } from './version-header'
 
 export interface StandupRouteContext {
@@ -371,6 +372,15 @@ export function withPokerPermission(
       const pokerSession = await PokerSession.findById(sessionId)
 
       if (!pokerSession) return missing
+
+      // A session saved before `estimationUnit` existed has none stored; it
+      // meant story points (or hours, on the hours deck). Fill that in for the
+      // handlers, without marking it modified, so a read never writes and a
+      // later save does not persist it as a side effect.
+      if (!pokerSession.estimationUnit) {
+        pokerSession.estimationUnit = storedSessionEstimationUnit(pokerSession)
+        pokerSession.unmarkModified('estimationUnit')
+      }
       if (pokerSession.organization?.toString() !== authResult.user.organization?.toString()) return missing
 
       const projectId = pokerSession.project?.toString()

@@ -17,13 +17,16 @@ interface Harness {
   taskCount?: number
   canStart?: boolean
   organization?: string
+  /** The project's "Legacy sprint flow" switch; `null` models no settings document. */
+  legacySprintFlow?: boolean | null
 }
 
 function loadRoute({
   sprintStatus = 'planned',
   taskCount = 3,
   canStart = true,
-  organization = 'org-1'
+  organization = 'org-1',
+  legacySprintFlow = false
 }: Harness = {}) {
   jest.resetModules()
 
@@ -66,8 +69,27 @@ function loadRoute({
 
   jest.doMock('@/lib/activity-logger', () => ({ logActivity: () => Promise.resolve() }))
 
+  // `findOne().select().lean()` — the route reads only the legacy-flow switch.
+  jest.doMock('@/models/ProjectStandupSettings', () => ({
+    ProjectStandupSettings: {
+      findOne: () => ({
+        select: () => ({
+          lean: async () => (legacySprintFlow === null ? null : { legacySprintFlow })
+        })
+      })
+    }
+  }))
+
+  // A legacy start from draft/planning closes what planning left open.
+  const pokerUpdateMany = jest.fn(async () => undefined)
+  jest.doMock('@/models/PokerSession', () => ({ PokerSession: { updateMany: pokerUpdateMany } }))
+  const planningUpdateMany = jest.fn(async () => undefined)
+  jest.doMock('@/models/SprintPlanningSession', () => ({
+    SprintPlanningSession: { updateMany: planningUpdateMany }
+  }))
+
   const route = require('@/app/api/sprints/[id]/start/route')
-  return { route, sprint, updateMany }
+  return { route, sprint, updateMany, pokerUpdateMany, planningUpdateMany }
 }
 
 const post = (route: any) =>
@@ -139,5 +161,106 @@ describe('POST /api/sprints/:id/start', () => {
     const { route } = loadRoute({ sprintStatus: 'planned', organization: 'org-2' })
 
     expect((await post(route)).status).toBe(403)
+  })
+
+  describe('with the legacy sprint flow on', () => {
+    it.each(['planning', 'draft', 'planned'])('starts a %s sprint', async (sprintStatus) => {
+      const { route, sprint } = loadRoute({ sprintStatus, legacySprintFlow: true })
+
+      const response = await post(route)
+
+      expect(response.status).toBe(200)
+      expect(sprint.status).toBe('active')
+      expect(sprint.actualStartDate).toBeInstanceOf(Date)
+    })
+
+    it.each(['planning', 'draft'])(
+      'abandons the open planning session and poker round when starting a %s sprint',
+      async (sprintStatus) => {
+        const { route, pokerUpdateMany, planningUpdateMany } = loadRoute({
+          sprintStatus,
+          legacySprintFlow: true
+        })
+
+        expect((await post(route)).status).toBe(200)
+        expect(pokerUpdateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ sprint: 'sprint-1', status: 'open' }),
+          { $set: { status: 'abandoned' } }
+        )
+        expect(planningUpdateMany).toHaveBeenCalledWith(
+          { sprint: 'sprint-1', status: 'open' },
+          { $set: { status: 'abandoned' } }
+        )
+      }
+    )
+
+    it('leaves sessions alone when starting a planned sprint', async () => {
+      const { route, pokerUpdateMany, planningUpdateMany } = loadRoute({
+        sprintStatus: 'planned',
+        legacySprintFlow: true
+      })
+
+      expect((await post(route)).status).toBe(200)
+      expect(pokerUpdateMany).not.toHaveBeenCalled()
+      expect(planningUpdateMany).not.toHaveBeenCalled()
+    })
+
+    it('still starts the sprint if closing the sessions fails', async () => {
+      const { route, sprint, pokerUpdateMany } = loadRoute({
+        sprintStatus: 'planning',
+        legacySprintFlow: true
+      })
+      pokerUpdateMany.mockRejectedValueOnce(new Error('connection reset'))
+      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+
+      expect((await post(route)).status).toBe(200)
+      expect(sprint.status).toBe('active')
+      error.mockRestore()
+    })
+
+    it.each(['completed', 'cancelled'])('still refuses a %s sprint', async (sprintStatus) => {
+      const { route, sprint } = loadRoute({ sprintStatus, legacySprintFlow: true })
+
+      expect((await post(route)).status).toBe(400)
+      expect(sprint.status).toBe(sprintStatus)
+    })
+
+    it('still refuses a sprint that has already started', async () => {
+      const { route } = loadRoute({ sprintStatus: 'active', legacySprintFlow: true })
+
+      expect((await post(route)).status).toBe(400)
+    })
+
+    it('still refuses a sprint with no tasks', async () => {
+      const { route, sprint } = loadRoute({
+        sprintStatus: 'planning',
+        taskCount: 0,
+        legacySprintFlow: true
+      })
+
+      const response = await post(route)
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: expect.stringMatching(/add tasks/i) })
+      expect(sprint.status).toBe('planning')
+    })
+
+    it('still refuses a caller without SPRINT_START', async () => {
+      const { route, sprint } = loadRoute({
+        sprintStatus: 'planning',
+        canStart: false,
+        legacySprintFlow: true
+      })
+
+      expect((await post(route)).status).toBe(403)
+      expect(sprint.status).toBe('planning')
+    })
+  })
+
+  it('keeps the planning gate when the project has no settings document', async () => {
+    const { route, sprint } = loadRoute({ sprintStatus: 'planning', legacySprintFlow: null })
+
+    expect((await post(route)).status).toBe(400)
+    expect(sprint.status).toBe('planning')
   })
 })

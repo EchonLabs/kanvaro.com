@@ -115,4 +115,16 @@ describe('LateAdditionPoker', () => {
     })
     expect(start).toBeEnabled()
   })
+
+  it('strips a stale ?joinPoker= on a sprint that is no longer active, without joining', async () => {
+    mockApi()
+    window.history.replaceState(null, '', '/sprints/sp1?joinPoker=s1&tab=tasks')
+
+    renderIt({ sprintStatus: 'completed' })
+
+    await waitFor(() => expect(window.location.search).toBe('?tab=tasks'))
+    expect(screen.queryByTestId('poker-modal')).not.toBeInTheDocument()
+    expect(global.fetch).not.toHaveBeenCalled()
+    window.history.replaceState(null, '', '/')
+  })
 })
