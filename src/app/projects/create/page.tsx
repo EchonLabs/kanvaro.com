@@ -140,7 +140,14 @@ export default function CreateProjectPage() {
   const [memberSearchQuery, setMemberSearchQuery] = useState('')
   const [clientSearchQuery, setClientSearchQuery] = useState('')
   const [showMemberSearch, setShowMemberSearch] = useState(false)
+  const memberSearchSectionRef = useRef<HTMLDivElement | null>(null)
   const [showClientSearch, setShowClientSearch] = useState(false)
+
+  useEffect(() => {
+    if (showMemberSearch && memberSearchSectionRef.current) {
+      memberSearchSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [showMemberSearch])
   const [memberHourlyRates, setMemberHourlyRates] = useState<Record<string, string>>({})
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false)
@@ -1515,9 +1522,13 @@ export default function CreateProjectPage() {
                     <Label className="text-base font-medium">Team Members</Label>
                     <Button
                       type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowMemberSearch(!showMemberSearch)}
+                      onClick={() => {
+                        if (showMemberSearch) {
+                          memberSearchSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        } else {
+                          setShowMemberSearch(true)
+                        }
+                      }}
                     >
                       <UserPlus className="h-4 w-4 mr-2" />
                       Add Members
@@ -1606,109 +1617,125 @@ export default function CreateProjectPage() {
 
                   {/* Member Search */}
                   {showMemberSearch && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                          <Input
-                            placeholder="Search team members..."
-                            value={memberSearchQuery}
-                            onChange={(e) => setMemberSearchQuery(e.target.value)}
-                            className="pl-10"
-                          />
-                        </div>
-                        {filteredMembers.length > 0 && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const newMemberIds: string[] = []
+                    <div ref={memberSearchSectionRef}>
+                      <Card>
+                        <CardHeader>
+                          <div className="flex items-center justify-between">
+                            <CardTitle>Add Team Member</CardTitle>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setShowMemberSearch(false)
+                                setMemberSearchQuery('')
+                              }}
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                          <CardDescription>Select a member from your organization to add to the project</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          <div className="space-y-2">
+                            <label className="text-sm font-medium">Select Member</label>
+                            <div className="flex items-center gap-2">
+                              <Select
+                        value=""
+                        onValueChange={(id) => {
+                          const member = filteredMembers.find(m => m._id === id)
+                          if (member) addTeamMember(member)
+                        }}
+                      >
+                        <SelectTrigger className="h-12 flex-1">
+                          <SelectValue placeholder="Choose a team member" />
+                        </SelectTrigger>
+                        <SelectContent className="z-[10050] p-0">
+                          <div className="p-2">
+                            <Input
+                              value={memberSearchQuery}
+                              onChange={(e) => setMemberSearchQuery(e.target.value)}
+                              placeholder="Type to search team members"
+                              className="mb-2 h-10"
+                              onKeyDown={(e) => e.stopPropagation()}
+                            />
+                            <div className="max-h-56 overflow-y-auto">
+                              {filteredMembers.length > 0 ? (
+                                filteredMembers.map((member) => (
+                                  <SelectItem key={member._id} value={member._id}>
+                                    <div className="flex flex-col">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-sm font-medium">
+                                          {member.firstName} {member.lastName}
+                                        </span>
+                                        <Badge variant="outline" className="text-xs">
+                                          {formatToTitleCase(member.role?.replace(/_/g, ' '))}
+                                        </Badge>
+                                      </div>
+                                      <span className="text-xs text-muted-foreground">{member.email}</span>
+                                    </div>
+                                  </SelectItem>
+                                ))
+                              ) : (
+                                <div className="px-2 py-1 text-sm text-muted-foreground">
+                                  {memberSearchQuery ? 'No matching members found' : 'All available members are already added'}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </SelectContent>
+                      </Select>
+                      {filteredMembers.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            const newMemberIds: string[] = []
 
-                              setFormData(prev => {
-                                const existing = new Set(prev.teamMembers.map(m => m.memberId))
-                                const additions = filteredMembers
-                                  .map(member => {
-                                    const rawId = member._id
-                                    const id = typeof rawId === 'string' ? rawId : rawId.toString()
-                                    return { id, member }
-                                  })
-                                  .filter(({ id }) => !existing.has(id))
-
-                                additions.forEach(({ id }) => newMemberIds.push(id))
-
-                                if (additions.length === 0) return prev
-                                return {
-                                  ...prev,
-                                  teamMembers: [...prev.teamMembers, ...additions.map(({ id }) => ({ memberId: id }))]
-                                }
-                              })
-
-                              if (newMemberIds.length > 0) {
-                                setMemberHourlyRates(prev => {
-                                  const next = { ...prev }
-                                  filteredMembers.forEach(member => {
-                                    const rawId = member._id
-                                    const id = typeof rawId === 'string' ? rawId : rawId.toString()
-                                    if (!newMemberIds.includes(id)) return
-                                    if (next[id] !== undefined) return
-                                    if (member.hourlyRate === null || member.hourlyRate === undefined) return
-                                    if (Number.isNaN(Number(member.hourlyRate))) return
-                                    next[id] = String(member.hourlyRate)
-                                  })
-                                  return next
+                            setFormData(prev => {
+                              const existing = new Set(prev.teamMembers.map(m => m.memberId))
+                              const additions = filteredMembers
+                                .map(member => {
+                                  const rawId = member._id
+                                  const id = typeof rawId === 'string' ? rawId : rawId.toString()
+                                  return { id, member }
                                 })
-                              }
-                            }}
-                            className="whitespace-nowrap"
-                          >
-                            Select All
-                          </Button>
-                        )}
-                      </div>
+                                .filter(({ id }) => !existing.has(id))
 
-                      <div className="max-h-48 overflow-y-auto border rounded-lg">
-                        {filteredMembers.length > 0 ? (
-                          <div className="space-y-1 p-2">
-                            {filteredMembers.map((member) => (
-                              <div
-                                key={member._id}
-                                className="flex items-center justify-between p-2 hover:bg-muted rounded cursor-pointer transition-colors"
-                                onClick={() => addTeamMember(member)}
-                              >
-                                <div className="flex items-center space-x-3">
-                                  <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-sm font-medium">
-                                    {member.firstName[0]}{member.lastName[0]}
-                                  </div>
-                                  <div>
-                                    <p className="font-medium text-foreground">
-                                      {member.firstName} {member.lastName}
-                                    </p>
-                                    <p className="text-sm text-muted-foreground">{member.email}</p>
-                                  </div>
-                                  <Badge variant="outline" className="text-xs">
-                                    {formatToTitleCase(member.role?.replace(/_/g, ' '))}
-                                  </Badge>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                    {member.hourlyRate !== undefined && member.hourlyRate !== null
-                                      ? `${orgCurrency} ${member.hourlyRate}/hr`
-                                      : 'No default rate'}
-                                  </span>
-                                  <Plus className="h-4 w-4 text-muted-foreground" />
-                                </div>
-                              </div>
-                            ))}
+                              additions.forEach(({ id }) => newMemberIds.push(id))
+
+                              if (additions.length === 0) return prev
+                              return {
+                                ...prev,
+                                teamMembers: [...prev.teamMembers, ...additions.map(({ id }) => ({ memberId: id }))]
+                              }
+                            })
+
+                            if (newMemberIds.length > 0) {
+                              setMemberHourlyRates(prev => {
+                                const next = { ...prev }
+                                filteredMembers.forEach(member => {
+                                  const rawId = member._id
+                                  const id = typeof rawId === 'string' ? rawId : rawId.toString()
+                                  if (!newMemberIds.includes(id)) return
+                                  if (next[id] !== undefined) return
+                                  if (member.hourlyRate === null || member.hourlyRate === undefined) return
+                                  if (Number.isNaN(Number(member.hourlyRate))) return
+                                  next[id] = String(member.hourlyRate)
+                                })
+                                return next
+                              })
+                            }
+                          }}
+                          className="h-12 whitespace-nowrap"
+                        >
+                          Select All
+                        </Button>
+                      )}
+                            </div>
                           </div>
-                        ) : (
-                          <div className="p-4 text-center text-muted-foreground">
-                            <p className="text-sm">
-                              {memberSearchQuery ? 'No matching members found' : 'All available members are already added'}
-                            </p>
-                          </div>
-                        )}
-                      </div>
+                        </CardContent>
+                      </Card>
                     </div>
                   )}
                 </div>
