@@ -3,8 +3,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Textarea } from '@/components/ui/textarea'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/Badge'
@@ -13,13 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/comp
 import {
   X,
   Save,
-  Calendar,
   User,
-  Target,
-  Clock,
   Loader2,
-  Plus,
-  Trash2,
   Settings2
 } from 'lucide-react'
 import { useNotify } from '@/lib/notify'
@@ -112,7 +105,7 @@ interface TaskFormData {
   category: string
 }
 
-export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, onRefreshTasks }: EditTaskModalProps) {
+export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, onRefreshTasks }: Readonly<EditTaskModalProps>) {
   const { success: notifySuccess, error: notifyError } = useNotify()
   const [loading, setLoading] = useState(false)
   const [users, setUsers] = useState<User[]>([])
@@ -159,6 +152,8 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
   const [initialDependencies, setInitialDependencies] = useState<any[]>([])
   const [draftBlocking, setDraftBlocking] = useState<any[]>([])
   const [initialBlockingTasks, setInitialBlockingTasks] = useState<any[]>([])
+  const [dependenciesLoading, setDependenciesLoading] = useState(false)
+  const [dependenciesError, setDependenciesError] = useState('')
 
   const taskProjectId = getTaskProjectId(task)
 
@@ -275,19 +270,37 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       setInitialDependencies([])
       setDraftBlocking([])
       setInitialBlockingTasks([])
+      setDependenciesError('')
 
+      const dependenciesAbortController = new AbortController()
       if (task?._id) {
-        fetch(`/api/tasks/${task._id}/dependencies`)
-          .then((res) => res.json())
-          .then((json) => {
-            if (json.success && json.data) {
-              setDraftBlockedBy(json.data.blockedBy || [])
-              setInitialDependencies(json.data.blockedBy || [])
-              setDraftBlocking(json.data.blocking || [])
-              setInitialBlockingTasks(json.data.blocking || [])
+        setDependenciesLoading(true)
+        fetch(`/api/tasks/${task._id}/dependencies`, {
+          signal: dependenciesAbortController.signal
+        })
+          .then(async (res) => {
+            const json = await res.json().catch(() => null)
+            if (!res.ok || !json?.success || !json?.data) {
+              throw new Error(json?.error || 'Failed to load dependencies')
+            }
+            if (dependenciesAbortController.signal.aborted) return
+            setDraftBlockedBy(json.data.blockedBy || [])
+            setInitialDependencies(json.data.blockedBy || [])
+            setDraftBlocking(json.data.blocking || [])
+            setInitialBlockingTasks(json.data.blocking || [])
+          })
+          .catch((err) => {
+            if (err?.name === 'AbortError' || dependenciesAbortController.signal.aborted) return
+            console.error('Failed to load dependencies in EditTaskModal:', err)
+            setDependenciesError('Failed to load dependencies')
+          })
+          .finally(() => {
+            if (!dependenciesAbortController.signal.aborted) {
+              setDependenciesLoading(false)
             }
           })
-          .catch((err) => console.error('Failed to load dependencies in EditTaskModal:', err))
+      } else {
+        setDependenciesLoading(false)
       }
 
       // Get project ID - use task.project if available
@@ -319,6 +332,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       }
 
       getProjectId()
+      return () => {
+        dependenciesAbortController.abort()
+      }
     }
   }, [isOpen, task])
 
@@ -576,9 +592,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
             firstName: assignee.firstName,
             lastName: assignee.lastName,
             email: assignee.email,
-            hourlyRate: assignee.hourlyRate ? parseFloat(assignee.hourlyRate) : undefined
+            hourlyRate: assignee.hourlyRate ? Number.parseFloat(assignee.hourlyRate) : undefined
           })),
-          estimatedHours: formData.estimatedHours ? parseFloat(formData.estimatedHours) : undefined,
+          estimatedHours: formData.estimatedHours ? Number.parseFloat(formData.estimatedHours) : undefined,
           dueDate: formData.dueDate || undefined,
           labels: formData.labels ? formData.labels.split(',').map(label => label.trim()) : [],
           story: formData.story || undefined,
@@ -590,7 +606,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       const data = await response.json()
 
       if (data.success) {
-        if (task?._id) {
+        if (task?._id && !dependenciesLoading && !dependenciesError) {
           await syncTaskDependencies(
             task._id,
             initialDependencies,
@@ -630,12 +646,6 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
 
     const normalizeNumber = (val: string | undefined | null): string => {
       return (val || '').trim()
-    }
-
-    // Normalize assignedTo: empty string and 'unassigned' are equivalent
-    const normalizeAssignedTo = (val: string): string => {
-      if (!val || val === 'unassigned') return ''
-      return val
     }
 
     // Check if assignedTo have changed
@@ -755,7 +765,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
 
   // Compute if there are changes and if button should be enabled
   const hasFormChanges = hasChanges()
-  const isButtonDisabled = loading || !formData.title.trim() || !initialFormData || !hasFormChanges || assignedTo.length === 0 || !formData.category
+  const isButtonDisabled = loading || dependenciesLoading || !formData.title.trim() || !initialFormData || !hasFormChanges || assignedTo.length === 0 || !formData.category
 
   if (!isOpen || !task) return null
 
@@ -1333,12 +1343,17 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                     taskStatus={formData.status || task.status}
                     initialBlockedBy={draftBlockedBy}
                     initialBlocking={draftBlocking}
+                    loading={dependenciesLoading}
+                    disabled={dependenciesLoading || Boolean(dependenciesError)}
                     staged={true}
                     onChange={({ blockedBy, blocking }) => {
                       setDraftBlockedBy(blockedBy)
                       setDraftBlocking(blocking)
                     }}
                   />
+                  {dependenciesError && (
+                    <p className="text-xs text-destructive mt-1.5">{dependenciesError}</p>
+                  )}
                 </div>
               )}
 

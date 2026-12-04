@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/Badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Calendar as DateRangeCalendar } from '@/components/ui/calendar'
 import { cn, formatToTitleCase, focusSearchInput } from '@/lib/utils'
@@ -21,35 +18,26 @@ import {
     Clock,
     CheckCircle,
     AlertTriangle,
-    Pause,
     XCircle,
     Play,
-    Loader2,
-    User,
     Target,
     Zap,
     BarChart3,
-    List,
-    Kanban,
     Eye,
-    Settings,
     Edit,
     Trash2,
     X,
     RotateCcw,
-    Upload,
     ListTodo,
     CheckSquare,
     ChevronDown,
     RefreshCw
 } from 'lucide-react'
-import { useVirtualizer } from '@tanstack/react-virtual'
 import { useDebounce } from '@/hooks/useDebounce'
-import { useProjectKanbanStatuses, type KanbanStatusConfig } from '@/hooks/useProjectKanbanStatuses'
+import type { KanbanStatusConfig } from '@/hooks/useProjectKanbanStatuses'
 import dynamic from 'next/dynamic'
-import { extractUserId } from '@/lib/auth/user-utils'
 import { useNotify } from '@/lib/notify'
-import { Permission, PermissionGate } from '@/lib/permissions'
+import { Permission } from '@/lib/permissions'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu'
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
 import { usePermissions } from '@/lib/permissions/permission-context'
@@ -67,7 +55,7 @@ import {
     PageHeader, SectionLabel, TasksEmptyState,
     PaginationBar, ViewSwitcher, MetaChip, FilterChip,
     InlineLoader, FullPageLoader,
-    cardShell, cardHover, TASK_STATUS_CONFIG, PRIORITY_CONFIG
+    cardShell, cardHover, TASK_STATUS_CONFIG
 } from './TasksShared'
 type KanbanBoardComponentProps = {
     projectId: string
@@ -196,7 +184,7 @@ function SearchableFilterSelect<T>({
     getValue,
     getLabel,
     triggerClassName,
-}: {
+}: Readonly<{
     value: string
     onValueChange: (value: string) => void
     query: string
@@ -210,7 +198,7 @@ function SearchableFilterSelect<T>({
     getValue: (option: T) => string
     getLabel: (option: T) => string
     triggerClassName?: string
-}) {
+}>) {
     const [open, setOpen] = useState(false)
     const inputRef = useRef<HTMLInputElement | null>(null)
     const selected = allOptions.find((o) => getValue(o) === value)
@@ -315,8 +303,8 @@ export default function TasksClient({
     initialTasks,
     initialPagination,
     initialFilters = {}
-}: TasksClientProps) {
-    const { user, isAuthenticated, isLoading: authLoading } = useAuthContext()
+}: Readonly<TasksClientProps>) {
+    const { user } = useAuthContext()
 
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -333,7 +321,6 @@ export default function TasksClient({
                          permissions?.customRole?.name === 'QA Engineer'
 
     const [tasks, setTasks] = useState<Task[]>(initialTasks)
-    const [pagination, setPagination] = useState(initialPagination)
     const [currentPage, setCurrentPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
     const [totalCount, setTotalCount] = useState(() =>
@@ -427,20 +414,6 @@ export default function TasksClient({
         const correctedRange = validateAndCorrectDateRange(range.from, range.to)
         setDateRangeFilter(correctedRange as DateRange | undefined)
     }, [])
-
-    const startDateBoundary = useMemo(() => {
-        if (!dateRangeFilter?.from) return null
-        const boundary = new Date(dateRangeFilter.from)
-        boundary.setHours(0, 0, 0, 0)
-        return boundary
-    }, [dateRangeFilter])
-
-    const endDateBoundary = useMemo(() => {
-        if (!dateRangeFilter?.to) return null
-        const boundary = new Date(dateRangeFilter.to)
-        boundary.setHours(23, 59, 59, 999)
-        return boundary
-    }, [dateRangeFilter])
 
     const isCreator = useCallback(
         (task: Task) => {
@@ -678,7 +651,7 @@ export default function TasksClient({
         let options = assignedToOptions
 
         // Filter by project members if a specific project is selected
-        if (selectedProjectDetails && selectedProjectDetails.teamMembers) {
+        if (selectedProjectDetails?.teamMembers) {
             const projectMemberIds = new Set<string>();
             selectedProjectDetails.teamMembers.forEach((member: any) => {
                 const id = member.memberId?._id || member.memberId || member.user?._id || member.user || member._id || member;
@@ -725,7 +698,7 @@ export default function TasksClient({
         let options = createdByOptions
 
         // Filter by project members if a specific project is selected
-        if (selectedProjectDetails && selectedProjectDetails.teamMembers) {
+        if (selectedProjectDetails?.teamMembers) {
             const projectMemberIds = new Set<string>();
             selectedProjectDetails.teamMembers.forEach((member: any) => {
                 const id = member.memberId?._id || member.memberId || member.user?._id || member.user || member._id || member;
@@ -831,14 +804,6 @@ export default function TasksClient({
     }, [projectFilter, categoryOptions, categoryFilter])
 
     // Virtualization refs
-    const parentRef = useRef<HTMLDivElement>(null)
-    const rowVirtualizer = useVirtualizer({
-        count: tasks.length,
-        getScrollElement: () => parentRef.current,
-        estimateSize: () => 120,
-        overscan: 8,
-    })
-
     const kanbanFilters = useMemo(() => {
         const params: {
             search?: string
@@ -1074,19 +1039,6 @@ export default function TasksClient({
         fetchTasks(false)
     }, [currentPage, pageSize, fetchTasks])
 
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'todo': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'in_progress': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'review': return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 hover:bg-yellow-200 dark:hover:bg-yellow-800'
-            case 'backlog': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'testing': return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 hover:bg-purple-200 dark:hover:bg-purple-800'
-            case 'done': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800'
-            case 'cancelled': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-        }
-    }
-
     const getStatusIcon = (status: string) => {
         switch (status) {
             case 'todo': return <Target className="h-4 w-4" />
@@ -1097,27 +1049,6 @@ export default function TasksClient({
             case 'done': return <CheckCircle className="h-4 w-4" />
             case 'cancelled': return <XCircle className="h-4 w-4" />
             default: return <Target className="h-4 w-4" />
-        }
-    }
-
-    const getPriorityColor = (priority: string) => {
-        switch (priority) {
-            case 'low': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'medium': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'high': return 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 hover:bg-orange-200 dark:hover:bg-orange-800'
-            case 'critical': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-        }
-    }
-
-    const getTypeColor = (type: string) => {
-        switch (type) {
-            case 'bug': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            case 'feature': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800'
-            case 'improvement': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'task': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'subtask': return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 hover:bg-purple-200 dark:hover:bg-purple-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
         }
     }
 
@@ -1152,29 +1083,6 @@ export default function TasksClient({
         // Fall back to default statuses
         return Array.from(DEFAULT_TASK_STATUS_KEYS)
     }, [projectsWithStatuses])
-
-    // Get all available statuses (for filter dropdowns)
-    const getAllAvailableStatuses = useCallback((): string[] => {
-        if (projectFilter !== 'all') {
-            // If a specific project is selected, use its statuses
-            if (projectsWithStatuses.has(projectFilter)) {
-                const statuses = projectsWithStatuses.get(projectFilter)!
-                return ensureBacklogIncluded(statuses.map(s => s.key))
-            }
-        } else {
-            // If "all" is selected, collect unique statuses from all projects
-            const statusSet = new Set<string>()
-            projectsWithStatuses.forEach((statuses) => {
-                statuses.forEach(s => statusSet.add(s.key))
-            })
-            if (statusSet.size > 0) {
-                const list = Array.from(statusSet)
-                return ensureBacklogIncluded(list)
-            }
-        }
-        // Fall back to default statuses
-        return Array.from(DEFAULT_TASK_STATUS_KEYS)
-    }, [projectFilter, projectsWithStatuses])
 
 const handlePageChange = (newPage: number) => {
         setCurrentPage(newPage)
@@ -1269,6 +1177,13 @@ const handlePageChange = (newPage: number) => {
 
     const shouldShowInitialLoader = loading && tasks.length === 0
     const shouldShowInlineLoader = loading && tasks.length > 0
+
+    let dateRangeLabel = 'Date Range'
+    if (dateRangeFilter?.from) {
+        dateRangeLabel = dateRangeFilter.to
+            ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
+            : `${format(dateRangeFilter.from, 'LLL dd')} – …`
+    }
 
     return (
         <div className="space-y-6 overflow-x-hidden animate-in fade-in-0 duration-300">
@@ -1488,13 +1403,7 @@ const handlePageChange = (newPage: number) => {
                                 >
                                     <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                                     <span className="truncate">
-                                        {dateRangeFilter?.from ? (
-                                            dateRangeFilter.to
-                                                ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                                : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                        ) : (
-                                            'Date Range'
-                                        )}
+                                        {dateRangeLabel}
                                     </span>
                                     {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                         <span
@@ -1538,13 +1447,7 @@ const handlePageChange = (newPage: number) => {
                                 >
                                     <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                                     <span className="truncate">
-                                        {dateRangeFilter?.from ? (
-                                            dateRangeFilter.to
-                                                ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                                : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                        ) : (
-                                            'Date Range'
-                                        )}
+                                        {dateRangeLabel}
                                     </span>
                                     {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                         <span
@@ -1666,13 +1569,7 @@ const handlePageChange = (newPage: number) => {
                         >
                             <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                             <span className="truncate">
-                                {dateRangeFilter?.from ? (
-                                    dateRangeFilter.to
-                                        ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                        : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                ) : (
-                                    'Date Range'
-                                )}
+                                {dateRangeLabel}
                             </span>
                             {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                 <span
@@ -1736,14 +1633,14 @@ const handlePageChange = (newPage: number) => {
                     {canFilterUsers && (
                         <>
                             <FilterChip
-                                label={`Assigned: ${assignedToOptions.find(u => u._id === assignedToFilter)
+                                label={`Assigned: ${assignedToOptions.some(u => u._id === assignedToFilter)
                                     ? `${assignedToOptions.find(u => u._id === assignedToFilter)!.firstName} ${assignedToOptions.find(u => u._id === assignedToFilter)!.lastName}`
                                     : assignedToFilter}`}
                                 active={assignedToFilter !== 'all'}
                                 onClear={() => { setAssignedToFilter('all'); setAssignedToFilterQuery('') }}
                             />
                             <FilterChip
-                                label={`Created by: ${createdByOptions.find(u => u._id === createdByFilter)
+                                label={`Created by: ${createdByOptions.some(u => u._id === createdByFilter)
                                     ? `${createdByOptions.find(u => u._id === createdByFilter)!.firstName} ${createdByOptions.find(u => u._id === createdByFilter)!.lastName}`
                                     : createdByFilter}`}
                                 active={createdByFilter !== 'all'}
@@ -1793,7 +1690,6 @@ const handlePageChange = (newPage: number) => {
                             setViewMode(v)
                             if (v === 'list' || v === 'grid') {
                                 setTasks([])
-                                setPagination({})
                                 fetchTasks(true)
                             }
                         }}
@@ -2139,7 +2035,6 @@ const handlePageChange = (newPage: number) => {
                                 <>
                                     <div className="grid gap-4 sm:gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 animate-in fade-in-0 duration-300">
                                         {tasks.map((task) => {
-                                            const statusCfg = TASK_STATUS_CONFIG[task.status] ?? TASK_STATUS_CONFIG['backlog']
                                             return (
                                                 <div
                                                     key={task._id}
