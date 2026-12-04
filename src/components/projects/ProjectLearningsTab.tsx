@@ -95,6 +95,10 @@ export function ProjectLearningsTab({
       const data = await res.json()
 
       if (res.ok) {
+        if (page > data.totalPages && data.totalPages >= 1) {
+          setPage(data.totalPages)
+          return
+        }
         setLessons(data.lessons || [])
         setTotal(data.total || 0)
         setTotalPages(data.totalPages || 1)
@@ -178,8 +182,8 @@ export function ProjectLearningsTab({
             return l
           })
         )
+        fetchLessons()
       }
-      fetchLessons()
     },
     [fetchLessons]
   )

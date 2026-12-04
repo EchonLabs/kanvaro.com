@@ -3,6 +3,7 @@ import connectDB from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { Task } from '@/models/Task'
 import { Lesson } from '@/models/Lesson'
+import mongoose from 'mongoose'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
@@ -42,7 +43,22 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
       result.project.projectRoles?.some((role: any) => role.user?.toString() === userId)
     if (!canAccess) return NextResponse.json({ error: 'Access denied to project' }, { status: 403 })
 
-    return NextResponse.json({ success: true, data: categoriesFor(result.project) })
+    // Count lessons per category so the UI only asks about lessons when some use the category
+    const lessonCountRows = await Lesson.aggregate([
+      {
+        $match: {
+          project: new mongoose.Types.ObjectId(String(result.project._id)),
+          organization: new mongoose.Types.ObjectId(String(result.user.organization))
+        }
+      },
+      { $group: { _id: '$category', count: { $sum: 1 } } }
+    ])
+    const lessonCounts: Record<string, number> = {}
+    for (const row of lessonCountRows) {
+      if (row._id) lessonCounts[row._id] = row.count
+    }
+
+    return NextResponse.json({ success: true, data: categoriesFor(result.project), lessonCounts })
   } catch (error) {
     console.error('Get task categories error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

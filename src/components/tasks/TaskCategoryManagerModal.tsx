@@ -45,6 +45,7 @@ export default function TaskCategoryManagerModal({
   const [migrationKey, setMigrationKey] = useState('')
   const [lessonDeleteAction, setLessonDeleteAction] = useState<'migrate' | 'unassign'>('migrate')
   const [lessonMigrationKey, setLessonMigrationKey] = useState('')
+  const [lessonCounts, setLessonCounts] = useState<Record<string, number>>({})
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -67,6 +68,7 @@ export default function TaskCategoryManagerModal({
         throw new Error(data.error || 'Failed to load task categories')
       }
       setCategories(data.data)
+      setLessonCounts(data.lessonCounts || {})
       return data.data
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load task categories')
@@ -209,7 +211,7 @@ export default function TaskCategoryManagerModal({
   }
 
   const handleDelete = async () => {
-    if (!categoryToDelete || (deleteAction === 'migrate' && !migrationKey) || (lessonDeleteAction === 'migrate' && !lessonMigrationKey) || saving) return
+    if (!categoryToDelete || (deleteAction === 'migrate' && !migrationKey) || (hasLessonsToHandle && lessonDeleteAction === 'migrate' && !lessonMigrationKey) || saving) return
 
     setSaving(true)
     setError('')
@@ -221,8 +223,8 @@ export default function TaskCategoryManagerModal({
           key: categoryToDelete,
           action: deleteAction,
           ...(deleteAction === 'migrate' ? { targetKey: migrationKey } : {}),
-          lessonAction: lessonDeleteAction,
-          ...(lessonDeleteAction === 'migrate' ? { lessonTargetKey: lessonMigrationKey } : {})
+          lessonAction: hasLessonsToHandle ? lessonDeleteAction : 'unassign',
+          ...(hasLessonsToHandle && lessonDeleteAction === 'migrate' ? { lessonTargetKey: lessonMigrationKey } : {})
         })
       })
       const data = await response.json()
@@ -231,7 +233,7 @@ export default function TaskCategoryManagerModal({
       }
       const deletedKey = categoryToDelete
       const targetKey = deleteAction === 'migrate' ? migrationKey : undefined
-      const lessonTargetKey = lessonDeleteAction === 'migrate' ? lessonMigrationKey : undefined
+      const lessonTargetKey = hasLessonsToHandle && lessonDeleteAction === 'migrate' ? lessonMigrationKey : undefined
       setDeleteConfirmOpen(false)
       setCategoryToDelete(null)
       setDeleteAction('migrate')
@@ -251,6 +253,7 @@ export default function TaskCategoryManagerModal({
 
   const categoryBeingDeleted = categories.find(category => category.key === categoryToDelete)
   const destinationCategories = categories.filter(category => category.key !== categoryToDelete)
+  const hasLessonsToHandle = !!categoryToDelete && (lessonCounts[categoryToDelete] || 0) > 0
 
   return (
       <Dialog open={isOpen} onOpenChange={(open) => {
@@ -263,7 +266,7 @@ export default function TaskCategoryManagerModal({
             </DialogTitle>
             <DialogDescription className="text-[13px] text-[var(--apple-secondary-label)] mt-0.5">
               {deleteConfirmOpen
-                ? 'Choose whether to move or unassign tasks and lessons in this category.'
+                ? `Choose whether to move or unassign ${hasLessonsToHandle ? 'tasks and lessons' : 'tasks'} in this category.`
                 : 'Create, rename, or remove categories used to organize tasks in this project.'}
             </DialogDescription>
           </DialogHeader>
@@ -309,7 +312,8 @@ export default function TaskCategoryManagerModal({
                   )}
                 </div>
 
-                {/* Lessons section */}
+                {/* Lessons section (only when lessons use this category) */}
+                {hasLessonsToHandle && (
                 <div className="space-y-3 rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-[var(--apple-quaternary-fill)] p-4">
                   <div className="text-[13px] font-semibold text-[var(--apple-label)]">Lessons</div>
                   <div>
@@ -342,6 +346,7 @@ export default function TaskCategoryManagerModal({
                     </div>
                   )}
                 </div>
+                )}
 
                 {error && (
                   <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-system-red)] bg-[var(--apple-system-red)]/10 px-3 py-2 text-[13px] text-[var(--apple-system-red)]">
@@ -526,7 +531,7 @@ export default function TaskCategoryManagerModal({
                 type="button"
                 variant="destructive"
                 onClick={() => void handleDelete()}
-                disabled={saving || (deleteAction === 'migrate' && !migrationKey) || (lessonDeleteAction === 'migrate' && !lessonMigrationKey)}
+                disabled={saving || (deleteAction === 'migrate' && !migrationKey) || (hasLessonsToHandle && lessonDeleteAction === 'migrate' && !lessonMigrationKey)}
                 className="rounded-full px-6 h-10 text-[14px] font-medium"
               >
                 {saving ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Trash2 className="h-4 w-4 mr-1.5" />}

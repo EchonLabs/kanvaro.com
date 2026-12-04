@@ -3,9 +3,13 @@ import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import '@/models/registry'
 import { Lesson } from '@/models/Lesson'
+import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -42,15 +46,41 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       )
     }
 
-    const body = await req.json()
+    const project = await Project.findOne({
+      _id: existing.project,
+      organization: authResult.user.organization,
+      is_deleted: { $ne: true }
+    })
+      .select('_id settings.taskCategories')
+      .lean() as {
+      _id: unknown
+      settings?: { taskCategories?: Array<{ key?: string }> }
+    } | null
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    }
     const { category, impactLevel, context, rootCause, actionRecommendation } = body
 
-    if (
-      (category !== undefined && !String(category).trim()) ||
-      (context !== undefined && !String(context).trim()) ||
-      (actionRecommendation !== undefined && !String(actionRecommendation).trim())
-    ) {
-      return NextResponse.json({ error: 'Required fields cannot be empty' }, { status: 400 })
+    for (const field of ['category', 'context', 'actionRecommendation'] as const) {
+      if (body[field] !== undefined && !isNonEmptyString(body[field])) {
+        return NextResponse.json({ error: `${field} must be a non-empty string` }, { status: 400 })
+      }
+    }
+
+    if (rootCause != null && typeof rootCause !== 'string') {
+      return NextResponse.json({ error: 'rootCause must be a string' }, { status: 400 })
+    }
+
+    if (category !== undefined) {
+      const taskCategories = project.settings?.taskCategories || []
+      if (taskCategories.length > 0 && !taskCategories.some((c) => c.key === category.trim())) {
+        return NextResponse.json({ error: 'Select a valid task category for this project' }, { status: 400 })
+      }
     }
 
     const updateData: any = {
@@ -117,6 +147,15 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
         { error: 'Only project managers and admins can delete lessons' },
         { status: 403 }
       )
+    }
+
+    const project = await Project.findOne({
+      _id: existing.project,
+      organization: authResult.user.organization,
+      is_deleted: { $ne: true }
+    }).select('_id').lean()
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
     }
 
     const deleted = await Lesson.findOneAndDelete({

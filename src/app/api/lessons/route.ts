@@ -3,11 +3,15 @@ import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import '@/models/registry'
 import { Lesson } from '@/models/Lesson'
+import { Counter } from '@/models/Counter'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0
 
 export async function GET(req: NextRequest) {
   try {
@@ -43,9 +47,10 @@ export async function GET(req: NextRequest) {
     }
 
     const search = searchParams.get('search')?.trim() || ''
-    const page = Math.max(1, Number.parseInt(searchParams.get('page') || '1', 10))
-    const limit = Math.max(1, Math.min(100, Number.parseInt(searchParams.get('limit') || '10', 10)))
-
+    const page = Math.max(1, Number.parseInt(searchParams.get('page') || '1', 10) || 1)
+    const parsedLimit = Number.parseInt(searchParams.get('limit') || '10', 10)
+    const limit = Number.isNaN(parsedLimit) ? 10 : Math.max(1, Math.min(100, parsedLimit))
+    
     const query: any = { project: projectId, organization: authResult.user.organization }
 
     if (search) {
@@ -145,15 +150,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: authResult.error }, { status: authResult.status })
     }
 
-    const body = await req.json()
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    }
     const { projectId, category, impactLevel, context, rootCause, actionRecommendation } = body
 
-    if (!projectId || !category?.trim() || !context?.trim() || !actionRecommendation?.trim()) {
+    if (
+      !isNonEmptyString(projectId) ||
+      !isNonEmptyString(category) ||
+      !isNonEmptyString(context) ||
+      !isNonEmptyString(actionRecommendation)
+    ) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+
+    if (rootCause != null && typeof rootCause !== 'string') {
+      return NextResponse.json({ error: 'rootCause must be a string' }, { status: 400 })
     }
 
     if (!mongoose.Types.ObjectId.isValid(projectId)) {
       return NextResponse.json({ error: 'Invalid project ID' }, { status: 400 })
+    }
+
+    const canManage = await PermissionService.hasPermission(
+      authResult.user.id,
+      Permission.PROJECT_UPDATE,
+      projectId
+    )
+    if (!canManage) {
+      return NextResponse.json(
+        { error: 'Only project managers and admins can create lessons' },
+        { status: 403 }
+      )
     }
 
     const project = await Project.findOne({
@@ -175,21 +204,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Select a valid task category for this project' }, { status: 400 })
     }
 
-    const canManage = await PermissionService.hasPermission(
-      authResult.user.id,
-      Permission.PROJECT_UPDATE,
-      projectId
+    // Atomically assign the next sequential lessonNumber for this project.
+    const counterFilter = {
+      scope: 'lesson',
+      project: projectId,
+      organization: authResult.user.organization
+    }
+    let lessonCounter = await Counter.findOneAndUpdate(
+      counterFilter,
+      { $inc: { seq: 1 }, $set: { updatedAt: new Date() } },
+      { new: true }
     )
-    if (!canManage) {
-      return NextResponse.json(
-        { error: 'Only project managers and admins can create lessons' },
-        { status: 403 }
+    if (!lessonCounter) {
+      // First use for this project: seed from existing lessons so numbers continue, never restart
+      const latestLesson = await Lesson.findOne({ project: projectId }).sort({ lessonNumber: -1 }).select('lessonNumber').lean() as any
+      try {
+        await Counter.updateOne(
+          counterFilter,
+          { $setOnInsert: { seq: latestLesson?.lessonNumber || 0, updatedAt: new Date() } },
+          { upsert: true }
+        )
+      } catch (seedError: any) {
+        // Another request seeded it first (unique index collision) - safe to continue
+        if (seedError?.code !== 11000) throw seedError
+      }
+      lessonCounter = await Counter.findOneAndUpdate(
+        counterFilter,
+        { $inc: { seq: 1 }, $set: { updatedAt: new Date() } },
+        { new: true }
       )
     }
-
-    // Determine sequential lessonNumber for this project
-    const latestLesson = await Lesson.findOne({ project: projectId }).sort({ lessonNumber: -1 }).select('lessonNumber').lean() as any
-    const nextNumber = latestLesson?.lessonNumber ? latestLesson.lessonNumber + 1 : 1
+    const nextNumber = lessonCounter!.seq
 
     const lesson = await Lesson.create({
       project: projectId,
