@@ -1,3 +1,37 @@
+# [1.54.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.53.0...v1.54.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* block self-approval and keep the original error on failed approvals ([24642e7](https://github.com/EchonLabs/kanvaro.com/commit/24642e77d9b704016cc9173891920320c3a72a87))
+* limit allocation history to own rejected requests and bound its paging ([4594974](https://github.com/EchonLabs/kanvaro.com/commit/45949749b46dfde7c6bb7d61640afa6364c0f4dd))
+* **resource-allocation:** drop the doubled padding, keep pinned columns opaque and match the sheet header to the design ([70d2661](https://github.com/EchonLabs/kanvaro.com/commit/70d2661df0ffd2983ff53d1c4eb452ad545e1a58))
+* **resource-allocation:** enforce the PM increase rule in the manage modal and refresh stale approvals ([490b21c](https://github.com/EchonLabs/kanvaro.com/commit/490b21cd644bbf8c4238558fbbbc03e6dd51ae83))
+* **resource-allocation:** let history search match the reason for a change ([6b90484](https://github.com/EchonLabs/kanvaro.com/commit/6b904849a2243a43a0c2310b3e7e00408dd8b50c))
+* **resource-allocation:** list every custom role in the role summary, keep rejection notes in history and ask for a member when none is chosen ([f93d860](https://github.com/EchonLabs/kanvaro.com/commit/f93d86058e3493a6ff2ffd120866ddec68477316))
+* **resource-allocation:** name inactive projects, surface orphaned requests and neutralise CSV formulas ([6a8883d](https://github.com/EchonLabs/kanvaro.com/commit/6a8883d92266db66ac67d5646bc026351df6df53))
+* **resource-allocation:** show member photos in the manage modal and let sheet header labels wrap ([aced4a6](https://github.com/EchonLabs/kanvaro.com/commit/aced4a602652560abdf5ff61de6b1974394129f8))
+* **resource-allocation:** show the member's photo in the review and approval headers and describe request dialogs while loading ([afdcc3d](https://github.com/EchonLabs/kanvaro.com/commit/afdcc3d95c0a01004a6ce855e42bc403a9b2fda2))
+* review only changed people, show rejection notes and keep the sidebar lit on the allocate page ([776a57e](https://github.com/EchonLabs/kanvaro.com/commit/776a57e35f83e0aa85e0c5ba07afe58798aa4f1b))
+* stop history paging at the server window ([f1036ee](https://github.com/EchonLabs/kanvaro.com/commit/f1036ee110f5c7e98b214978312bf055b7d52759))
+
+
+### Features
+
+* **resource-allocation:** add allocate resource wizard ([26c7dea](https://github.com/EchonLabs/kanvaro.com/commit/26c7dead500e294d07ab1b929ba2304d6d539eb7))
+* **resource-allocation:** add allocation overview page and sidebar entry ([63c0a83](https://github.com/EchonLabs/kanvaro.com/commit/63c0a83e474395229035f6e4619462ca16744c8a))
+* **resource-allocation:** add allocation, request and history models ([058bdc1](https://github.com/EchonLabs/kanvaro.com/commit/058bdc1a675d2202c45d4b4bdf4b32e38d63477a))
+* **resource-allocation:** add approval modal, request view and history tab ([079371c](https://github.com/EchonLabs/kanvaro.com/commit/079371ca2c3e58982f8c14d91873bae87b37c94a))
+* **resource-allocation:** add direct allocation changes with history and team sync ([c48822f](https://github.com/EchonLabs/kanvaro.com/commit/c48822fe8bb6a6671ea7db35fc81a4c55a64d1eb))
+* **resource-allocation:** add manage allocation modal with review step ([267c459](https://github.com/EchonLabs/kanvaro.com/commit/267c4592ac9a5eed74a31263c7db6ff2b3f73609))
+* **resource-allocation:** add permissions and role grants ([5de5158](https://github.com/EchonLabs/kanvaro.com/commit/5de5158a36440eb6bae9f30d332be75a5bc0531c))
+* **resource-allocation:** add PM request and HR approval workflow ([772242b](https://github.com/EchonLabs/kanvaro.com/commit/772242b666ee21322c8f32eaac0c20667b4d736a))
+* **resource-allocation:** add resource allocation API routes ([296b577](https://github.com/EchonLabs/kanvaro.com/commit/296b577c497fcea39c584106873e40a8c42b9e5d))
+* **resource-allocation:** add sheet, history and CSV read models ([505b710](https://github.com/EchonLabs/kanvaro.com/commit/505b710e967f3a5d47e300297ab32af5d4194f4a))
+* **resource-allocation:** add workload rules and error catalogue ([9ce5f4d](https://github.com/EchonLabs/kanvaro.com/commit/9ce5f4d2b78fb07364a4e154e4574bf81558f8c9))
+* **resource-allocation:** redesign the allocate wizard to match the design, with several employees at once ([9871e64](https://github.com/EchonLabs/kanvaro.com/commit/9871e64fc3b0b4ee37a2d877bacd9a36c7d42e76))
+* **resource-allocation:** show allocation on team members and add threshold setting ([0f8f3e1](https://github.com/EchonLabs/kanvaro.com/commit/0f8f3e110277724b680ee0116e5c6fd2d93b6032))
+
 # [1.53.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.52.0...v1.53.0) (2026-11-30)
 
 
