@@ -1,0 +1,7 @@
+# Known fake values flagged by gitleaks (task 8.4). Use with:
+#   gitleaks git . --log-opts="--all -- mcp-server" --gitleaks-ignore-path mcp-server/.gitleaksignore
+#
+# test/log.test.ts: a made-up JWT (its "signature" is the text "signature-value-here") that the log
+# test uses to prove tokens are redacted. Marked `gitleaks:allow` in the file since; this line
+# covers the commit that added it.
+2406b3eee9d46941ace63edeec84a3a5b9d2fef2:mcp-server/test/log.test.ts:jwt:5
