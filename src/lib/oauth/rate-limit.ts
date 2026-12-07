@@ -1,7 +1,14 @@
 import net from 'node:net'
 import { NextRequest } from 'next/server'
-import { OAuthConfigError } from './config'
+import {
+  DEFAULT_EXCHANGE_RATE_LIMIT,
+  getExchangeRateLimitMax,
+  getTrustedProxyHops,
+  validateOAuthRateLimitConfig,
+} from './rate-limit-config'
 import { OAuthError } from './service'
+
+export { validateOAuthRateLimitConfig }
 
 export type OAuthRateLimitScope =
   | 'authorize'
@@ -21,16 +28,15 @@ export interface RateLimitResult {
   retryAfterSec: number
 }
 
-export const OAUTH_RATE_LIMITS: Record<OAuthRateLimitScope, RateLimitConfig> = {
+const DEFAULT_OAUTH_RATE_LIMITS: Record<OAuthRateLimitScope, RateLimitConfig> = {
   authorize: { windowMs: 60_000, max: 30 },
   token: { windowMs: 60_000, max: 20 },
-  exchange: { windowMs: 60_000, max: 120 },
+  exchange: { windowMs: 60_000, max: DEFAULT_EXCHANGE_RATE_LIMIT },
   revoke: { windowMs: 60_000, max: 20 },
   clientAuthFailure: { windowMs: 60_000, max: 10 },
 }
 
-const DEFAULT_TRUSTED_PROXY_HOPS = 1
-const MAX_RATE_LIMIT_BUCKETS = 10_000
+export const MAX_RATE_LIMIT_BUCKETS = 10_000
 const MAX_IP_LENGTH = 128
 const UNKNOWN_IP_WARN_INTERVAL_MS = 60_000
 
@@ -42,17 +48,15 @@ const buckets: Record<OAuthRateLimitScope, Map<string, number[]>> = {
   clientAuthFailure: new Map(),
 }
 
-let lastUnknownIpWarnAtMs = 0
+let lastUnknownIpSeenWarnAtMs: Partial<Record<OAuthRateLimitScope, number>> = {}
+let lastUnknownIpBlockedWarnAtMs: Partial<Record<OAuthRateLimitScope, number>> = {}
 
-function getTrustedProxyHops(): number {
-  const raw = process.env.OAUTH_TRUSTED_PROXY_HOPS?.trim()
-  if (!raw) {
-    return DEFAULT_TRUSTED_PROXY_HOPS
+export function getRateLimitConfig(scope: OAuthRateLimitScope): RateLimitConfig {
+  const base = DEFAULT_OAUTH_RATE_LIMITS[scope]
+  if (scope === 'exchange') {
+    return { windowMs: base.windowMs, max: getExchangeRateLimitMax() }
   }
-  if (!/^\d+$/.test(raw) || Number(raw) > 10) {
-    throw new OAuthConfigError('OAUTH_TRUSTED_PROXY_HOPS must be a whole number from 0 to 10')
-  }
-  return Number(raw)
+  return base
 }
 
 function toIpv6Prefix(canonical: string): string {
@@ -123,8 +127,12 @@ export function getClientIp(request: NextRequest): string {
 
 function pruneTimestamps(timestamps: number[], windowMs: number, nowMs: number): void {
   const cutoff = nowMs - windowMs
-  while (timestamps.length > 0 && timestamps[0] <= cutoff) {
-    timestamps.shift()
+  let expiredCount = 0
+  while (expiredCount < timestamps.length && timestamps[expiredCount] <= cutoff) {
+    expiredCount++
+  }
+  if (expiredCount > 0) {
+    timestamps.splice(0, expiredCount)
   }
 }
 
@@ -134,7 +142,7 @@ function evictIfFull(scope: OAuthRateLimitScope, nowMs: number): void {
     return
   }
 
-  const windowMs = OAUTH_RATE_LIMITS[scope].windowMs
+  const windowMs = getRateLimitConfig(scope).windowMs
   map.forEach((timestamps, key) => {
     pruneTimestamps(timestamps, windowMs, nowMs)
     if (timestamps.length === 0) {
@@ -150,12 +158,35 @@ function evictIfFull(scope: OAuthRateLimitScope, nowMs: number): void {
   }
 }
 
-function maybeWarnUnknownIpBlocked(scope: OAuthRateLimitScope, clientIp: string, nowMs: number): void {
-  if (clientIp === 'unknown' && nowMs - lastUnknownIpWarnAtMs >= UNKNOWN_IP_WARN_INTERVAL_MS) {
-    lastUnknownIpWarnAtMs = nowMs
+function maybeWarnUnknownIpSeen(scope: OAuthRateLimitScope, clientIp: string, nowMs: number): void {
+  if (clientIp !== 'unknown' || scope === 'exchange') {
+    return
+  }
+  const lastAt = lastUnknownIpSeenWarnAtMs[scope]
+  if (lastAt === undefined || nowMs - lastAt >= UNKNOWN_IP_WARN_INTERVAL_MS) {
+    lastUnknownIpSeenWarnAtMs[scope] = nowMs
     console.warn(
-      `OAuth rate limit reached for 'unknown' client IP on scope '${scope}'; check reverse-proxy headers`
+      `OAuth request received with 'unknown' client IP on scope '${scope}'; check reverse-proxy headers and OAUTH_TRUSTED_PROXY_HOPS`
     )
+  }
+}
+
+function maybeWarnUnknownIpBlocked(scope: OAuthRateLimitScope, clientIp: string, nowMs: number): void {
+  if (scope !== 'exchange' && clientIp !== 'unknown') {
+    return
+  }
+  const lastAt = lastUnknownIpBlockedWarnAtMs[scope]
+  if (lastAt === undefined || nowMs - lastAt >= UNKNOWN_IP_WARN_INTERVAL_MS) {
+    lastUnknownIpBlockedWarnAtMs[scope] = nowMs
+    if (scope === 'exchange') {
+      console.warn(
+        "OAuth rate limit reached on scope 'exchange'; consider raising OAUTH_EXCHANGE_RATE_LIMIT if active MCP user count exceeded the limit"
+      )
+    } else {
+      console.warn(
+        `OAuth rate limit reached for 'unknown' client IP on scope '${scope}'; check reverse-proxy headers and OAUTH_TRUSTED_PROXY_HOPS`
+      )
+    }
   }
 }
 
@@ -173,7 +204,7 @@ export function peekOAuthRateLimit(
   clientIp: string,
   nowMs = Date.now()
 ): RateLimitResult {
-  const config = OAUTH_RATE_LIMITS[scope]
+  const config = getRateLimitConfig(scope)
   const map = buckets[scope]
   const timestamps = map.get(clientIp)
 
@@ -211,7 +242,9 @@ export function consumeOAuthRateLimit(
   clientIp: string,
   nowMs = Date.now()
 ): RateLimitResult {
-  const config = OAUTH_RATE_LIMITS[scope]
+  maybeWarnUnknownIpSeen(scope, clientIp, nowMs)
+
+  const config = getRateLimitConfig(scope)
   const map = buckets[scope]
   let timestamps = map.get(clientIp)
 
@@ -268,5 +301,6 @@ export function resetOAuthRateLimitsForTests(): void {
   for (const map of Object.values(buckets)) {
     map.clear()
   }
-  lastUnknownIpWarnAtMs = 0
+  lastUnknownIpSeenWarnAtMs = {}
+  lastUnknownIpBlockedWarnAtMs = {}
 }

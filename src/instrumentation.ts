@@ -7,6 +7,10 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
   if (process.env.NEXT_PHASE === 'phase-production-build') return
 
+  // Fail fast at boot if optional OAuth rate-limit env vars are malformed.
+  const { validateOAuthRateLimitConfig } = await import('@/lib/oauth/rate-limit-config')
+  validateOAuthRateLimitConfig()
+
   // Background cron jobs (task deadlines, timers, event reminders, cleanup).
   const { initCronScheduler } = await import('@/lib/cron-scheduler')
   initCronScheduler()
