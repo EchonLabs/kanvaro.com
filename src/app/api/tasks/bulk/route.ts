@@ -6,8 +6,10 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { invalidateCache } from '@/lib/redis'
 import { CompletionService } from '@/lib/completion-service'
+import mongoose from 'mongoose'
 import { Sprint } from '@/models/Sprint'
 import { syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
 
 function scheduleTaskCacheInvalidation(projectIds: string[], organizationId: string) {
   // Best-effort cache invalidation: do not block the API response.
@@ -109,7 +111,7 @@ export async function POST(request: NextRequest) {
     let result
 
     switch (action) {
-      case 'update':
+      case 'update': {
         if (!updates || typeof updates !== 'object') {
           return NextResponse.json(
             { success: false, error: 'Updates are required for update action and must be an object' },
@@ -125,17 +127,80 @@ export async function POST(request: NextRequest) {
           )
         }
 
+        const hasSprintUpdate = Object.prototype.hasOwnProperty.call(updates, 'sprint')
+        let targetSprintId: string | null = null
+
+        if (hasSprintUpdate && updates.sprint !== null && updates.sprint !== undefined) {
+          if (typeof updates.sprint !== 'string' || !mongoose.Types.ObjectId.isValid(updates.sprint)) {
+            return NextResponse.json(
+              { success: false, error: 'Invalid sprint ID' },
+              { status: 400 }
+            )
+          }
+
+          const targetSprint = (await Sprint.findOne({
+            _id: updates.sprint,
+            organization: organizationId
+          })
+            .select('_id project status')
+            .lean()) as { _id: mongoose.Types.ObjectId; project?: mongoose.Types.ObjectId; status?: string } | null
+
+          if (!targetSprint) {
+            return NextResponse.json(
+              { success: false, error: 'Target sprint not found' },
+              { status: 400 }
+            )
+          }
+
+          if (targetSprint.status === 'completed' || targetSprint.status === 'cancelled') {
+            return NextResponse.json(
+              { success: false, error: 'Cannot move tasks to a completed or cancelled sprint' },
+              { status: 400 }
+            )
+          }
+
+          const targetSprintProjectId = toIdString(targetSprint.project)
+          const hasMismatchedProject = tasks.some((t) => toIdString(t.project) !== targetSprintProjectId)
+          if (!targetSprintProjectId || hasMismatchedProject) {
+            return NextResponse.json(
+              { success: false, error: 'Target sprint does not belong to the selected tasks\' project' },
+              { status: 400 }
+            )
+          }
+
+          targetSprintId = toIdString(targetSprint._id)
+        }
+
+        // Capture previous sprints before $set
+        const tasksByOldSprint = new Map<string, mongoose.Types.ObjectId[]>()
+        if (hasSprintUpdate) {
+          for (const task of tasks) {
+            const oldSprintId = toIdString(task.sprint)
+            if (!oldSprintId || oldSprintId === targetSprintId) continue
+            const list = tasksByOldSprint.get(oldSprintId) ?? []
+            list.push(task._id)
+            tasksByOldSprint.set(oldSprintId, list)
+          }
+        }
+
         result = await Task.updateMany(
           { _id: { $in: validTaskIds }, organization: organizationId },
           { $set: updates }
         )
 
-        // Bulk move to sprint / bulk reassign: add assignees to the sprint team
-        if (updates.sprint || updates.assignedTo || updates.subtasks) {
-          if (updates.sprint) {
-            await Sprint.findByIdAndUpdate(updates.sprint, {
-              $addToSet: { tasks: { $each: validTaskIds } }
-            }).catch(err => console.error('Failed to add tasks to sprint in bulk update:', err))
+        for (const [oldSprintId, movedTaskIds] of Array.from(tasksByOldSprint.entries())) {
+          await Sprint.updateOne(
+            { _id: oldSprintId, organization: organizationId },
+            { $pull: { tasks: { $in: movedTaskIds } } }
+          ).catch(err => console.error('Failed to remove tasks from previous sprint in bulk update:', err))
+        }
+
+        if (targetSprintId || updates.assignedTo || updates.subtasks) {
+          if (targetSprintId) {
+            await Sprint.updateOne(
+              { _id: targetSprintId, organization: organizationId, status: { $nin: ['completed', 'cancelled'] } },
+              { $addToSet: { tasks: { $each: validTaskIds.map(id => new mongoose.Types.ObjectId(id)) } } }
+            ).catch(err => console.error('Failed to add tasks to sprint in bulk update:', err))
           }
           await syncSprintTeamFromTasks(validTaskIds).catch(err =>
             console.error('Failed to sync sprint team after bulk update:', err)
@@ -160,6 +225,7 @@ export async function POST(request: NextRequest) {
         scheduleTaskCacheInvalidation(projectIds, organizationId)
 
         break
+      }
 
       case 'delete':
         result = await Task.deleteMany({ _id: { $in: validTaskIds }, organization: organizationId })

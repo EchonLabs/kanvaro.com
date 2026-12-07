@@ -2,24 +2,45 @@ import mongoose from 'mongoose'
 import { Sprint } from '@/models/Sprint'
 import { Standup } from '@/models/Standup'
 import { Task } from '@/models/Task'
-
-const idOf = (value: any): string | undefined => {
-  if (!value) return undefined
-  if (typeof value === 'string') return value
-  if (typeof value === 'object' && value._id) return value._id.toString()
-  return value.toString()
-}
+import { toIdString } from '@/lib/utils'
 
 /** Extracts unique assignee IDs from a task including its subtasks. */
 function assigneeIdsOfTask(task: any): string[] {
-  const ids: Array<string | undefined> = (task?.assignedTo ?? []).map((entry: any) => idOf(entry?.user ?? entry))
+  const ids: string[] = (task?.assignedTo ?? []).map((entry: any) => toIdString(entry?.user ?? entry))
   for (const subtask of task?.subtasks ?? []) {
-    ids.push(idOf(subtask?.assignedTo))
+    ids.push(toIdString(subtask?.assignedTo))
     for (const nested of subtask?.subtasks ?? []) {
-      ids.push(idOf(nested?.assignedTo))
+      ids.push(toIdString(nested?.assignedTo))
     }
   }
-  return ids.filter((id): id is string => !!id && mongoose.Types.ObjectId.isValid(id))
+  return ids.filter((id) => Boolean(id) && mongoose.Types.ObjectId.isValid(id))
+}
+
+/** Adds members to an active Sprint's teamMembers and upcoming standups. */
+export async function syncSprintTeamMembers(
+  sprintId: string,
+  memberIds: Array<string | mongoose.Types.ObjectId>
+): Promise<void> {
+  if (!sprintId || !mongoose.Types.ObjectId.isValid(sprintId)) return
+
+  const validMemberIds = Array.from(
+    new Set(memberIds.map((id) => toIdString(id)).filter((id) => Boolean(id) && mongoose.Types.ObjectId.isValid(id)))
+  ).map((id) => new mongoose.Types.ObjectId(id))
+
+  if (validMemberIds.length === 0) return
+
+  const result = await Sprint.updateOne(
+    { _id: sprintId, status: { $nin: ['completed', 'cancelled'] } },
+    { $addToSet: { teamMembers: { $each: validMemberIds } } }
+  )
+
+  // Skip completed/cancelled sprints; matchedCount repairs missed standups
+  if (result.matchedCount > 0) {
+    await Standup.updateMany(
+      { sprint: sprintId, status: { $in: ['Scheduled', 'Ready'] } },
+      { $addToSet: { expectedAttendees: { $each: validMemberIds } } }
+    )
+  }
 }
 
 /**
@@ -34,7 +55,7 @@ export async function syncSprintTeamFromTasks(taskIds: Array<string | mongoose.T
 
   const assigneesBySprint = new Map<string, Set<string>>()
   for (const task of tasks) {
-    const sprintId = idOf(task.sprint)
+    const sprintId = toIdString(task.sprint)
     if (!sprintId) continue
     const set = assigneesBySprint.get(sprintId) ?? new Set<string>()
     assigneeIdsOfTask(task).forEach((id) => set.add(id))
@@ -43,19 +64,6 @@ export async function syncSprintTeamFromTasks(taskIds: Array<string | mongoose.T
 
   for (const [sprintId, assignees] of Array.from(assigneesBySprint.entries())) {
     if (assignees.size === 0) continue
-    const memberIds = Array.from(assignees).map((id) => new mongoose.Types.ObjectId(id))
-
-    const result = await Sprint.updateOne(
-      { _id: sprintId, status: { $nin: ['completed', 'cancelled'] } },
-      { $addToSet: { teamMembers: { $each: memberIds } } }
-    )
-
-    // Add new members to upcoming standups that haven't started yet
-    if (result.modifiedCount > 0) {
-      await Standup.updateMany(
-        { sprint: sprintId, status: { $in: ['Scheduled', 'Ready'] } },
-        { $addToSet: { expectedAttendees: { $each: memberIds } } }
-      )
-    }
+    await syncSprintTeamMembers(sprintId, Array.from(assignees))
   }
 }

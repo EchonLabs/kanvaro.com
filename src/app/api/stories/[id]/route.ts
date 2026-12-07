@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import connectDB from '@/lib/db-config'
 import { Story } from '@/models/Story'
-import { Epic } from '@/models/Epic'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { Sprint } from '@/models/Sprint'
-import { Standup } from '@/models/Standup'
+import { syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
 import mongoose from 'mongoose'
 
 export async function GET(
@@ -122,7 +122,6 @@ export async function PUT(
 
     const { user } = authResult
     const userId = user.id
-    const organizationId = user.organization
     const storyId = params.id
 
     const updateData = await request.json()
@@ -186,33 +185,39 @@ export async function PUT(
       })
     }
 
-    // Sync story assignee into sprint team and upcoming standups if story is in a sprint
-    if (story?.sprint && story?.assignedTo) {
-      const sprintIdStr = (typeof story.sprint === 'object' && story.sprint !== null && '_id' in story.sprint)
-        ? String(story.sprint._id)
-        : String(story.sprint)
-      const assigneeIdStr = (typeof story.assignedTo === 'object' && story.assignedTo !== null && '_id' in story.assignedTo)
-        ? String(story.assignedTo._id)
-        : String(story.assignedTo)
+    // Sync sprint stories and assignee when sprint or assignedTo changed
+    const hasSprintUpdate = Object.prototype.hasOwnProperty.call(updateData, 'sprint')
+    const hasAssigneeUpdate = Object.prototype.hasOwnProperty.call(updateData, 'assignedTo')
 
-      if (sprintIdStr && assigneeIdStr && mongoose.Types.ObjectId.isValid(assigneeIdStr)) {
-        const memberObjectId = new mongoose.Types.ObjectId(assigneeIdStr)
-        Sprint.updateOne(
-          { _id: sprintIdStr, status: { $nin: ['completed', 'cancelled'] } },
-          { 
-            $addToSet: { 
-              teamMembers: memberObjectId,
-              stories: new mongoose.Types.ObjectId(storyId)
-            } 
-          }
-        ).then(res => {
-          if (res.modifiedCount > 0) {
-            return Standup.updateMany(
-              { sprint: sprintIdStr, status: { $in: ['Scheduled', 'Ready'] } },
-              { $addToSet: { expectedAttendees: memberObjectId } }
-            )
-          }
-        }).catch(err => console.error('Failed to sync story assignee to sprint:', err))
+    if (hasSprintUpdate || hasAssigneeUpdate) {
+      const previousSprintId = toIdString(existingStory.sprint)
+      const nextSprintId = toIdString(story?.sprint)
+
+      if (hasSprintUpdate && previousSprintId !== nextSprintId && mongoose.Types.ObjectId.isValid(storyId)) {
+        const storyObjectId = new mongoose.Types.ObjectId(storyId)
+
+        if (previousSprintId && mongoose.Types.ObjectId.isValid(previousSprintId)) {
+          await Sprint.updateOne(
+            { _id: previousSprintId },
+            { $pull: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to remove story from previous sprint:', err))
+        }
+
+        if (nextSprintId && mongoose.Types.ObjectId.isValid(nextSprintId)) {
+          await Sprint.updateOne(
+            { _id: nextSprintId, status: { $nin: ['completed', 'cancelled'] } },
+            { $addToSet: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to add story to sprint:', err))
+        }
+      }
+
+      if (nextSprintId && story?.assignedTo) {
+        const assigneeId = toIdString(story.assignedTo)
+        if (assigneeId) {
+          await syncSprintTeamMembers(nextSprintId, [assigneeId]).catch(err =>
+            console.error('Failed to sync story assignee to sprint:', err)
+          )
+        }
       }
     }
 
@@ -248,7 +253,6 @@ export async function DELETE(
 
     const { user } = authResult
     const userId = user.id
-    const organizationId = user.organization
     const storyId = params.id
 
     const story = await Story.findById(storyId)
