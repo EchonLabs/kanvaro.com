@@ -86,6 +86,7 @@ import { PUT as updateBudget } from '@/app/api/budget/[id]/route'
 import { POST as createBurnRate } from '@/app/api/burn-rate/route'
 import { POST as createExpense } from '@/app/api/projects/[id]/expenses/route'
 import { DELETE as removeMember } from '@/app/api/members/route'
+import { POST as inviteMember } from '@/app/api/members/invite/route'
 import { POST as addComment } from '@/app/api/tasks/[id]/comments/route'
 import { PUT as putStandupSettings } from '@/app/api/projects/[id]/standup-settings/route'
 import { PUT as putCalendar } from '@/app/api/projects/[id]/working-calendar/route'
@@ -631,6 +632,26 @@ describe('MCP findings: remaining route fixes', () => {
       const saved: any = await User.findById(member._id).lean()
       expect(saved).toBeTruthy()
       expect(saved.isActive).toBe(false)
+    })
+
+    it('inviting a removed member again points to reactivation instead of a generic "already exists"', async () => {
+      const member = await User.create({
+        firstName: 'Gone', lastName: 'Soon', email: 'gone@example.test', password: 'hashed',
+        role: 'team_member', organization: mockOrg, isActive: true
+      })
+      as('admin')
+      expect((await removeMember(req('DELETE', undefined, `http://localhost/api/members?memberId=${member._id}`))).status).toBe(200)
+      const res = await inviteMember(req('POST', { email: 'gone@example.test', role: 'team_member' }))
+      expect(res.status).toBe(400)
+      const body = await res.json()
+      expect(body.code).toBe('USER_INACTIVE')
+      expect(body.error).toMatch(/Reactivate/)
+      // an active member keeps the plain message
+      const active = await inviteMember(req('POST', { email: 'me@example.test', role: 'team_member' }))
+      expect(active.status).toBe(400)
+      expect((await active.json()).error).toBe('User already exists in this organization')
+      // nothing was reactivated or invited
+      expect(((await User.findById(member._id).lean()) as any).isActive).toBe(false)
     })
   })
 
