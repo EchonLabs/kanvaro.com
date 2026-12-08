@@ -1,3 +1,12 @@
+## [1.54.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.1...v1.54.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* close poker rounds when their sprint ends or planning completes ([ff5f079](https://github.com/EchonLabs/kanvaro.com/commit/ff5f079a9f0e37f35c751af81827b1beedffd8fd))
+* merge main and keep task dependency scheduling with poker round cleanup ([10aa22b](https://github.com/EchonLabs/kanvaro.com/commit/10aa22bd3d836c2937396f57a7ac0872142afa59))
+* stop poker invites for rounds that can no longer finish ([327e6bd](https://github.com/EchonLabs/kanvaro.com/commit/327e6bde2a8c85cb490cc1da0e4e36b135b0cb66))
+
 ## [1.54.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.0...v1.54.1) (2026-12-08)
 
 
