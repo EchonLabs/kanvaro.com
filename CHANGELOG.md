@@ -1,3 +1,14 @@
+## [1.55.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.0...v1.55.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review comments on sprint sync, bulk task moves, and member picker ([70a2c9c](https://github.com/EchonLabs/kanvaro.com/commit/70a2c9ca856644d15a0f3a672a3f5b0ba67aaaed))
+* align Step 4 Add Team Member picker and button with ProjectTeamTab ([980e50d](https://github.com/EchonLabs/kanvaro.com/commit/980e50d654205b705202b76c044d09f263d53baf))
+* scope sprint team sync and sprint validation to caller organization ([e55d109](https://github.com/EchonLabs/kanvaro.com/commit/e55d109c78adbc87c75a00fc4f20c264f7451999))
+* sync story assignees to sprint and push task IDs on bulk move ([a178203](https://github.com/EchonLabs/kanvaro.com/commit/a17820387bed84c179b947538201bd187f459bb8))
+* sync task assignees to sprint teamMembers and standups ([29d3614](https://github.com/EchonLabs/kanvaro.com/commit/29d3614da2335d394780937e34b8f442f54f3512))
+
 # [1.55.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.2...v1.55.0) (2026-12-08)
 
 
