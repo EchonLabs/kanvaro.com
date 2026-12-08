@@ -1,11 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server'
 import connectDB from '@/lib/db-config'
 import { Story } from '@/models/Story'
-import { Epic } from '@/models/Epic'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { Sprint } from '@/models/Sprint'
+import { isSprintInOrgProject, syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { User } from '@/models/User'
+import { toIdString } from '@/lib/utils'
+import mongoose from 'mongoose'
+
+/** Validates changed sprint (org + project) and assignee (org) before writing. */
+async function validateStorySprintScope(
+  updateData: any,
+  existingStory: any,
+  organizationId: string | mongoose.Types.ObjectId
+): Promise<string | null> {
+  if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(existingStory.sprint)) {
+    const sprintProjectId = toIdString(updateData.project) || toIdString(existingStory.project)
+    if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
+      return 'Sprint not found in this story\'s project'
+    }
+  }
+
+  if (updateData.assignedTo && toIdString(updateData.assignedTo) !== toIdString(existingStory.assignedTo)) {
+    const assigneeId = toIdString(updateData.assignedTo)
+    const assigneeInOrg = mongoose.Types.ObjectId.isValid(assigneeId) &&
+      await User.exists({ _id: assigneeId, organization: organizationId })
+    if (!assigneeInOrg) {
+      return 'Assignee not found in this organization'
+    }
+  }
+
+  return null
+}
 
 export async function GET(
   request: NextRequest,
@@ -119,7 +148,6 @@ export async function PUT(
 
     const { user } = authResult
     const userId = user.id
-    const organizationId = user.organization
     const storyId = params.id
 
     const updateData = await request.json()
@@ -147,6 +175,13 @@ export async function PUT(
         { error: 'You do not have permission to edit this story' },
         { status: 403 }
       )
+    }
+
+    const organizationId = user.organization
+
+    const scopeError = await validateStorySprintScope(updateData, existingStory, organizationId)
+    if (scopeError) {
+      return NextResponse.json({ error: scopeError }, { status: 400 })
     }
 
     const story: any = await Story.findByIdAndUpdate(
@@ -183,6 +218,42 @@ export async function PUT(
       })
     }
 
+    // Sync sprint stories and assignee when sprint or assignedTo changed
+    const hasSprintUpdate = Object.prototype.hasOwnProperty.call(updateData, 'sprint')
+    const hasAssigneeUpdate = Object.prototype.hasOwnProperty.call(updateData, 'assignedTo')
+
+    if (hasSprintUpdate || hasAssigneeUpdate) {
+      const previousSprintId = toIdString(existingStory.sprint)
+      const nextSprintId = toIdString(story?.sprint)
+
+      if (hasSprintUpdate && previousSprintId !== nextSprintId && mongoose.Types.ObjectId.isValid(storyId)) {
+        const storyObjectId = new mongoose.Types.ObjectId(storyId)
+
+        if (previousSprintId && mongoose.Types.ObjectId.isValid(previousSprintId)) {
+          await Sprint.updateOne(
+            { _id: previousSprintId, organization: organizationId },
+            { $pull: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to remove story from previous sprint:', err))
+        }
+
+        if (nextSprintId && mongoose.Types.ObjectId.isValid(nextSprintId)) {
+          await Sprint.updateOne(
+            { _id: nextSprintId, organization: organizationId, status: { $nin: ['completed', 'cancelled'] } },
+            { $addToSet: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to add story to sprint:', err))
+        }
+      }
+
+      if (nextSprintId && story?.assignedTo) {
+        const assigneeId = toIdString(story.assignedTo)
+        if (assigneeId) {
+          await syncSprintTeamMembers(nextSprintId, [assigneeId], organizationId).catch(err =>
+            console.error('Failed to sync story assignee to sprint:', err)
+          )
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: 'Story updated successfully',
@@ -215,7 +286,6 @@ export async function DELETE(
 
     const { user } = authResult
     const userId = user.id
-    const organizationId = user.organization
     const storyId = params.id
 
     const story = await Story.findById(storyId)

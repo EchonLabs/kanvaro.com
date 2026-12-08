@@ -18,6 +18,8 @@ import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
 import { hoursToMinutes } from '@/lib/standup/minutes'
+import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
 import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
 import { DEFAULT_TASK_STATUS_KEYS } from '@/constants/taskStatuses'
 
@@ -757,6 +759,17 @@ export async function PUT(
       )
     }
 
+    // Ensure the target sprint belongs to this organization and project.
+    if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(currentTask.sprint)) {
+      const sprintProjectId = toIdString(updateData.project) || toIdString(currentTask.project)
+      if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
+        return NextResponse.json(
+          { error: 'Sprint not found in this task\'s project' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Reject a status the task's project does not have (e.g. a drag from the
     // "All Projects" board into another project's custom column). 'backlog' is
     // a system status used by the sprint/backlog flows, so it is always allowed.
@@ -1205,6 +1218,16 @@ export async function PUT(
       } catch (err) {
         console.error('Failed to auto-adjust dependent tasks schedule:', err)
       }
+    }
+
+    // Sync sprint team if sprint or assignees changed
+    if (
+      task.sprint &&
+      ['sprint', 'assignedTo', 'subtasks'].some((key) => Object.prototype.hasOwnProperty.call(updateData, key))
+    ) {
+      await syncSprintTeamFromTasks([taskId], organizationId).catch(err =>
+        console.error('Failed to sync sprint team from task assignees:', err)
+      )
     }
 
     // Prepare response immediately

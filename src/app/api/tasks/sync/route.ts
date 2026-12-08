@@ -5,6 +5,8 @@ import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { Story } from '@/models/Story'
 import { authenticateUser } from '@/lib/auth-utils'
+import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
 
 export async function GET(request: NextRequest) {
   try {
@@ -144,6 +146,17 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Ensure the target sprint belongs to this organization and project.
+    if (updates.sprint && toIdString(updates.sprint) !== toIdString(task.sprint)) {
+      const sprintProjectId = toIdString(updates.project) || toIdString(task.project)
+      if (!(await isSprintInOrgProject(toIdString(updates.sprint), user.organization, sprintProjectId))) {
+        return NextResponse.json(
+          { error: 'Sprint not found in this task\'s project' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Update the task
     const updatedTask = await Task.findByIdAndUpdate(
       taskId,
@@ -153,6 +166,12 @@ export async function POST(request: NextRequest) {
       .populate('project', 'name')
       .populate('assignedTo', 'firstName lastName email')
       .populate('createdBy', 'firstName lastName email')
+
+    if (updates.sprint || updates.assignedTo || updates.subtasks) {
+      await syncSprintTeamFromTasks([taskId], user.organization).catch(err =>
+        console.error('Failed to sync sprint team from task sync:', err)
+      )
+    }
 
     return NextResponse.json({
       success: true,
