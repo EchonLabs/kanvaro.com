@@ -334,6 +334,16 @@ describe('write routes check role permission AND project access', () => {
       expect(await TestSuite.countDocuments({ project: { $ne: mine._id } })).toBe(0)
     })
 
+    it('an organisation viewer or client on the project team can read test data but not write it', async () => {
+      for (const role of ['viewer', 'client']) {
+        // On the team, so they hold the project_member role, but they only read.
+        as(role, { [String(mine._id)]: 'project_member' })
+        expect((await createSuite(req('POST', { name: 'S', projectId: String(mine._id) }))).status).toBe(403)
+      }
+      as('team_member', { [String(mine._id)]: 'project_member' })
+      expect((await createSuite(req('POST', { name: 'S', projectId: String(mine._id) }))).status).toBeLessThan(300)
+    })
+
     it('a test plan only takes test cases from its own project', async () => {
       as('admin')
       const suite = (p: any) => TestSuite.create({ name: 'S', organization: p.organization, project: p._id, createdBy: creator })

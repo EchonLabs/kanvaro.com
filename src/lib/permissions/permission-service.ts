@@ -17,7 +17,7 @@ export interface UserPermissions {
 }
 
 /** Org roles that may read their projects but not add work to them (Q6). */
-const READ_ONLY_ORG_ROLES = new Set<Role>([Role.VIEWER, Role.CLIENT]);
+export const READ_ONLY_ORG_ROLES = new Set<Role>([Role.VIEWER, Role.CLIENT]);
 const CREATE_WORK_PERMISSIONS = new Set<Permission>([
   Permission.TASK_CREATE,
   Permission.STORY_CREATE,

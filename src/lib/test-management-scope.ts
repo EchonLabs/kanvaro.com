@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { Permission, ProjectRole } from '@/lib/permissions/permission-definitions'
-import { PermissionService } from '@/lib/permissions/permission-service'
+import { Permission, ProjectRole, Role } from '@/lib/permissions/permission-definitions'
+import { PermissionService, READ_ONLY_ORG_ROLES } from '@/lib/permissions/permission-service'
 import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
 import { Types } from 'mongoose'
 import { Project } from '@/models/Project'
@@ -68,7 +68,9 @@ export async function resolveTestListProjectFilter(args: {
  * - read: the read permission covers the organisation (the F8 rule, as for
  *   the lists); otherwise a TEST_PROJECT_ROLES role on the project.
  * - write: access to the project (on it, or admin / project:view_all) AND
- *   either the permission or a TEST_PROJECT_ROLES role on the project.
+ *   either the permission or a TEST_PROJECT_ROLES role on the project. An
+ *   organisation viewer or client never gets write access from the project
+ *   role: being on the team makes them a project member, but they only read.
  *
  * Returns null when allowed, or the error response.
  */
@@ -90,11 +92,12 @@ export async function checkTestItemAccess(args: {
   const hasRolePermission = await hasTestPermission(user.id, user.role, permission)
   const permissions = await PermissionService.getUserPermissions(user.id)
   const testRole = TEST_PROJECT_ROLES.includes(permissions.projectRoles.get(projectId) as string)
+  const readOnlyOrgRole = READ_ONLY_ORG_ROLES.has(user.role as Role)
   const canAccess = PermissionService.canAccessProjectIn(permissions, projectId)
 
   const allowed = mode === 'read'
     ? hasRolePermission || (canAccess && testRole)
-    : canAccess && (hasRolePermission || testRole)
+    : canAccess && (hasRolePermission || (testRole && !readOnlyOrgRole))
 
   return allowed ? null : NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
 }
