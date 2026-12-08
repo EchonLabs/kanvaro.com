@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
               { $addToSet: { tasks: { $each: validTaskIds.map(id => new mongoose.Types.ObjectId(id)) } } }
             ).catch(err => console.error('Failed to add tasks to sprint in bulk update:', err))
           }
-          await syncSprintTeamFromTasks(validTaskIds).catch(err =>
+          await syncSprintTeamFromTasks(validTaskIds, organizationId).catch(err =>
             console.error('Failed to sync sprint team after bulk update:', err)
           )
         }

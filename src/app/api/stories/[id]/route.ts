@@ -6,9 +6,35 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { Sprint } from '@/models/Sprint'
-import { syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { isSprintInOrgProject, syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { User } from '@/models/User'
 import { toIdString } from '@/lib/utils'
 import mongoose from 'mongoose'
+
+/** Validates changed sprint (org + project) and assignee (org) before writing. */
+async function validateStorySprintScope(
+  updateData: any,
+  existingStory: any,
+  organizationId: string | mongoose.Types.ObjectId
+): Promise<string | null> {
+  if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(existingStory.sprint)) {
+    const sprintProjectId = toIdString(updateData.project) || toIdString(existingStory.project)
+    if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
+      return 'Sprint not found in this story\'s project'
+    }
+  }
+
+  if (updateData.assignedTo && toIdString(updateData.assignedTo) !== toIdString(existingStory.assignedTo)) {
+    const assigneeId = toIdString(updateData.assignedTo)
+    const assigneeInOrg = mongoose.Types.ObjectId.isValid(assigneeId) &&
+      await User.exists({ _id: assigneeId, organization: organizationId })
+    if (!assigneeInOrg) {
+      return 'Assignee not found in this organization'
+    }
+  }
+
+  return null
+}
 
 export async function GET(
   request: NextRequest,
@@ -151,6 +177,13 @@ export async function PUT(
       )
     }
 
+    const organizationId = user.organization
+
+    const scopeError = await validateStorySprintScope(updateData, existingStory, organizationId)
+    if (scopeError) {
+      return NextResponse.json({ error: scopeError }, { status: 400 })
+    }
+
     const story: any = await Story.findByIdAndUpdate(
       storyId,
       updateData,
@@ -198,14 +231,14 @@ export async function PUT(
 
         if (previousSprintId && mongoose.Types.ObjectId.isValid(previousSprintId)) {
           await Sprint.updateOne(
-            { _id: previousSprintId },
+            { _id: previousSprintId, organization: organizationId },
             { $pull: { stories: storyObjectId } }
           ).catch(err => console.error('Failed to remove story from previous sprint:', err))
         }
 
         if (nextSprintId && mongoose.Types.ObjectId.isValid(nextSprintId)) {
           await Sprint.updateOne(
-            { _id: nextSprintId, status: { $nin: ['completed', 'cancelled'] } },
+            { _id: nextSprintId, organization: organizationId, status: { $nin: ['completed', 'cancelled'] } },
             { $addToSet: { stories: storyObjectId } }
           ).catch(err => console.error('Failed to add story to sprint:', err))
         }
@@ -214,7 +247,7 @@ export async function PUT(
       if (nextSprintId && story?.assignedTo) {
         const assigneeId = toIdString(story.assignedTo)
         if (assigneeId) {
-          await syncSprintTeamMembers(nextSprintId, [assigneeId]).catch(err =>
+          await syncSprintTeamMembers(nextSprintId, [assigneeId], organizationId).catch(err =>
             console.error('Failed to sync story assignee to sprint:', err)
           )
         }

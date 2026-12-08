@@ -180,7 +180,7 @@ export async function POST(
           { $addToSet: { tasks: { $each: tasksToMoveToSprint } } }
         )
 
-        await syncSprintTeamFromTasks(tasksToMoveToSprint).catch(err =>
+        await syncSprintTeamFromTasks(tasksToMoveToSprint, organizationId).catch(err =>
           console.error('Failed to sync target sprint team after carry-over:', err)
         )
       }
