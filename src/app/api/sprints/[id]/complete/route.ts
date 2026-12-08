@@ -9,6 +9,7 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logActivity } from '@/lib/activity-logger'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
 
 export async function POST(
   request: NextRequest,
@@ -140,6 +141,9 @@ export async function POST(
     sprint.status = 'completed'
     sprint.actualEndDate = new Date()
     await sprint.save()
+
+    // Planning and late-addition rounds alike are over with the sprint.
+    await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Complete')
 
     const incompleteTaskFilter = {
       sprint: sprintId,

@@ -16,6 +16,7 @@ import { Task } from '@/models/Task'
 import { resolveWorkingDays } from './calendar-service'
 import { isStandupError, StandupError } from './errors'
 import { generateStandupsForSprint, type GenerateResult } from './generation'
+import { abandonOpenPokerSessionsQuietly } from './poker-closure'
 import {
   evaluatePlanningChecklist,
   unacknowledgedAdvisories,
@@ -296,6 +297,11 @@ export async function completePlanning(
     },
     { new: true }
   ).lean()
+
+  // The freeze above means no round still open can finalize another task, so
+  // its voters must stop being invited. After the sprint write: planning is
+  // complete whether or not this lands.
+  await abandonOpenPokerSessionsQuietly(sprintId, 'Planning Complete', { planningRoundsOnly: true })
 
   return { checklist, sprint: updatedSprint, session, generatedStandups }
 }
