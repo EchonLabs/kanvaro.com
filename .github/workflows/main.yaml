@@ -77,7 +77,7 @@ jobs:
       - name: Set VERSION from release or package.json
         id: image-version
         run: |
-          VERSION="${{ needs.release.outputs.version }}"
+          VERSION="${{ needs.semantic-release.outputs.version }}"
           if [ -z "$VERSION" ]; then
             echo "No semantic-release version found, using version from package.json"
             VERSION=$(jq -r .version package.json)
@@ -121,7 +121,7 @@ jobs:
 
           IMAGE_TAG=${GITHUB_SHA::7}
 
-          echo "Building image $IMAGE_NAME:${{ needs.build_main.outputs.version }}"
+          echo "Building image $IMAGE_NAME:${VERSION}"
           docker build -t $IMAGE_NAME:${VERSION} .
 
           echo "Pushing image to GHCR"
@@ -165,7 +165,7 @@ jobs:
               -l "/var/www/${{ vars.DEPLOY_PATH }}" \
               -r "${{ vars.REGISTRY_PATH }}" \
               -e "${{ env.CI_ENVIRONMENT_NAME }}" \
-              -x "ghcr.io/${{ github.repository }}-${{ env.CI_ENVIRONMENT_NAME }}:${{ needs.build_dev.outputs.version }}" \
+              -x "ghcr.io/${{ github.repository }}-${{ env.CI_ENVIRONMENT_NAME }}:${{ needs.build_main.outputs.version }}" \
               -y "$IMAGE"
         env:
           CONTAINER_TAG: ${{ vars.CONTAINER_TAG }}
