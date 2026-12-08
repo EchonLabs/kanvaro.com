@@ -25,6 +25,7 @@ import {
   previewWorkingWeekChange
 } from '@/lib/standup/preview-impact'
 import { ok, readJson, withStandupPermission } from '@/lib/standup/route-helpers'
+import mongoose from 'mongoose'
 
 const AUDITED_FIELDS = [
   'workingDaysOfWeek',
@@ -101,7 +102,46 @@ interface UpdateBody {
 export const PUT = withStandupPermission(
   { permission: Permission.STANDUP_CONFIGURE, projectIdParam: 'id' },
   async (request, { projectId, organizationId, userId }) => {
-    const body = await readJson<UpdateBody>(request)
+    const body = await readJson<Partial<UpdateBody>>(request)
+
+    // F28: this replaced the whole calendar, so a client sending only the
+    // working days reset standard hours to 8 and dropped every holiday
+    // subscription. Fields not sent now keep their stored value.
+    const before = await WorkingCalendar.findOne({ project: projectId, scope: 'project' }).lean()
+    const stored: any = before ?? {}
+    if (body.workingDaysOfWeek === undefined) body.workingDaysOfWeek = stored.workingDaysOfWeek
+    if (body.timezone === undefined) body.timezone = stored.timezone
+    if (body.subscribedHolidaySetIds === undefined) {
+      body.subscribedHolidaySetIds = (stored.subscribedHolidaySets ?? []).map((id: any) => id.toString())
+    }
+
+    if (
+      body.standardHoursPerDay !== undefined &&
+      (typeof body.standardHoursPerDay !== 'number' || !(body.standardHoursPerDay > 0) || body.standardHoursPerDay > 24)
+    ) {
+      throw new StandupError('VALIDATION_FAILED', 'Standard hours per day must be more than 0 and at most 24.')
+    }
+
+    if (
+      Array.isArray(body.workingDaysOfWeek) &&
+      body.workingDaysOfWeek.some((day) => !Number.isInteger(day) || day < 0 || day > 6)
+    ) {
+      throw new StandupError('VALIDATION_FAILED', 'Working days must be numbers from 0 (Sunday) to 6.')
+    }
+
+    const holidaySetIds = Array.isArray(body.subscribedHolidaySetIds) ? body.subscribedHolidaySetIds.map(String) : null
+    if (!holidaySetIds) {
+      throw new StandupError('VALIDATION_FAILED', 'Holiday calendars must be a list.')
+    }
+    if (holidaySetIds.length > 0) {
+      const valid = holidaySetIds.every((id) => mongoose.Types.ObjectId.isValid(id))
+      const found = valid
+        ? await HolidaySet.countDocuments({ _id: { $in: holidaySetIds }, organization: organizationId })
+        : 0
+      if (found !== new Set(holidaySetIds).size) {
+        throw new StandupError('VALIDATION_FAILED', 'One of those holiday calendars does not exist.')
+      }
+    }
 
     if (!Array.isArray(body.workingDaysOfWeek) || body.workingDaysOfWeek.length === 0) {
       throw new StandupError(
@@ -117,9 +157,9 @@ export const PUT = withStandupPermission(
       )
     }
 
-    const standardMinutesPerDay = hoursToMinutes(body.standardHoursPerDay ?? 8)
-
-    const before = await WorkingCalendar.findOne({ project: projectId, scope: 'project' }).lean()
+    const standardMinutesPerDay = body.standardHoursPerDay !== undefined
+      ? hoursToMinutes(body.standardHoursPerDay)
+      : (stored.standardMinutesPerDay ?? hoursToMinutes(8))
 
     // Work out the consequences of a working-week change *before* saving, so the
     // CAL-15 notification can name them. Only computed when the week actually

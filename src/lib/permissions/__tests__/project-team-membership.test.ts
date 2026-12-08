@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { isProjectTeamMember } from '../project-team-membership';
+import { isProjectAssignableMember, isProjectTeamMember } from '../project-team-membership';
 
 describe('isProjectTeamMember', () => {
   const USER = new mongoose.Types.ObjectId();
@@ -52,5 +52,30 @@ describe('isProjectTeamMember', () => {
     expect(isProjectTeamMember({ teamMembers: [{ memberId: USER }] }, null)).toBe(false);
     expect(isProjectTeamMember({ teamMembers: [{ memberId: USER }] }, undefined)).toBe(false);
     expect(isProjectTeamMember({ teamMembers: [{ memberId: USER }] }, '')).toBe(false);
+  });
+});
+
+describe('isProjectAssignableMember', () => {
+  const USER = new mongoose.Types.ObjectId();
+
+  it('accepts a user given a working role through projectRoles', () => {
+    for (const role of ['project_manager', 'project_member', 'project_qa_lead', 'project_tester']) {
+      expect(isProjectAssignableMember({ projectRoles: [{ user: USER, role }] }, USER)).toBe(true);
+    }
+  });
+
+  it('leaves out users whose only role is project_client or project_viewer', () => {
+    for (const role of ['project_client', 'project_viewer']) {
+      expect(isProjectAssignableMember({ projectRoles: [{ user: USER, role }] }, USER)).toBe(false);
+    }
+    // ...but a working role next to a viewer entry for someone else still counts
+    expect(isProjectAssignableMember({
+      projectRoles: [{ user: new mongoose.Types.ObjectId(), role: 'project_viewer' }, { user: USER, role: 'project_tester' }]
+    }, USER)).toBe(true);
+  });
+
+  it('still accepts team members and the creator', () => {
+    expect(isProjectAssignableMember({ teamMembers: [{ memberId: USER }] }, USER)).toBe(true);
+    expect(isProjectAssignableMember({ createdBy: USER }, USER)).toBe(true);
   });
 });

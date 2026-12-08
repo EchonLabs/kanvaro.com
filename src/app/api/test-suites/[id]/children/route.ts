@@ -4,6 +4,7 @@ import { TestSuite, Project } from '@/models'
 // import { getServerSession } from 'next-auth'
 import { authenticateUser } from '@/lib/auth-utils'
 import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
+import { checkTestItemAccess } from '@/lib/test-management-scope'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
 export async function GET(
@@ -28,19 +29,10 @@ export async function GET(
     const project = await Project.findById(testSuite.project)
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_SUITE_READ)
-    const hasAccess = hasRolePerm || (project && (
-      project.teamMembers.includes(authResult.user.id) || 
-      project.createdBy.toString() === authResult.user.id ||
-      project.projectRoles.some((role: any) => 
-        role.user.toString() === authResult.user.id && 
-        ['project_manager', 'project_qa_lead', 'project_tester'].includes(role.role)
-      )
-    ))
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_SUITE_READ, mode: 'read' })
+    if (accessDenied) return accessDenied
 
     const childSuites = await TestSuite.find({ parentSuite: params.id })
       .populate('createdBy', 'firstName lastName email')

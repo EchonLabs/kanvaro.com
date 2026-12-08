@@ -1,13 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Types } from 'mongoose'
 import { connectDB } from '@/lib/db-config'
 import { User } from '@/models/User'
 import { Task } from '@/models/Task'
 import { TimeEntry } from '@/models/TimeEntry'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { PermissionService } from '@/lib/permissions/permission-service'
+import { resolveReportScope } from '@/lib/reports/report-scope'
 import { escapeRegex } from '@/lib/text/escape-regex'
+
+/** Everyone on the given projects: team members, creators, clients and project roles. */
+async function membersOf(projectIds: Types.ObjectId[]): Promise<Types.ObjectId[]> {
+  const projects = await Project.find({ _id: { $in: projectIds } })
+    .select('teamMembers.memberId createdBy client projectRoles.user')
+    .lean()
+  const ids = new Map<string, Types.ObjectId>()
+  const add = (id: any) => { if (id) ids.set(String(id), id) }
+  for (const p of projects as any[]) {
+    ;(p.teamMembers || []).forEach((m: any) => add(m?.memberId))
+    add(p.createdBy)
+    add(p.client)
+    ;(p.projectRoles || []).forEach((r: any) => add(r?.user))
+  }
+  return Array.from(ids.values())
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -18,11 +36,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: authResult.error }, { status: authResult.status })
     }
 
-    // Check if user has team reporting permissions
-    const hasAccess = await hasPermission(authResult.user.id, Permission.REPORTING_VIEW)
-    if (!hasAccess) {
+    // reporting:view is held by every role, so on its own it let viewers and
+    // clients see every user in the database, in every organisation, with
+    // their task and time figures. The report now covers the caller's
+    // organisation and, unless they can see every project, only the people on
+    // their projects and the work done in those projects.
+    const reportScope = await resolveReportScope(authResult.user)
+    if (!PermissionService.hasPermissionIn(reportScope.permissions, Permission.REPORTING_VIEW)) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
+    const inScope = { $in: reportScope.projectIds }
 
     const { searchParams } = new URL(req.url)
     const search = searchParams.get('search')
@@ -36,8 +59,11 @@ export async function GET(req: NextRequest) {
     const sortOrder = searchParams.get('sortOrder') || 'desc'
 
     // Build query for users
-    let userQuery: any = {}
-    
+    let userQuery: any = { organization: authResult.user.organization }
+    if (!reportScope.scope.allProjects) {
+      userQuery._id = { $in: await membersOf(reportScope.projectIds) }
+    }
+
     if (search) {
       userQuery.$or = [
         { firstName: { $regex: searchPattern, $options: 'i' } },
@@ -63,9 +89,10 @@ export async function GET(req: NextRequest) {
     const usersWithStats = await Promise.all(
       users.map(async (user) => {
         // Get task statistics — assignedTo is [{user, ...}], status values: backlog/todo/in_progress/review/testing/done/cancelled
-        const totalTasks = await Task.countDocuments({ 'assignedTo.user': user._id })
+        const totalTasks = await Task.countDocuments({ 'assignedTo.user': user._id, project: inScope })
         const completedTasksRaw = await Task.countDocuments({
           'assignedTo.user': user._id,
+          project: inScope,
           status: 'done'
         })
         // Clamp: completed can never exceed total (guards against data inconsistency)
@@ -73,7 +100,7 @@ export async function GET(req: NextRequest) {
         const completionRate = totalTasks > 0 ? Math.min(100, (completedTasks / totalTasks) * 100) : 0
 
         // Get time tracking statistics — duration stored in minutes
-        let timeQuery: any = { user: user._id }
+        let timeQuery: any = { user: user._id, project: inScope }
         if (startDate && endDate) {
           timeQuery.startTime = {
             $gte: new Date(startDate),
@@ -95,6 +122,7 @@ export async function GET(req: NextRequest) {
         // Calculate workload score — active tasks are anything not done/cancelled
         const currentTasks = await Task.countDocuments({
           'assignedTo.user': user._id,
+          project: inScope,
           status: { $in: ['backlog', 'todo', 'in_progress', 'review', 'testing'] }
         })
         const workloadScore = Math.min(100, (currentTasks / 5) * 100)
@@ -172,10 +200,12 @@ export async function GET(req: NextRequest) {
     const userIds = usersWithStats.map(u => u._id)
     const distinctCompletedTaskIds = await Task.distinct('_id', {
       'assignedTo.user': { $in: userIds },
+      project: inScope,
       status: 'done',
     })
     const distinctTotalTaskIds = await Task.distinct('_id', {
       'assignedTo.user': { $in: userIds },
+      project: inScope,
     })
 
     const overview = {
