@@ -1,3 +1,14 @@
+## [1.54.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.0...v1.54.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on dependency loading and lint cleanups ([88dcb37](https://github.com/EchonLabs/kanvaro.com/commit/88dcb37f07d24d3036a2922c9282d58c93c55747))
+* avoid redundant countDocuments in members route when all=true ([302de16](https://github.com/EchonLabs/kanvaro.com/commit/302de16b990030544157557fb22eb1f71bb70c93))
+* consolidate project fetches on /tasks and optimize minimal query ([d0ad582](https://github.com/EchonLabs/kanvaro.com/commit/d0ad582f58410b9e26737d61a147e70b01ca6f34))
+* optimize list endpoint and fix duplicate fetch on mount ([dfdbf51](https://github.com/EchonLabs/kanvaro.com/commit/dfdbf5115add7632cb74c5f831c70c510e9d4d17))
+* optimize task list query and eliminate redundant mount requests ([8b64a0b](https://github.com/EchonLabs/kanvaro.com/commit/8b64a0b96cdf602c94de5b182a488b8dc49daf81))
+
 # [1.54.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.53.0...v1.54.0) (2026-12-02)
 
 
