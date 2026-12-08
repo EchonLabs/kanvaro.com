@@ -50,7 +50,8 @@ Setup (users, test data, the Kanvaro version to run) is in
 **Trying it as a person** (sign in through Kanvaro's real sign-in page, then use the tools from
 Claude Code or from claude.ai in the browser): step-by-step in
 [live-signin-test.md](docs/live-signin-test.md). After an interrupted run,
-`node tools/clean-live-leftovers.mjs --yes` removes what the tests left behind.
+`node tools/clean-live-leftovers.mjs --yes` removes what the tests left behind, and
+`node tools/remove-live-setup.mjs <test folder> <secrets folder>` removes the whole local test setup.
 
 ## Layout
 

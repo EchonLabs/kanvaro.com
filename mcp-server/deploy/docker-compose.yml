@@ -1,0 +1,95 @@
+# Deployment rehearsal (task 8.5): Kanvaro, the MCP server, MongoDB and Redis in Docker, each
+# app published through its own Cloudflare quick tunnel (https://…trycloudflare.com), the way
+# the Contabo VPS will serve them behind HTTPS. Run it through rehearsal.mjs (see README.md):
+# it creates the secrets, reads the tunnel addresses and writes .env before starting the apps.
+#
+# Nothing here is a real secret: everything sensitive is generated into .secrets/ and .env,
+# which are git-ignored. TEST DATA ONLY: while it runs, both apps are reachable from the internet.
+name: kanvaro-rehearsal
+
+services:
+  mongodb:
+    image: mongo:8.0
+    volumes:
+      - mongodb_data:/data/db
+    # This machine only: rehearsal.mjs copies the test data in, live tests and mongosh use it.
+    ports:
+      - "127.0.0.1:27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  kanvaro:
+    # Built from a clean export of the Kanvaro branch (rehearsal.mjs puts it in .build/kanvaro).
+    build:
+      context: ./.build/kanvaro
+    image: kanvaro-rehearsal-kanvaro
+    environment:
+      NODE_ENV: production
+      DOCKER: "true"
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
+      JWT_EXPIRES_IN: 7d
+      OAUTH_ISSUER: ${KANVARO_URL:-}
+      MCP_SERVER_RESOURCE: ${MCP_URL:-}/mcp
+      # Claude Code (local callback) and claude.ai in the browser.
+      OAUTH_CLAUDE_CODE_REDIRECT_URIS: http://localhost:33418/callback,https://claude.ai/api/mcp/auth_callback
+      OAUTH_SIGNING_PRIVATE_KEY_FILE: /run/secrets/oauth_signing_key
+      OAUTH_MCP_SERVER_CLIENT_SECRET_HASH: ${MCP_CLIENT_SECRET_HASH:-}
+    volumes:
+      - ./.secrets/kanvaro-config.json:/app/config.json
+      - ./.secrets/oauth-signing-key.pem:/run/secrets/oauth_signing_key:ro
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  mcp:
+    # The MCP server's own image (mcp-server/Dockerfile), in production mode: secrets from files,
+    # HTTPS addresses, talking to Kanvaro over the internal network.
+    build:
+      context: ..
+    image: kanvaro-mcp-server
+    environment:
+      NODE_ENV: production
+      PUBLIC_BASE_URL: ${MCP_URL:-}
+      # Requests arrive from the tunnel container on Docker's private network.
+      TRUST_PROXY: uniquelocal
+      KANVARO_API_BASE_URL: http://kanvaro:3000
+      KANVARO_PUBLIC_URL: ${KANVARO_URL:-}
+      KANVARO_CLIENT_ID: kanvaro-mcp-server
+      KANVARO_CLIENT_SECRET_FILE: /run/secrets/kanvaro_client_secret
+      MONGODB_URI_FILE: /run/secrets/mongodb_uri
+      MONGODB_DB: kanvaro_mcp
+    volumes:
+      - ./.secrets/mcp-client-secret:/run/secrets/kanvaro_client_secret:ro
+      - ./.secrets/mcp-mongodb-uri:/run/secrets/mongodb_uri:ro
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      kanvaro:
+        condition: service_started
+    restart: unless-stopped
+
+  tunnel-kanvaro:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://kanvaro:3000
+    restart: unless-stopped
+
+  tunnel-mcp:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://mcp:3100
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:

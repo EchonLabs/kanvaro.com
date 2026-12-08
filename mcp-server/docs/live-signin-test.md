@@ -76,8 +76,13 @@ Check in a browser: <http://localhost:3000> shows the login page, and
 ## A5. Test users and data
 
 Create the nine test users (one per role) and the test projects "MCP Test Alpha" and "MCP Test
-Beta", with Kanvaro running. Skip this if `mcp-server\tools\.test-users.json` already exists and
-the projects are in Kanvaro.
+Beta". Skip this if `mcp-server\tools\.test-users.json` already exists and the projects are in
+Kanvaro (re-running only resets the test passwords).
+
+Needs: **Kanvaro running** (A4; the data seed goes through Kanvaro's API) and the **repository's
+own packages installed** (`npm ci` in `D:\Kanvaro\kanvaro.com`: the user seed borrows `mongoose`
+and `bcryptjs` from there). Otherwise you get `fetch failed … ECONNREFUSED` or
+`Cannot find module 'mongoose'`.
 
 ```powershell
 cd D:\Kanvaro\kanvaro.com
@@ -169,23 +174,27 @@ the tests name "MCP Test write …", "MCP Test set …" or "MCP Test day …"; n
 with `--sessions` ends every Claude sign-in session in the test Kanvaro. Without `--yes` it only
 shows what it would remove.
 
-When you are done with live testing altogether:
+When you are done with live testing altogether (Kanvaro and the MCP server stopped first):
 
 ```powershell
+cd D:\Kanvaro\kanvaro.com\mcp-server
+node tools/remove-live-setup.mjs D:\Kanvaro\kanvaro-live D:\Kanvaro\kanvaro-live-secrets
 claude mcp remove --scope user kanvaro-local
-cd D:\Kanvaro\kanvaro.com
-git worktree remove --force D:\Kanvaro\kanvaro-live
-Remove-Item -Recurse -Force D:\Kanvaro\kanvaro-live, D:\Kanvaro\kanvaro-live-secrets -ErrorAction SilentlyContinue
-Remove-Item D:\Kanvaro\kanvaro.com\mcp-server\.env
 ```
 
-(The first `Remove-Item` also catches an empty `kanvaro-live` folder that `git worktree remove`
-can leave behind on Windows.)
+`remove-live-setup.mjs` removes the test copy of Kanvaro (unregisters the git worktree and deletes
+its folder, long Windows paths included), the secrets folder and `mcp-server\.env`, prunes stale
+git worktree records, and runs the database clean-up above. It works whatever state the setup is
+in, and refuses any folder that holds the repository. **Don't delete `kanvaro-live` by hand**: git
+keeps a record of the worktree, and the next `git worktree add` then fails with "missing but
+already registered worktree" (fix: `git worktree prune`, or run this script).
 
 ## If something goes wrong
 
 | Symptom | Fix |
 |---|---|
+| `git worktree add`: "missing but already registered worktree" | The test folder was deleted by hand: `git worktree prune`, then add it again |
+| Seed: `Cannot find module 'mongoose'` | The repository's own packages are missing or broken: `npm ci` in `D:\Kanvaro\kanvaro.com` |
 | `npm run dev`: port 3000 or 3100 in use | Something else runs there (`Get-NetTCPConnection -LocalPort 3000,3100 -State Listen`): stop it |
 | `/.well-known/oauth-authorization-server` is 404 | A Kanvaro without the sign-in runs on 3000: start the one in `kanvaro-live` |
 | MCP server: `"cannot start: invalid configuration"` | `mcp-server\.env` missing or empty: run step A3 |
