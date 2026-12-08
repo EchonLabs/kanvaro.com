@@ -1409,9 +1409,16 @@ export default function SprintDetailPage() {
       const selectedIds = Array.from(tableSelectedTasks)
       const isBacklog = !targetSprintId
 
+      // A task moved into a sprint starts in the project's first column. Most
+      // projects have `todo`, but the column can be deleted in column settings,
+      // and the route only accepts the project's own columns.
+      const sprintStartStatus = projectStatusOptions.some((option) => option.value === 'todo')
+        ? 'todo'
+        : projectStatusOptions.find((option) => option.value !== 'backlog')?.value || 'todo'
+
       const updates = {
         archived: false,
-        status: isBacklog ? 'backlog' : 'todo',
+        status: isBacklog ? 'backlog' : sprintStartStatus,
         sprint: isBacklog ? null : targetSprintId,
         completedAt: null,
         ...(isBacklog ? { movedFromSprint: sprintId } : {})
