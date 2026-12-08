@@ -5,6 +5,8 @@ import {
   NO_STORE_HEADERS,
   OAuthConfigError,
   buildRedirect,
+  consumeOAuthRateLimit,
+  getClientIp,
   issueAuthorizationCode,
   validateAuthorizeRequest,
 } from '@/lib/oauth'
@@ -38,6 +40,20 @@ function isOriginValid(request: NextRequest, requireSameOriginProof: boolean): b
 
 export async function POST(request: NextRequest) {
   try {
+    const rateLimit = consumeOAuthRateLimit('authorize', getClientIp(request))
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: 'Too many authorization requests. Please wait a moment and try again.' },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            'Retry-After': String(rateLimit.retryAfterSec),
+          },
+        }
+      )
+    }
+
     if (getMimeEssence(request.headers.get('content-type')) !== 'application/json') {
       return NextResponse.json(
         { error: 'Content-Type must be application/json' },

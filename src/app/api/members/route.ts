@@ -6,9 +6,8 @@ import { UserInvitation } from '@/models/UserInvitation'
 import '@/models/CustomRole' // Ensure CustomRole model is registered for populate
 import { authenticateUser } from '@/lib/auth-utils'
 import { normalizeUploadUrl } from '@/lib/file-utils'
-import { Permission } from '@/lib/permissions/permission-definitions'
+import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { Role } from '@/lib/permissions/permission-definitions'
 import { convertOpenAllocationsToCarryForward } from '@/lib/standup/carry-forward-service'
 import { canChangeRoleOf, canGrantSystemRole, canManageRoles, isAdminRole } from '@/lib/permissions/role-grant-policy'
 import { escapeRegex } from '@/lib/text/escape-regex'
@@ -451,6 +450,15 @@ export async function DELETE(request: NextRequest) {
     } catch (revokeError) {
       console.error(
         'Failed to revoke OAuth tokens on member removal:',
+        revokeError instanceof Error ? revokeError.message : 'Unknown error'
+      )
+    }
+
+    try {
+      await revokeAllForUser(member._id.toString())
+    } catch (revokeError) {
+      console.error(
+        'Failed to revoke OAuth tokens on user deletion:',
         revokeError instanceof Error ? revokeError.message : 'Unknown error'
       )
     }

@@ -1,9 +1,14 @@
 import { NextRequest } from 'next/server'
 import connectDB from '@/lib/db-config'
 import {
+  OAuthClientConfig,
   OAuthConfigError,
   OAuthError,
   authenticateClient,
+  consumeOAuthRateLimit,
+  enforceNotLockedOut,
+  enforceOAuthRateLimit,
+  getClientIp,
   oauthError,
   oauthJson,
   readParams,
@@ -15,11 +20,25 @@ export const runtime = 'nodejs'
 
 export async function POST(request: NextRequest) {
   try {
+    const clientIp = getClientIp(request)
+    enforceNotLockedOut('clientAuthFailure', clientIp)
+    enforceOAuthRateLimit('revoke', clientIp)
+
     const params = await readParams(request)
-    const client = authenticateClient(request, params)
+    enforceNotLockedOut('clientAuthFailure', clientIp)
+
+    let client: OAuthClientConfig
+    try {
+      client = authenticateClient(request, params)
+    } catch (err) {
+      if (err instanceof OAuthError && err.error === 'invalid_client') {
+        consumeOAuthRateLimit('clientAuthFailure', clientIp)
+      }
+      throw err
+    }
 
     const token = params.get('token')
-    if (!token || !token.trim()) {
+    if (!token?.trim()) {
       throw new OAuthError('invalid_request', 'Missing required parameter: token', 400)
     }
 
