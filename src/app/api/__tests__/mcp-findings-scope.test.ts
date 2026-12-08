@@ -523,6 +523,31 @@ describe('MCP findings: remaining route fixes', () => {
       expect(saved.budget.total).toBe(1000)
     })
 
+    it('project PUT ignores fields it does not handle: no soft delete, no dotted budget or team paths', async () => {
+      as('custom', {}, custom)
+      const id = String(mine._id)
+      const res = await putProject(req('PUT', {
+        is_deleted: true,
+        deletedAt: new Date().toISOString(),
+        deletedBy: String(oid()),
+        organization: String(oid()),
+        createdBy: String(oid()),
+        'budget.total': 999999,
+        'budget.defaultHourlyRate': 80,
+        'teamMembers.0.hourlyRate': 500,
+        name: 'renamed'
+      }), ctx({ id }))
+      expect(res.status).toBe(200)
+      const saved: any = await Project.findById(mine._id).lean()
+      expect(saved.name).toBe('renamed')
+      expect(saved.is_deleted).not.toBe(true)
+      expect(saved.deletedAt).toBeUndefined()
+      expect(String(saved.organization)).toBe(String(mockOrg))
+      expect(saved.budget.total).toBe(1000)
+      expect(saved.budget.defaultHourlyRate).not.toBe(80)
+      expect(saved.teamMembers[0]?.hourlyRate).not.toBe(500)
+    })
+
     it('capacity is only stored for people on the team', async () => {
       as('admin')
       const outsider = await putCapacity(req('PUT', { memberId: String(oid()), dailyCapacityHours: 6 }), ctx({ id: String(mine._id) }))

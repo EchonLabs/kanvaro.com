@@ -534,25 +534,15 @@ export async function PUT(
       console.log('Updating externalLinks:', JSON.stringify(processedExternalLinks, null, 2))
     }
     
-    // Add other top-level fields to $set (excluding fields already handled above)
-    const excludedKeys = [
-      'settings', 
-      'status', 
-      'priority', 
-      'budget', 
-      'teamMembers', 
-      'clients', 
-      'client', 
-      'tags', 
-      'customFields',
-      'startDate',
-      'endDate',
-      'isDraft',
-      'attachments',
-      'externalLinks'
-    ] // Already handled above
-    Object.keys(updateData).forEach(key => {
-      if (!excludedKeys.includes(key) && updateData[key] !== undefined) {
+    // Other plain top-level fields: an allowlist, not a pass-through. Copying
+    // every unhandled key into $set let a caller with project:update soft-delete
+    // the project (`is_deleted`), reach into budget / team fields through dotted
+    // names ("budget.total", "teamMembers.0.hourlyRate") and skip the checks
+    // above, or rewrite `organization` / `createdBy`. Everything else this
+    // route accepts is handled explicitly above.
+    const PLAIN_UPDATABLE_FIELDS = ['name', 'description', 'isBillableByDefault', 'projectNumber']
+    PLAIN_UPDATABLE_FIELDS.forEach((key) => {
+      if (updateData[key] !== undefined) {
         updateObject.$set[key] = updateData[key]
       }
     })
