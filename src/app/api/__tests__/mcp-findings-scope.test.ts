@@ -13,6 +13,7 @@ import { Project } from '@/models/Project'
 import { Task } from '@/models/Task'
 import { User } from '@/models/User'
 import { Sprint } from '@/models/Sprint'
+import { ActivityLog } from '@/models/ActivityLog'
 import { SprintEvent } from '@/models/SprintEvent'
 import { TimeEntry } from '@/models/TimeEntry'
 import { Organization } from '@/models/Organization'
@@ -367,6 +368,34 @@ describe('MCP findings: remaining route fixes', () => {
       // back to the backlog: removed from the sprint, added nowhere
       await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { sprint: null, status: 'backlog' } }))
       expect(((await Sprint.findById(to._id).lean()) as any).tasks.map(String)).not.toContain(String(task._id))
+    })
+  })
+
+  describe('bulk move records sprint activity', () => {
+    it('logs sprint_task_added for the target sprint and sprint_task_removed for the old one', async () => {
+      const sprint = (name: string) => Sprint.create({
+        name, organization: mockOrg, project: mine._id, createdBy: creator,
+        status: 'planning', startDate: new Date('2026-12-01'), endDate: new Date('2026-12-14'), capacity: 0
+      })
+      const from = await sprint('From')
+      const to = await sprint('To')
+      const task = await makeTask(mine, { sprint: from._id })
+      await Sprint.updateOne({ _id: from._id }, { $addToSet: { tasks: task._id } })
+      as('admin')
+      const res = await bulkTasks(req('POST', { action: 'update', taskIds: [String(task._id)], updates: { sprint: String(to._id), status: 'todo' } }))
+      expect(res.status).toBe(200)
+      // Logging runs after the response, so wait for it.
+      let entries: any[] = []
+      for (let i = 0; i < 40 && entries.length < 2; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25))
+        entries = await ActivityLog.find({ entityType: 'sprint' }).lean()
+      }
+      const byAction = Object.fromEntries(entries.map((entry: any) => [entry.action, entry]))
+      expect(String(byAction.sprint_task_added.entityId)).toBe(String(to._id))
+      expect(byAction.sprint_task_added.entityName).toBe('To')
+      expect(byAction.sprint_task_added.details.taskId).toBe(String(task._id))
+      expect(String(byAction.sprint_task_removed.entityId)).toBe(String(from._id))
+      expect(String(byAction.sprint_task_added.project)).toBe(String(mine._id))
     })
   })
 

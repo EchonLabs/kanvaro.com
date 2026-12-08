@@ -11,6 +11,7 @@ import { Sprint } from '@/models/Sprint'
 import { Project } from '@/models/Project'
 import { canViewTask } from '@/lib/tasks/task-access'
 import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
+import { logActivity } from '@/lib/activity-logger'
 
 function scheduleTaskCacheInvalidation(projectIds: string[], organizationId: string) {
   // Best-effort cache invalidation: do not block the API response.
@@ -221,6 +222,45 @@ export async function POST(request: NextRequest) {
             )]
           : [])
       ])
+
+      // The sprint page used to write these entries through PUT /api/sprints/{id};
+      // now that this route moves the tasks, it records the move (best-effort,
+      // like the sprint route: it never blocks or fails the response).
+      void (async () => {
+        try {
+          const added = newSprintId
+            ? tasks.filter((t) => String(t.sprint ?? '') !== newSprintId).map((t) => String(t._id))
+            : []
+          const sprintIds = [...Array.from(byOldSprint.keys()), ...(newSprintId && added.length > 0 ? [newSprintId] : [])]
+          if (sprintIds.length === 0) return
+          const sprints = (await Sprint.find({ _id: { $in: sprintIds } })
+            .select('name project')
+            .populate('project', 'name')
+            .lean()) as any[]
+          const sprintById = new Map(sprints.map((sprint) => [String(sprint._id), sprint]))
+          const record = (sprintId: string, action: 'sprint_task_added' | 'sprint_task_removed', taskIds: string[]) => {
+            const sprint = sprintById.get(sprintId)
+            if (!sprint) return
+            for (const taskId of taskIds) {
+              void logActivity({
+                organizationId: String(organizationId),
+                userId: String(userId),
+                action,
+                entityType: 'sprint',
+                entityId: sprintId,
+                entityName: sprint.name,
+                projectId: sprint.project?._id ? String(sprint.project._id) : undefined,
+                projectName: sprint.project?.name,
+                details: { taskId }
+              })
+            }
+          }
+          if (newSprintId) record(newSprintId, 'sprint_task_added', added)
+          byOldSprint.forEach((ids, sprintId) => record(sprintId, 'sprint_task_removed', ids))
+        } catch (error) {
+          console.error('Failed to log sprint task move activity:', error)
+        }
+      })()
     }
 
     // Check for story completion if status was updated to 'done' or 'completed'
