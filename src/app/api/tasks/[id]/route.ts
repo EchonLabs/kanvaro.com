@@ -18,6 +18,9 @@ import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
 import { hoursToMinutes } from '@/lib/standup/minutes'
+import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
+import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
 import { DEFAULT_TASK_STATUS_KEYS } from '@/constants/taskStatuses'
 
 const TASK_STATUS_SET = new Set<TaskStatus>(TASK_STATUS_VALUES)
@@ -756,6 +759,17 @@ export async function PUT(
       )
     }
 
+    // Ensure the target sprint belongs to this organization and project.
+    if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(currentTask.sprint)) {
+      const sprintProjectId = toIdString(updateData.project) || toIdString(currentTask.project)
+      if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
+        return NextResponse.json(
+          { error: 'Sprint not found in this task\'s project' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Reject a status the task's project does not have (e.g. a drag from the
     // "All Projects" board into another project's custom column). 'backlog' is
     // a system status used by the sprint/backlog flows, so it is always allowed.
@@ -1186,6 +1200,13 @@ export async function PUT(
     // Cast to LeanTask type for type safety (using unknown first to avoid type errors)
     const task: LeanTask = taskResultTyped as unknown as LeanTask
 
+    // An estimate typed in here makes the task unfinalizable in any open
+    // late-addition poker round, which would otherwise stay open (and keep
+    // inviting its voters) for the rest of the sprint.
+    if (typeof updateData.originalEstimateMinutes === 'number') {
+      await settleLateAdditionRoundsForTasks([taskId], 'Task PUT')
+    }
+
     // Automatically adjust dependent tasks' schedule if blocking task was delayed
     if (scheduleDelayMs > 0) {
       try {
@@ -1197,6 +1218,16 @@ export async function PUT(
       } catch (err) {
         console.error('Failed to auto-adjust dependent tasks schedule:', err)
       }
+    }
+
+    // Sync sprint team if sprint or assignees changed
+    if (
+      task.sprint &&
+      ['sprint', 'assignedTo', 'subtasks'].some((key) => Object.prototype.hasOwnProperty.call(updateData, key))
+    ) {
+      await syncSprintTeamFromTasks([taskId], organizationId).catch(err =>
+        console.error('Failed to sync sprint team from task assignees:', err)
+      )
     }
 
     // Prepare response immediately
@@ -1635,6 +1666,10 @@ export async function DELETE(
       console.error('Failed to auto-close carry-forward items for deleted task:', error)
       warnings.push('Failed to auto-close related carry-forward items')
     }
+
+    // A deleted task can never be finalized, so a late-addition round that
+    // queued it would never finish. Never throws.
+    await settleLateAdditionRoundsForTasks([taskId], 'Task DELETE')
 
     // Invalidate tasks cache for this organization (non-blocking)
     // Don't await to avoid blocking the response

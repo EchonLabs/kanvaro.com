@@ -215,7 +215,7 @@ describe('finalize — late addition', () => {
     jest.doMock('@/lib/notification-broadcaster', () => ({ broadcastUserEvent: jest.fn() }))
 
     const route = require('@/app/api/poker-sessions/[id]/tasks/[taskId]/finalize/route')
-    return { POST: route.POST, recordAudit }
+    return { POST: route.POST, recordAudit, session }
   }
 
   const finalize = (POST: any) =>
@@ -259,6 +259,34 @@ describe('finalize — late addition', () => {
     expect(response.status).toBeGreaterThanOrEqual(400)
     expect(task.save).not.toHaveBeenCalled()
     expect(task.originalEstimateMinutes).toBe(180)
+  })
+
+  it('takes that task out of the round, closing it when nothing else is queued', async () => {
+    // Refusing alone left the round open for the rest of the sprint, and its
+    // voters were invited to it on every page load.
+    const task: any = makeTask({ originalEstimateMinutes: 180 })
+    const { POST, session } = loadRoute({ lateAdditionReason: 'Pulled in mid-sprint', task })
+    await finalize(POST)
+
+    expect(session.queue).toEqual([])
+    expect(session.status).toBe('abandoned')
+    expect(session.save).toHaveBeenCalled()
+  })
+
+  it('closes a late-addition round when its task was deleted', async () => {
+    const { POST, session } = loadRoute({ lateAdditionReason: 'Pulled in mid-sprint', task: null })
+    const response = await finalize(POST)
+
+    expect(response.status).toBe(404)
+    expect(session.status).toBe('abandoned')
+  })
+
+  it('keeps a planning round open when its task is gone', async () => {
+    const { POST, session } = loadRoute({ task: null })
+    await finalize(POST)
+
+    expect(session.status).toBe('open')
+    expect(session.save).not.toHaveBeenCalled()
   })
 
   it('does not freeze a planning-time round', async () => {

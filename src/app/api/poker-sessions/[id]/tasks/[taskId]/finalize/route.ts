@@ -19,6 +19,7 @@ import { recordAudit } from '@/lib/standup/audit'
 import { StandupError } from '@/lib/standup/errors'
 import { deriveEstimateMinutes } from '@/lib/standup/estimates'
 import { isUnestimated } from '@/lib/standup/late-addition'
+import { settleLateAdditionRound } from '@/lib/standup/poker-closure'
 import { finalizeVote } from '@/lib/standup/poker'
 import { ok, readJson, withPokerPermission } from '@/lib/standup/route-helpers'
 
@@ -67,8 +68,12 @@ export const POST = withPokerPermission(
     }
 
     // --- Finalize -----------------------------------------------------------
+    const lateAdditionReason: string | undefined = pokerSession.lateAdditionReason || undefined
+
     const task = await Task.findById(taskId)
     if (!task) {
+      // A late-addition round would otherwise wait for this task forever.
+      if (lateAdditionReason) await dropFromLateAdditionRound(pokerSession, taskId, null)
       throw new StandupError('NOT_FOUND', 'That task no longer exists.', { taskId })
     }
 
@@ -83,9 +88,11 @@ export const POST = withPokerPermission(
 
     // A late-addition round only ever estimates tasks nobody has estimated. A
     // manual estimate may have landed since the session opened; poker must not
-    // overwrite it — that task goes through the revision path.
-    const lateAdditionReason: string | undefined = pokerSession.lateAdditionReason || undefined
+    // overwrite it — that task goes through the revision path. The task also
+    // leaves the round, which closes once nothing is left to vote on; refusing
+    // alone left it open, inviting its voters, for the rest of the sprint.
     if (lateAdditionReason && !isUnestimated(task)) {
+      await dropFromLateAdditionRound(pokerSession, taskId, task)
       throw new StandupError(
         'ESTIMATE_IMMUTABLE',
         'This task has been estimated since the round opened. Revise the remaining estimate instead.',
@@ -196,3 +203,15 @@ export const POST = withPokerPermission(
     })
   }
 )
+
+/**
+ * Settles this round as if only `taskId` had changed: entries for other tasks
+ * are treated as still votable, so this never reads the rest of the queue.
+ */
+async function dropFromLateAdditionRound(pokerSession: any, taskId: string, task: any) {
+  const tasksById = new Map<string, any>()
+  for (const entry of pokerSession.queue ?? []) tasksById.set(String(entry.task), {})
+  if (task) tasksById.set(taskId, task)
+  else tasksById.delete(taskId)
+  await settleLateAdditionRound(pokerSession, tasksById)
+}

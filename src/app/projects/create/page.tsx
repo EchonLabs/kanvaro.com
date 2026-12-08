@@ -14,10 +14,9 @@ import { Badge } from '@/components/ui/Badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Progress } from '@/components/ui/Progress'
 import { useDateTime } from '@/components/providers/DateTimeProvider'
-import { useCurrencies } from '@/hooks/useCurrencies'
 import { useOrganization } from '@/hooks/useOrganization'
 import { useNotify } from '@/lib/notify'
-import { formatToTitleCase } from '@/lib/utils'
+import { formatToTitleCase, toIdString } from '@/lib/utils'
 import { shouldTickWizardStep } from '@/lib/project-wizard-steps'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuthContext } from '@/contexts/AuthContext'
@@ -26,8 +25,6 @@ import {
   ArrowRight,
   Save,
   Users,
-  Calendar,
-  DollarSign,
   Settings,
   CheckCircle,
   AlertTriangle,
@@ -37,8 +34,6 @@ import {
   X,
   Plus,
   User,
-  Mail,
-  Shield,
   UserPlus,
   Paperclip,
   Link as LinkIcon,
@@ -122,7 +117,6 @@ export default function CreateProjectPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuthContext()
 
   const router = useRouter()
-  const { currencies, loading: currenciesLoading, formatCurrencyDisplay, error: currenciesError } = useCurrencies(true)
   const { organization } = useOrganization()
   const { success: notifySuccess, error: notifyError } = useNotify()
 
@@ -140,7 +134,14 @@ export default function CreateProjectPage() {
   const [memberSearchQuery, setMemberSearchQuery] = useState('')
   const [clientSearchQuery, setClientSearchQuery] = useState('')
   const [showMemberSearch, setShowMemberSearch] = useState(false)
+  const memberSearchSectionRef = useRef<HTMLDivElement | null>(null)
   const [showClientSearch, setShowClientSearch] = useState(false)
+
+  useEffect(() => {
+    if (showMemberSearch && memberSearchSectionRef.current) {
+      memberSearchSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [showMemberSearch])
   const [memberHourlyRates, setMemberHourlyRates] = useState<Record<string, string>>({})
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   const [isUploadingAttachment, setIsUploadingAttachment] = useState(false)
@@ -312,7 +313,7 @@ export default function CreateProjectPage() {
     })
 
     // Clear error message if validation passes
-    if (error && error.includes('required fields')) {
+    if (error?.includes('required fields')) {
       setError('')
     }
 
@@ -399,7 +400,7 @@ export default function CreateProjectPage() {
       // Include hourly rates in team members data
       const teamMembersWithRates = formData.teamMembers.map(member => ({
         memberId: member.memberId,
-        hourlyRate: memberHourlyRates[member.memberId] ? parseFloat(memberHourlyRates[member.memberId]) : undefined
+        hourlyRate: memberHourlyRates[member.memberId] ? Number.parseFloat(memberHourlyRates[member.memberId]) : undefined
       }))
 
       const payload: any = {
@@ -455,12 +456,10 @@ export default function CreateProjectPage() {
           } else {
             notifySuccess({ title: '', message: 'Project has been updated successfully. All changes have been saved.' })
           }
-        } else {
-          if (isDraft) {
+        } else if (isDraft) {
             notifySuccess({ title: '', message: 'Project has been saved as draft. Complete the remaining details to publish it.' })
-          } else {
-            notifySuccess({ title: '', message: 'Project has been created successfully and is now ready to use!' })
-          }
+        } else {
+          notifySuccess({ title: '', message: 'Project has been created successfully and is now ready to use!' })
         }
 
         setTimeout(() => {
@@ -527,10 +526,10 @@ export default function CreateProjectPage() {
       const errors = { ...prevErrors }
 
       // Clear previous date errors
-      if (errors.startDate && errors.startDate.includes('date')) {
+      if (errors.startDate?.includes('date')) {
         delete errors.startDate
       }
-      if (errors.endDate && errors.endDate.includes('date')) {
+      if (errors.endDate?.includes('date')) {
         delete errors.endDate
       }
 
@@ -552,7 +551,7 @@ export default function CreateProjectPage() {
         }
       } else if (formData.endDate && !formData.startDate) {
         // If end date is set but start date is not, clear end date error (will be validated on submit)
-        if (errors.endDate && errors.endDate.includes('date')) {
+        if (errors.endDate?.includes('date')) {
           delete errors.endDate
         }
       }
@@ -563,7 +562,7 @@ export default function CreateProjectPage() {
 
   // Clear general error message when all validation errors are resolved
   useEffect(() => {
-    if (error && error.includes('required fields')) {
+    if (error?.includes('required fields')) {
       const hasErrors = validationErrors.name || validationErrors.startDate || validationErrors.endDate
       if (!hasErrors) {
         setError('')
@@ -688,8 +687,8 @@ export default function CreateProjectPage() {
 
   // Add team member
   const addTeamMember = (member: any) => {
-    const memberId = member._id || member
-    const memberIdString = typeof memberId === 'string' ? memberId : memberId.toString()
+    const memberIdString = toIdString(member)
+    if (!memberIdString) return
 
     // Check if member already exists
     const alreadyExists = formData.teamMembers.some((m: any) => m.memberId === memberIdString)
@@ -736,8 +735,8 @@ export default function CreateProjectPage() {
 
   // Add client
   const addClient = (member: any) => {
-    const memberId = member._id || member
-    const memberIdString = typeof memberId === 'string' ? memberId : memberId.toString()
+    const memberIdString = toIdString(member)
+    if (!memberIdString) return
 
     // Check if this client is already a team member
     const isTeamMember = formData.teamMembers.some((m: { memberId: string; hourlyRate?: number }) => {
@@ -801,7 +800,7 @@ export default function CreateProjectPage() {
 
   // Filter members based on search and exclude already added members
   const filteredMembers = availableMembers.filter(member => {
-    if (member && member.isActive === false) return false
+    if (member?.isActive === false) return false
     const searchTerm = memberSearchQuery.toLowerCase()
     const matchesSearch = (
       member.firstName.toLowerCase().includes(searchTerm) ||
@@ -810,16 +809,15 @@ export default function CreateProjectPage() {
     )
 
     // Exclude members that are already in the team
-    const memberId = member._id || (member as any)._id
-    const memberIdString = memberId ? (typeof memberId === 'string' ? memberId : String(memberId)) : ''
-    const isAlreadyAdded = formData.teamMembers.some((m: any) => m.memberId === memberIdString)
+    const memberIdString = toIdString(member._id)
+    const isAlreadyAdded = Boolean(memberIdString) && formData.teamMembers.some((m: any) => toIdString(m.memberId) === memberIdString)
 
     return matchesSearch && !isAlreadyAdded
   })
 
   // Filter clients based on search and exclude already selected client
   const filteredClients = availableMembers.filter(member => {
-    if (member && member.isActive === false) return false
+    if (member?.isActive === false) return false
     const searchTerm = clientSearchQuery.toLowerCase()
     const matchesSearch = (
       member.firstName.toLowerCase().includes(searchTerm) ||
@@ -828,12 +826,8 @@ export default function CreateProjectPage() {
     )
 
     // Exclude already selected client
-    const memberId = member._id || (member as any)._id
-    const memberIdString = memberId ? (typeof memberId === 'string' ? memberId : String(memberId)) : ''
-    const isAlreadySelected = formData.clients.some((c: string) => {
-      const clientId = typeof c === 'string' ? c : String(c)
-      return clientId === memberIdString
-    })
+    const memberIdString = toIdString(member._id)
+    const isAlreadySelected = Boolean(memberIdString) && formData.clients.some((c: string) => toIdString(c) === memberIdString)
 
     return matchesSearch && !isAlreadySelected
   })
@@ -889,7 +883,7 @@ export default function CreateProjectPage() {
         const teamMembersWithRates = Array.isArray(project.teamMembers)
           ? project.teamMembers.map((member: any) => {
             // memberId is populated, so extract the _id string
-            const memberId = typeof member.memberId === 'object' ? member.memberId._id : member.memberId
+            const memberId = toIdString(member.memberId)
             return {
               memberId: memberId,
               hourlyRate: member.hourlyRate
@@ -907,9 +901,7 @@ export default function CreateProjectPage() {
         setMemberHourlyRates(hourlyRates)
 
         // Extract client ID from populated object or use plain ID
-        const clientId = project.client
-          ? (typeof project.client === 'object' && project.client._id ? project.client._id : project.client)
-          : null
+        const clientId = project.client ? toIdString(project.client) : null
 
         setFormData({
           name: project.name || '',
@@ -1044,7 +1036,7 @@ export default function CreateProjectPage() {
 
 
         <Tabs value={currentStep.toString()} className="space-y-4" onValueChange={(value) => {
-          const targetStep = parseInt(value)
+          const targetStep = Number.parseInt(value)
           // Only allow forward navigation if validation passes
           if (targetStep > currentStep) {
             if (validateCurrentStep()) {
@@ -1344,7 +1336,7 @@ export default function CreateProjectPage() {
                       value={budgetTotalInput}
                       onChange={(e) => {
                         const value = e.target.value
-                        const parsedValue = parseFloat(value)
+                        const parsedValue = Number.parseFloat(value)
                         setBudgetTotalInput(value)
                         setFormData(prev => ({
                           ...prev,
@@ -1380,7 +1372,7 @@ export default function CreateProjectPage() {
                           ...prev,
                           budget: {
                             ...prev.budget,
-                            defaultHourlyRate: parseFloat(e.target.value) || 0
+                            defaultHourlyRate: Number.parseFloat(e.target.value) || 0
                           }
                         }))}
                         className="rounded-l-none pl-3"
@@ -1429,7 +1421,7 @@ export default function CreateProjectPage() {
     value={materialsInput}
     onChange={(e) => {
       const value = e.target.value
-      const parsedValue = parseFloat(value)
+      const parsedValue = Number.parseFloat(value)
 
       setMaterialsInput(value)
 
@@ -1469,7 +1461,7 @@ export default function CreateProjectPage() {
     value={overheadInput}
     onChange={(e) => {
       const value = e.target.value
-      const parsedValue = parseFloat(value)
+      const parsedValue = Number.parseFloat(value)
 
       setOverheadInput(value)
 
@@ -1515,9 +1507,13 @@ export default function CreateProjectPage() {
                     <Label className="text-base font-medium">Team Members</Label>
                     <Button
                       type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowMemberSearch(!showMemberSearch)}
+                      onClick={() => {
+                        if (showMemberSearch) {
+                          memberSearchSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        } else {
+                          setShowMemberSearch(true)
+                        }
+                      }}
                     >
                       <UserPlus className="h-4 w-4 mr-2" />
                       Add Members
@@ -1529,7 +1525,7 @@ export default function CreateProjectPage() {
                     {formData.teamMembers.length > 0 ? (
                       <div className="grid gap-2">
                         {formData.teamMembers.map((member) => {
-                          const memberData = availableMembers.find(m => m._id === member.memberId)
+                          const memberData = availableMembers.find(m => toIdString(m._id) === toIdString(member.memberId))
                           if (!memberData) return null
                           return (
                             <div key={member.memberId} className="p-3 border rounded-lg bg-muted/50 space-y-3">
@@ -1606,109 +1602,121 @@ export default function CreateProjectPage() {
 
                   {/* Member Search */}
                   {showMemberSearch && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                          <Input
-                            placeholder="Search team members..."
-                            value={memberSearchQuery}
-                            onChange={(e) => setMemberSearchQuery(e.target.value)}
-                            className="pl-10"
-                          />
-                        </div>
-                        {filteredMembers.length > 0 && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              const newMemberIds: string[] = []
-
-                              setFormData(prev => {
-                                const existing = new Set(prev.teamMembers.map(m => m.memberId))
-                                const additions = filteredMembers
-                                  .map(member => {
-                                    const rawId = member._id
-                                    const id = typeof rawId === 'string' ? rawId : rawId.toString()
-                                    return { id, member }
-                                  })
-                                  .filter(({ id }) => !existing.has(id))
-
-                                additions.forEach(({ id }) => newMemberIds.push(id))
-
-                                if (additions.length === 0) return prev
-                                return {
-                                  ...prev,
-                                  teamMembers: [...prev.teamMembers, ...additions.map(({ id }) => ({ memberId: id }))]
-                                }
-                              })
-
-                              if (newMemberIds.length > 0) {
-                                setMemberHourlyRates(prev => {
-                                  const next = { ...prev }
-                                  filteredMembers.forEach(member => {
-                                    const rawId = member._id
-                                    const id = typeof rawId === 'string' ? rawId : rawId.toString()
-                                    if (!newMemberIds.includes(id)) return
-                                    if (next[id] !== undefined) return
-                                    if (member.hourlyRate === null || member.hourlyRate === undefined) return
-                                    if (Number.isNaN(Number(member.hourlyRate))) return
-                                    next[id] = String(member.hourlyRate)
-                                  })
-                                  return next
-                                })
-                              }
-                            }}
-                            className="whitespace-nowrap"
-                          >
-                            Select All
-                          </Button>
-                        )}
-                      </div>
-
-                      <div className="max-h-48 overflow-y-auto border rounded-lg">
-                        {filteredMembers.length > 0 ? (
-                          <div className="space-y-1 p-2">
-                            {filteredMembers.map((member) => (
-                              <div
-                                key={member._id}
-                                className="flex items-center justify-between p-2 hover:bg-muted rounded cursor-pointer transition-colors"
-                                onClick={() => addTeamMember(member)}
+                    <div ref={memberSearchSectionRef}>
+                      <Card>
+                        <CardHeader>
+                          <div className="flex items-center justify-between">
+                            <CardTitle>Add Team Member</CardTitle>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setShowMemberSearch(false)
+                                setMemberSearchQuery('')
+                              }}
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </div>
+                          <CardDescription>Select a member from your organization to add to the project</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          <div className="space-y-2">
+                            <label className="text-sm font-medium">Select Member</label>
+                            <div className="flex items-center gap-2">
+                              <Select
+                                value=""
+                                onValueChange={(id) => {
+                                  if (!id) return
+                                  const member = filteredMembers.find(m => toIdString(m._id) === id)
+                                  if (member) addTeamMember(member)
+                                }}
                               >
-                                <div className="flex items-center space-x-3">
-                                  <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-sm font-medium">
-                                    {member.firstName[0]}{member.lastName[0]}
+                                <SelectTrigger className="h-12 flex-1">
+                                  <SelectValue placeholder="Choose a team member" />
+                                </SelectTrigger>
+                                <SelectContent className="z-[10050] p-0">
+                                  <div className="p-2">
+                                    <Input
+                                      value={memberSearchQuery}
+                                      onChange={(e) => setMemberSearchQuery(e.target.value)}
+                                      placeholder="Type to search team members"
+                                      className="mb-2 h-10"
+                                      onKeyDown={(e) => e.stopPropagation()}
+                                    />
+                                    <div className="max-h-56 overflow-y-auto">
+                                      {filteredMembers.length > 0 ? (
+                                        filteredMembers.map((member) => (
+                                          <SelectItem key={toIdString(member._id)} value={toIdString(member._id)}>
+                                            <div className="flex flex-col">
+                                              <div className="flex items-center justify-between gap-2">
+                                                <span className="text-sm font-medium">
+                                                  {member.firstName} {member.lastName}
+                                                </span>
+                                                <Badge variant="outline" className="text-xs">
+                                                  {formatToTitleCase(member.role?.replace(/_/g, ' '))}
+                                                </Badge>
+                                              </div>
+                                              <span className="text-xs text-muted-foreground">{member.email}</span>
+                                            </div>
+                                          </SelectItem>
+                                        ))
+                                      ) : (
+                                        <div className="px-2 py-1 text-sm text-muted-foreground">
+                                          {memberSearchQuery ? 'No matching members found' : 'All available members are already added'}
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div>
-                                    <p className="font-medium text-foreground">
-                                      {member.firstName} {member.lastName}
-                                    </p>
-                                    <p className="text-sm text-muted-foreground">{member.email}</p>
-                                  </div>
-                                  <Badge variant="outline" className="text-xs">
-                                    {formatToTitleCase(member.role?.replace(/_/g, ' '))}
-                                  </Badge>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                    {member.hourlyRate !== undefined && member.hourlyRate !== null
-                                      ? `${orgCurrency} ${member.hourlyRate}/hr`
-                                      : 'No default rate'}
-                                  </span>
-                                  <Plus className="h-4 w-4 text-muted-foreground" />
-                                </div>
-                              </div>
-                            ))}
+                                </SelectContent>
+                              </Select>
+                              {filteredMembers.length > 0 && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => {
+                                    const newMemberIds: string[] = []
+
+                                    setFormData(prev => {
+                                      const existing = new Set(prev.teamMembers.map(m => toIdString(m.memberId)))
+                                      const additions = filteredMembers
+                                        .map(member => ({ id: toIdString(member._id), member }))
+                                        .filter(({ id }) => Boolean(id) && !existing.has(id))
+
+                                      additions.forEach(({ id }) => newMemberIds.push(id))
+
+                                      if (additions.length === 0) return prev
+                                      return {
+                                        ...prev,
+                                        teamMembers: [...prev.teamMembers, ...additions.map(({ id }) => ({ memberId: id }))]
+                                      }
+                                    })
+
+                                    if (newMemberIds.length > 0) {
+                                      setMemberHourlyRates(prev => {
+                                        const next = { ...prev }
+                                        filteredMembers.forEach(member => {
+                                          const id = toIdString(member._id)
+                                          if (!id || !newMemberIds.includes(id)) return
+                                          if (next[id] !== undefined) return
+                                          if (member.hourlyRate === null || member.hourlyRate === undefined) return
+                                          if (Number.isNaN(Number(member.hourlyRate))) return
+                                          next[id] = String(member.hourlyRate)
+                                        })
+                                        return next
+                                      })
+                                    }
+                                  }}
+                                  className="h-12 whitespace-nowrap"
+                                >
+                                  Select All
+                                </Button>
+                              )}
+                            </div>
                           </div>
-                        ) : (
-                          <div className="p-4 text-center text-muted-foreground">
-                            <p className="text-sm">
-                              {memberSearchQuery ? 'No matching members found' : 'All available members are already added'}
-                            </p>
-                          </div>
-                        )}
-                      </div>
+                        </CardContent>
+                      </Card>
                     </div>
                   )}
                 </div>
@@ -1733,7 +1741,7 @@ export default function CreateProjectPage() {
                     {formData.clients.length > 0 ? (
                       <div className="grid gap-2">
                         {formData.clients.map((clientId) => {
-                          const client = availableMembers.find(c => c._id === clientId)
+                          const client = availableMembers.find(c => toIdString(c._id) === toIdString(clientId))
                           if (!client) return null
                           return (
                             <div key={clientId} className="flex items-center justify-between p-3 border rounded-lg bg-muted/50">
@@ -1789,7 +1797,7 @@ export default function CreateProjectPage() {
                           <div className="space-y-1 p-2">
                             {filteredClients.map((member) => (
                               <div
-                                key={member._id}
+                                key={toIdString(member._id)}
                                 className="flex items-center justify-between p-2 hover:bg-muted rounded cursor-pointer transition-colors"
                                 onClick={() => addClient(member)}
                               >
@@ -2736,7 +2744,7 @@ export default function CreateProjectPage() {
                           {formData.teamMembers.length > 0 && (
                             <div className="space-y-1">
                               {formData.teamMembers.slice(0, 3).map((member) => {
-                                const memberData = availableMembers.find(m => m._id === member.memberId)
+                                const memberData = availableMembers.find(m => toIdString(m._id) === toIdString(member.memberId))
                                 if (!memberData) return null
                                 return (
                                   <div key={member.memberId} className="flex items-center space-x-2 text-xs">
@@ -2771,7 +2779,7 @@ export default function CreateProjectPage() {
                           {formData.clients.length > 0 && (
                             <div className="space-y-1">
                               {formData.clients.map((clientId) => {
-                                const client = availableMembers.find(c => c._id === clientId)
+                                const client = availableMembers.find(c => toIdString(c._id) === toIdString(clientId))
                                 if (!client) return null
                                 return (
                                   <div key={clientId} className="flex items-center space-x-2 text-xs">

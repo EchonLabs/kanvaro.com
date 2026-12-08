@@ -4,6 +4,8 @@ import { Sprint } from '@/models/Sprint'
 import { Task } from '@/models/Task'
 import { Project } from '@/models/Project'
 import { Story } from '@/models/Story'
+import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
+import { isLegacySprintFlow } from '@/lib/standup/standup-enablement'
 import '@/models/Epic'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
@@ -15,7 +17,12 @@ import {
   type ReconcileTrigger
 } from '@/lib/standup/reconcile'
 import { Permission } from '@/lib/permissions/permission-definitions'
-import { assertTransition, type SprintState } from '@/lib/standup/sprint-states'
+import {
+  assertTransition,
+  TERMINAL_SPRINT_STATES,
+  type SprintState
+} from '@/lib/standup/sprint-states'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
 import { standupStrings } from '@/lib/standup/strings'
 import { logActivity } from '@/lib/activity-logger'
 
@@ -236,10 +243,23 @@ export async function GET(
 
     const sprintData = sprint.toObject()
 
+    // The page needs the project's legacy-flow switch to decide whether Start
+    // is available before planning and whether to offer "Plan Sprint".
+    const settingsProjectId =
+      typeof sprint.project === 'object' && sprint.project !== null
+        ? (sprint.project as any)._id?.toString()
+        : (sprint.project as any)?.toString?.()
+    const projectStandupSettings = settingsProjectId
+      ? await ProjectStandupSettings.findOne({ project: settingsProjectId })
+          .select('legacySprintFlow')
+          .lean<{ legacySprintFlow?: boolean } | null>()
+      : null
+
     return NextResponse.json({
       success: true,
       data: {
         ...sprintData,
+        legacySprintFlow: isLegacySprintFlow(projectStandupSettings),
         progress: {
           completionPercentage,
           tasksCompleted: completedTasks,
@@ -442,6 +462,15 @@ export async function PUT(
       )
     }
 
+    // A sprint completed or cancelled here can no longer use its poker rounds.
+    if (
+      updateData.status &&
+      updateData.status !== existingSprint.status &&
+      TERMINAL_SPRINT_STATES.includes(updateData.status as SprintState)
+    ) {
+      await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Update')
+    }
+
     if (reconcileTrigger) {
       // The schedule is repaired even if this throws — `generation-audit` finds
       // the drift within a tick — so a reconcile failure must not fail the
@@ -589,6 +618,10 @@ export async function DELETE(
     }
 
     await Sprint.findByIdAndDelete(sprintId)
+
+    // A round on a deleted sprint can never finish; left open, its voters are
+    // invited to estimate a sprint that no longer exists.
+    await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Delete')
 
     return NextResponse.json({
       success: true,

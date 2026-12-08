@@ -1,3 +1,130 @@
+## [1.55.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.1...v1.55.2) (2026-12-08)
+
+## [1.55.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.0...v1.55.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review comments on sprint sync, bulk task moves, and member picker ([70a2c9c](https://github.com/EchonLabs/kanvaro.com/commit/70a2c9ca856644d15a0f3a672a3f5b0ba67aaaed))
+* align Step 4 Add Team Member picker and button with ProjectTeamTab ([980e50d](https://github.com/EchonLabs/kanvaro.com/commit/980e50d654205b705202b76c044d09f263d53baf))
+* scope sprint team sync and sprint validation to caller organization ([e55d109](https://github.com/EchonLabs/kanvaro.com/commit/e55d109c78adbc87c75a00fc4f20c264f7451999))
+* sync story assignees to sprint and push task IDs on bulk move ([a178203](https://github.com/EchonLabs/kanvaro.com/commit/a17820387bed84c179b947538201bd187f459bb8))
+* sync task assignees to sprint teamMembers and standups ([29d3614](https://github.com/EchonLabs/kanvaro.com/commit/29d3614da2335d394780937e34b8f442f54f3512))
+
+# [1.55.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.2...v1.55.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on validation, counters, and UI ([1ffcb3d](https://github.com/EchonLabs/kanvaro.com/commit/1ffcb3d049d25120d9142c3a878293ab095c1380))
+* improve lesson validation and error handling ([8560605](https://github.com/EchonLabs/kanvaro.com/commit/85606051a0623cc3e5d6ccb1d4717d32e27b9cfc))
+* update root cause to not required ([6d91c26](https://github.com/EchonLabs/kanvaro.com/commit/6d91c260afb63218f244198c6b2ceff26f5b61fd))
+
+
+### Features
+
+* add learnings tab and log lesson modal ([3cc24fd](https://github.com/EchonLabs/kanvaro.com/commit/3cc24fd143760eb28ba47a41e4413ad7e6d2e577))
+* add Lesson model ([6c541c0](https://github.com/EchonLabs/kanvaro.com/commit/6c541c04040a93d5969f304e4fc14dc32748faf7))
+* add lessons API routes ([8dad838](https://github.com/EchonLabs/kanvaro.com/commit/8dad838a1e6f5b0e76d6e8ddeccf8cdae3b8dbef))
+* support independent lesson migration in category deletion modal ([f808fac](https://github.com/EchonLabs/kanvaro.com/commit/f808fac289c8a2226d166cd8158cb63e91903494))
+* update lesson schema, search filters, and category migration handling ([6d97012](https://github.com/EchonLabs/kanvaro.com/commit/6d97012c8323a25e1b3c7dd0f9747a283f2ef5b4))
+
+## [1.54.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.1...v1.54.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* close poker rounds when their sprint ends or planning completes ([ff5f079](https://github.com/EchonLabs/kanvaro.com/commit/ff5f079a9f0e37f35c751af81827b1beedffd8fd))
+* merge main and keep task dependency scheduling with poker round cleanup ([10aa22b](https://github.com/EchonLabs/kanvaro.com/commit/10aa22bd3d836c2937396f57a7ac0872142afa59))
+* stop poker invites for rounds that can no longer finish ([327e6bd](https://github.com/EchonLabs/kanvaro.com/commit/327e6bde2a8c85cb490cc1da0e4e36b135b0cb66))
+
+## [1.54.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.0...v1.54.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on dependency loading and lint cleanups ([88dcb37](https://github.com/EchonLabs/kanvaro.com/commit/88dcb37f07d24d3036a2922c9282d58c93c55747))
+* avoid redundant countDocuments in members route when all=true ([302de16](https://github.com/EchonLabs/kanvaro.com/commit/302de16b990030544157557fb22eb1f71bb70c93))
+* consolidate project fetches on /tasks and optimize minimal query ([d0ad582](https://github.com/EchonLabs/kanvaro.com/commit/d0ad582f58410b9e26737d61a147e70b01ca6f34))
+* optimize list endpoint and fix duplicate fetch on mount ([dfdbf51](https://github.com/EchonLabs/kanvaro.com/commit/dfdbf5115add7632cb74c5f831c70c510e9d4d17))
+* optimize task list query and eliminate redundant mount requests ([8b64a0b](https://github.com/EchonLabs/kanvaro.com/commit/8b64a0b96cdf602c94de5b182a488b8dc49daf81))
+
+# [1.54.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.53.0...v1.54.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* block self-approval and keep the original error on failed approvals ([24642e7](https://github.com/EchonLabs/kanvaro.com/commit/24642e77d9b704016cc9173891920320c3a72a87))
+* limit allocation history to own rejected requests and bound its paging ([4594974](https://github.com/EchonLabs/kanvaro.com/commit/45949749b46dfde7c6bb7d61640afa6364c0f4dd))
+* **resource-allocation:** drop the doubled padding, keep pinned columns opaque and match the sheet header to the design ([70d2661](https://github.com/EchonLabs/kanvaro.com/commit/70d2661df0ffd2983ff53d1c4eb452ad545e1a58))
+* **resource-allocation:** enforce the PM increase rule in the manage modal and refresh stale approvals ([490b21c](https://github.com/EchonLabs/kanvaro.com/commit/490b21cd644bbf8c4238558fbbbc03e6dd51ae83))
+* **resource-allocation:** let history search match the reason for a change ([6b90484](https://github.com/EchonLabs/kanvaro.com/commit/6b904849a2243a43a0c2310b3e7e00408dd8b50c))
+* **resource-allocation:** list every custom role in the role summary, keep rejection notes in history and ask for a member when none is chosen ([f93d860](https://github.com/EchonLabs/kanvaro.com/commit/f93d86058e3493a6ff2ffd120866ddec68477316))
+* **resource-allocation:** name inactive projects, surface orphaned requests and neutralise CSV formulas ([6a8883d](https://github.com/EchonLabs/kanvaro.com/commit/6a8883d92266db66ac67d5646bc026351df6df53))
+* **resource-allocation:** show member photos in the manage modal and let sheet header labels wrap ([aced4a6](https://github.com/EchonLabs/kanvaro.com/commit/aced4a602652560abdf5ff61de6b1974394129f8))
+* **resource-allocation:** show the member's photo in the review and approval headers and describe request dialogs while loading ([afdcc3d](https://github.com/EchonLabs/kanvaro.com/commit/afdcc3d95c0a01004a6ce855e42bc403a9b2fda2))
+* review only changed people, show rejection notes and keep the sidebar lit on the allocate page ([776a57e](https://github.com/EchonLabs/kanvaro.com/commit/776a57e35f83e0aa85e0c5ba07afe58798aa4f1b))
+* stop history paging at the server window ([f1036ee](https://github.com/EchonLabs/kanvaro.com/commit/f1036ee110f5c7e98b214978312bf055b7d52759))
+
+
+### Features
+
+* **resource-allocation:** add allocate resource wizard ([26c7dea](https://github.com/EchonLabs/kanvaro.com/commit/26c7dead500e294d07ab1b929ba2304d6d539eb7))
+* **resource-allocation:** add allocation overview page and sidebar entry ([63c0a83](https://github.com/EchonLabs/kanvaro.com/commit/63c0a83e474395229035f6e4619462ca16744c8a))
+* **resource-allocation:** add allocation, request and history models ([058bdc1](https://github.com/EchonLabs/kanvaro.com/commit/058bdc1a675d2202c45d4b4bdf4b32e38d63477a))
+* **resource-allocation:** add approval modal, request view and history tab ([079371c](https://github.com/EchonLabs/kanvaro.com/commit/079371ca2c3e58982f8c14d91873bae87b37c94a))
+* **resource-allocation:** add direct allocation changes with history and team sync ([c48822f](https://github.com/EchonLabs/kanvaro.com/commit/c48822fe8bb6a6671ea7db35fc81a4c55a64d1eb))
+* **resource-allocation:** add manage allocation modal with review step ([267c459](https://github.com/EchonLabs/kanvaro.com/commit/267c4592ac9a5eed74a31263c7db6ff2b3f73609))
+* **resource-allocation:** add permissions and role grants ([5de5158](https://github.com/EchonLabs/kanvaro.com/commit/5de5158a36440eb6bae9f30d332be75a5bc0531c))
+* **resource-allocation:** add PM request and HR approval workflow ([772242b](https://github.com/EchonLabs/kanvaro.com/commit/772242b666ee21322c8f32eaac0c20667b4d736a))
+* **resource-allocation:** add resource allocation API routes ([296b577](https://github.com/EchonLabs/kanvaro.com/commit/296b577c497fcea39c584106873e40a8c42b9e5d))
+* **resource-allocation:** add sheet, history and CSV read models ([505b710](https://github.com/EchonLabs/kanvaro.com/commit/505b710e967f3a5d47e300297ab32af5d4194f4a))
+* **resource-allocation:** add workload rules and error catalogue ([9ce5f4d](https://github.com/EchonLabs/kanvaro.com/commit/9ce5f4d2b78fb07364a4e154e4574bf81558f8c9))
+* **resource-allocation:** redesign the allocate wizard to match the design, with several employees at once ([9871e64](https://github.com/EchonLabs/kanvaro.com/commit/9871e64fc3b0b4ee37a2d877bacd9a36c7d42e76))
+* **resource-allocation:** show allocation on team members and add threshold setting ([0f8f3e1](https://github.com/EchonLabs/kanvaro.com/commit/0f8f3e110277724b680ee0116e5c6fd2d93b6032))
+
+# [1.53.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.52.0...v1.53.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* align mobile Sprint Events permission with the sidebar ([86a8bca](https://github.com/EchonLabs/kanvaro.com/commit/86a8bca6c586343fba540bb22aaee096b27cc578))
+* auto-join functionality for poker sessions via invite popup ([e1386d0](https://github.com/EchonLabs/kanvaro.com/commit/e1386d0ac382538179c189b754c4b5e68e8397df))
+* backfill story points on standup settings and poker sessions saved before the estimation unit existed ([1eee4a9](https://github.com/EchonLabs/kanvaro.com/commit/1eee4a972269a811d5c3ae11504853a00c10c847))
+* centralized timezone management across organization settings and working calendars ([7853fcc](https://github.com/EchonLabs/kanvaro.com/commit/7853fcc324c2d138ce1c2182e641217943384ecc))
+* ensure modal closes for all participants when the session is completed ([f9954c7](https://github.com/EchonLabs/kanvaro.com/commit/f9954c777eff99a7c126efadb8d8ab718df88a39))
+* implement standup sprint events in sidebar and mobile menu navigation ([2729ef0](https://github.com/EchonLabs/kanvaro.com/commit/2729ef0bd6f27d28f56a73cfb805c25a34cad043))
+* keep holiday CSV import retryable and name new calendars in a dialog ([50ec9e2](https://github.com/EchonLabs/kanvaro.com/commit/50ec9e2cc9ee6b44ca730e212cc799ef03d219c3))
+* match timezone search by substring instead of fuzzy letters ([c7456d3](https://github.com/EchonLabs/kanvaro.com/commit/c7456d338697980e046daadfcc8ea9f8ce4f0f1d))
+* offer every IANA timezone in org and project settings ([f7f0dce](https://github.com/EchonLabs/kanvaro.com/commit/f7f0dce88e81e024f29d3abd0a8b708b591bb965))
+* **organization:** let a legacy timezone through unchanged saves ([23960f1](https://github.com/EchonLabs/kanvaro.com/commit/23960f162111b6df2f0a5756e4c9524c09f4b79a))
+* read previous org timezone in the same write that changes it ([618f1ba](https://github.com/EchonLabs/kanvaro.com/commit/618f1bab8c25d1ea995581a7462d9dd7b20e082f))
+* **sprints:** close planning and poker on a legacy sprint start ([e327684](https://github.com/EchonLabs/kanvaro.com/commit/e32768483cfd49e1e9074ccfa01df9d2e89e80ff))
+* **standup:** fill in legacy units on the sprint poker session list ([76bf98e](https://github.com/EchonLabs/kanvaro.com/commit/76bf98e1746e24b0931b7087bec81ecf085e0d59))
+* **standup:** read a missing estimation unit as story points ([19c61ac](https://github.com/EchonLabs/kanvaro.com/commit/19c61acf88b2b8c070b94f815563566671fc4b26))
+* **standup:** strip stale poker invites and drop repeat calendar reads ([abfcc8c](https://github.com/EchonLabs/kanvaro.com/commit/abfcc8c0046bd6f37353234ae0ede60c6daf923d))
+* store the org timezone in its standard spelling so lowercase zones still match ([5fbde34](https://github.com/EchonLabs/kanvaro.com/commit/5fbde34024312c2ef5da4a3600f3536fd298e809))
+* strip the joinPoker param once the page has loaded, even when the round has ended ([a71008d](https://github.com/EchonLabs/kanvaro.com/commit/a71008db85e97c862a6075fcf5753b7a5c573d22))
+* task management by updating status handling during sprint task movement ([c522b1e](https://github.com/EchonLabs/kanvaro.com/commit/c522b1e3ffa51e1b97de7ccf05667b2c2f2d39c8))
+* validate the org timezone and only move the org calendar with it, with an audit entry ([f0b6d3a](https://github.com/EchonLabs/kanvaro.com/commit/f0b6d3a63a09664d40359d9cc9e97ebfcaf87d0d))
+
+
+### Features
+
+* add legacy sprint flow support in project settings and sprint start logic ([82abc29](https://github.com/EchonLabs/kanvaro.com/commit/82abc29db7e62631c73bb0558ea237491139851c))
+* default estimation unit to hours ([55da3ff](https://github.com/EchonLabs/kanvaro.com/commit/55da3ff9bd49a4f87744e282033f1ade9200b6b7))
+* enhance page header layout and project selection styling in Sprint Analytics ([367b5e1](https://github.com/EchonLabs/kanvaro.com/commit/367b5e1966b714c35a3c58be6bf939fb20f8de3d))
+* implement CSV import functionality for holiday calendars and add corresponding tests ([015f26b](https://github.com/EchonLabs/kanvaro.com/commit/015f26b6aa0394398aa2698823fdb2320c914d52))
+* implement legacy sprint flow functionality in tests ([2b4520a](https://github.com/EchonLabs/kanvaro.com/commit/2b4520acf2423cb958a31ba3fe1ec6af507d04d1))
+* implement legacy sprint flow option to skip planning sessions ([88db267](https://github.com/EchonLabs/kanvaro.com/commit/88db267af79e7d99cd16f6aeac4a470c3fc253d4))
+* inherit org timezone and day length for unconfigured projects ([8ab1d50](https://github.com/EchonLabs/kanvaro.com/commit/8ab1d50a24542e660556e1588e8f77f445859792))
+* searchable timezone picker for organisation, setup and working calendar settings ([5a1dcd4](https://github.com/EchonLabs/kanvaro.com/commit/5a1dcd4b60be565a655944c407991310904c3faa))
+
+
+### Performance Improvements
+
+* resolve a project's inherited calendar zone from its own org without reloading settings ([307ac23](https://github.com/EchonLabs/kanvaro.com/commit/307ac2342804bf1b83077b47b4bf452fefcce0c2))
+
 # [1.52.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.51.0...v1.52.0) (2026-11-16)
 
 

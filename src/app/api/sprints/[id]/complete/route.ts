@@ -4,10 +4,12 @@ import { Sprint } from '@/models/Sprint'
 import { Task } from '@/models/Task'
 import { Story } from '@/models/Story'
 import { CompletionService } from '@/lib/completion-service'
+import { syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logActivity } from '@/lib/activity-logger'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
 
 export async function POST(
   request: NextRequest,
@@ -140,6 +142,9 @@ export async function POST(
     sprint.actualEndDate = new Date()
     await sprint.save()
 
+    // Planning and late-addition rounds alike are over with the sprint.
+    await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Complete')
+
     const incompleteTaskFilter = {
       sprint: sprintId,
       archived: { $ne: true },
@@ -177,6 +182,10 @@ export async function POST(
         await Sprint.findByIdAndUpdate(
           targetSprintId,
           { $addToSet: { tasks: { $each: tasksToMoveToSprint } } }
+        )
+
+        await syncSprintTeamFromTasks(tasksToMoveToSprint, organizationId).catch(err =>
+          console.error('Failed to sync target sprint team after carry-over:', err)
         )
       }
 
