@@ -1,3 +1,21 @@
+# [1.55.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.2...v1.55.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on validation, counters, and UI ([1ffcb3d](https://github.com/EchonLabs/kanvaro.com/commit/1ffcb3d049d25120d9142c3a878293ab095c1380))
+* improve lesson validation and error handling ([8560605](https://github.com/EchonLabs/kanvaro.com/commit/85606051a0623cc3e5d6ccb1d4717d32e27b9cfc))
+* update root cause to not required ([6d91c26](https://github.com/EchonLabs/kanvaro.com/commit/6d91c260afb63218f244198c6b2ceff26f5b61fd))
+
+
+### Features
+
+* add learnings tab and log lesson modal ([3cc24fd](https://github.com/EchonLabs/kanvaro.com/commit/3cc24fd143760eb28ba47a41e4413ad7e6d2e577))
+* add Lesson model ([6c541c0](https://github.com/EchonLabs/kanvaro.com/commit/6c541c04040a93d5969f304e4fc14dc32748faf7))
+* add lessons API routes ([8dad838](https://github.com/EchonLabs/kanvaro.com/commit/8dad838a1e6f5b0e76d6e8ddeccf8cdae3b8dbef))
+* support independent lesson migration in category deletion modal ([f808fac](https://github.com/EchonLabs/kanvaro.com/commit/f808fac289c8a2226d166cd8158cb63e91903494))
+* update lesson schema, search filters, and category migration handling ([6d97012](https://github.com/EchonLabs/kanvaro.com/commit/6d97012c8323a25e1b3c7dd0f9747a283f2ef5b4))
+
 ## [1.54.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.1...v1.54.2) (2026-12-08)
 
 
