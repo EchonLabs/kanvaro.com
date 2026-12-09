@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Types } from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { TimeEntry } from '@/models/TimeEntry'
 import { Project } from '@/models/Project'
@@ -70,24 +71,31 @@ export async function GET(request: NextRequest) {
       end.setHours(23, 59, 59, 999)
     }
 
+    // Validate and cast query IDs to ObjectId for aggregate() $match stages.
+    const idParams = { organizationId, projectId, userId, assignedBy, taskId }
+    for (const [name, value] of Object.entries(idParams)) {
+      if (value && !Types.ObjectId.isValid(value)) {
+        return NextResponse.json({ error: `Invalid ${name}` }, { status: 400 })
+      }
+    }
+    const oid = (value: string) => new Types.ObjectId(value)
+
     // Build base query - Reports should show only approved time entries (isApproved = true and isReject = false)
     const baseQuery: any = {
-      organization: organizationId,
+      organization: oid(organizationId),
       startTime: { $gte: start, $lte: end },
       status: 'completed',
       isApproved: true, // Only approved entries
       isReject: { $ne: true } // Exclude rejected entries (isReject should be false or null)
     }
 
-    if (projectId) baseQuery.project = projectId
-    if (userId) baseQuery.user = userId
+    if (projectId) baseQuery.project = oid(projectId)
+    if (userId) baseQuery.user = oid(userId)
     if (assignedBy) {
-      // Only include entries where approvedBy is set to assignedBy (exclude auto-approved)
-      baseQuery.approvedBy = assignedBy
-      // Ensure we exclude entries where approvedBy is null or missing
-      baseQuery["approvedBy"] = { $eq: assignedBy }
+      // Only entries approved by assignedBy (excludes auto-approved).
+      baseQuery.approvedBy = { $eq: oid(assignedBy) }
     }
-    if (taskId) baseQuery.task = taskId
+    if (taskId) baseQuery.task = oid(taskId)
 
     switch (reportType) {
       case 'summary':
