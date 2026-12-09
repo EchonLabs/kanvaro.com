@@ -340,16 +340,18 @@ async function getTimeStats(
     return createEmptyTimeStats()
   }
 
-  // Build match filter - either by project IDs or by user ID
+  // Build match filter - either by project IDs or by user ID.
+  // aggregate() does not cast strings to ObjectIds the way find() does, so
+  // the ids must be ObjectIds here or nothing matches (hours always showed 0).
   let matchFilter: any = {
-    organization: organizationId,
+    organization: new Types.ObjectId(String(organizationId)),
     status: 'completed'
   }
 
   if (options.projectIds) {
     matchFilter.project = { $in: options.projectIds }
   } else if (options.userId) {
-    matchFilter.user = options.userId
+    matchFilter.user = new Types.ObjectId(String(options.userId))
   }
 
   // Determine the earliest date between startOfMonth and startOfWeek to properly handle month boundaries
@@ -468,9 +470,10 @@ async function getLastMonthStats(
   endOfLastMonth: Date,
   options: { projectIds?: Types.ObjectId[]; userId?: string } = {}
 ) {
-  // Build match filter - either by project IDs or by user ID
+  // Build match filter - either by project IDs or by user ID.
+  // Only used in aggregate(), which does not cast: ids must be ObjectIds.
   let matchFilter: any = {
-    organization: organizationId,
+    organization: new Types.ObjectId(String(organizationId)),
     startTime: { $gte: startOfLastMonth, $lte: endOfLastMonth },
     status: 'completed'
   }
@@ -478,7 +481,7 @@ async function getLastMonthStats(
   if (options.projectIds) {
     matchFilter.project = { $in: options.projectIds }
   } else if (options.userId) {
-    matchFilter.user = options.userId
+    matchFilter.user = new Types.ObjectId(String(options.userId))
   }
 
   const skipHoursAggregation = (options.projectIds && options.projectIds.length === 0) ||
