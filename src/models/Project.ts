@@ -218,5 +218,8 @@ ProjectSchema.index({ organization: 1, createdAt: -1 })
 ProjectSchema.index({ organization: 1, updatedAt: -1 })
 ProjectSchema.index({ organization: 1, status: 1, createdAt: -1 })
 ProjectSchema.index({ organization: 1, projectNumber: 1 }, { unique: true })
+ProjectSchema.index({ client: 1 })
+ProjectSchema.index({ 'projectRoles.user': 1 })
+ProjectSchema.index({ organization: 1, client: 1 })
 
 export const Project = mongoose.models.Project || mongoose.model<IProject>('Project', ProjectSchema)

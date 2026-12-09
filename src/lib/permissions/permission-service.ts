@@ -18,7 +18,10 @@ export interface UserPermissions {
 
 export class PermissionService {
   static async getUserPermissions(userId: string): Promise<UserPermissions> {
-    const user = await User.findById(userId).populate('customRole');
+    const user: any = await User.findById(userId)
+      .select('_id role customRole')
+      .populate('customRole', '_id name permissions')
+      .lean();
 
     if (!user) {
       throw new Error('User not found');
@@ -49,7 +52,10 @@ export class PermissionService {
         { client: user._id },
         { 'projectRoles.user': user._id }
       ]
-    });
+    })
+      // Only fetch fields needed by getUserProjectRole / isProjectTeamMember.
+      .select('_id createdBy client teamMembers.memberId projectRoles')
+      .lean<any[]>();
 
     for (const project of projects) {
       const projectRole = this.getUserProjectRole(user, project);
