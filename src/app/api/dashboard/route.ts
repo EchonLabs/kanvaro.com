@@ -88,7 +88,59 @@ export async function GET(request: NextRequest) {
       organization: organizationId
     }
 
-    // Parallel data fetching
+    // Recent projects (user-specific, last 4), with their task progress and
+    // tracked time. The two aggregations need the project ids, so they are
+    // chained onto this query alone instead of waiting for every query below.
+    const recentProjectsWithStats = Project.find(userProjectsQuery)
+      .populate('createdBy', 'firstName lastName email')
+      .populate('teamMembers', 'firstName lastName email')
+      .populate('client', 'firstName lastName email')
+      .sort({ updatedAt: -1 })
+      .limit(4)
+      .then(async (recentProjects: any[]) => {
+        const recentProjectIds = recentProjects.map(p => p._id)
+        if (recentProjectIds.length === 0) {
+          return { recentProjects, projectHoursAgg: [] as any[], recentTaskStats: [] as any[] }
+        }
+        const [projectHoursAgg, recentTaskStats] = await Promise.all([
+          TimeEntry.aggregate([
+            {
+              $match: {
+                organization: new Types.ObjectId(String(organizationId)),
+                project: { $in: recentProjectIds },
+                status: 'completed'
+              }
+            },
+            {
+              $group: {
+                _id: '$project',
+                totalDuration: { $sum: '$duration' }
+              }
+            }
+          ]),
+          Task.aggregate([
+            {
+              $match: {
+                project: { $in: recentProjectIds }
+              }
+            },
+            {
+              $group: {
+                _id: '$project',
+                totalTasks: { $sum: 1 },
+                completedTasks: {
+                  $sum: {
+                    $cond: [{ $eq: ['$status', 'done'] }, 1, 0]
+                  }
+                }
+              }
+            }
+          ])
+        ])
+        return { recentProjects, projectHoursAgg, recentTaskStats }
+      })
+
+    // Everything else is independent: fetch it all at once.
     const [
       projectsCount,
       tasksCount,
@@ -96,9 +148,11 @@ export async function GET(request: NextRequest) {
       teamMembers,
       activeProjects,
       completedTasks,
-      recentProjects,
+      { recentProjects, projectHoursAgg, recentTaskStats },
       recentTasks,
-      teamActivity
+      teamActivity,
+      timeStats,
+      lastMonthStats
     ] = await Promise.all([
       // Get all projects count for stats (organization-wide)
       Project.countDocuments(projectsQuery),
@@ -131,13 +185,8 @@ export async function GET(request: NextRequest) {
         ]
       }),
 
-      // Get recent projects (user-specific, last 4)
-      Project.find(userProjectsQuery)
-        .populate('createdBy', 'firstName lastName email')
-        .populate('teamMembers', 'firstName lastName email')
-        .populate('client', 'firstName lastName email')
-        .sort({ updatedAt: -1 })
-        .limit(4),
+      // Recent projects + their per-project stats (see above)
+      recentProjectsWithStats,
 
       // Get recent tasks (user-specific, last 5)
       Task.find(userTasksQuery)
@@ -148,10 +197,8 @@ export async function GET(request: NextRequest) {
         .limit(5),
 
       // Get team activity (last 10 activities)
-      getTeamActivity(organizationId, userId, canViewAll, canViewAll)
-    ])
+      getTeamActivity(organizationId, userId, canViewAll, canViewAll),
 
-    const [timeStats, lastMonthStats] = await Promise.all([
       getTimeStats(
         organizationId,
         startOfDay,
@@ -168,44 +215,6 @@ export async function GET(request: NextRequest) {
       )
     ])
 
-    // Batch-aggregate total time tracked (minutes) per project — one query for all recent projects
-    const recentProjectIds = recentProjects.map(p => p._id)
-    const [projectHoursAgg, recentTaskStats] = await Promise.all([
-      recentProjectIds.length > 0 ? TimeEntry.aggregate([
-        {
-          $match: {
-            organization: new Types.ObjectId(String(organizationId)),
-            project: { $in: recentProjectIds },
-            status: 'completed'
-          }
-        },
-        {
-          $group: {
-            _id: '$project',
-            totalDuration: { $sum: '$duration' }
-          }
-        }
-      ]) : [],
-      recentProjectIds.length > 0 ? Task.aggregate([
-        {
-          $match: {
-            project: { $in: recentProjectIds }
-          }
-        },
-        {
-          $group: {
-            _id: '$project',
-            totalTasks: { $sum: 1 },
-            completedTasks: {
-              $sum: {
-                $cond: [{ $eq: ['$status', 'done'] }, 1, 0]
-              }
-            }
-          }
-        }
-      ]) : []
-    ])
-
     const projectHoursMap = new Map(
       projectHoursAgg.map((r: any) => [r._id.toString(), r.totalDuration as number])
     )
@@ -214,7 +223,7 @@ export async function GET(request: NextRequest) {
     )
 
     // Calculate project progress + attach hoursTracked
-    const projectsWithProgress = recentProjects.map((project) => {
+    const projectsWithProgress = recentProjects.map((project: any) => {
       const pStats = taskStatsMap.get(project._id.toString())
       const totalTasks = pStats?.totalTasks || 0
       const completedTasks = pStats?.completedTasks || 0
