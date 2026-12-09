@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { SessionTimeoutWrapper } from '@/components/auth/SessionTimeoutWrapper'
 import { AccentThemeInitializer } from '@/components/providers/AccentThemeInitializer'
+import { AppShell } from '@/components/layout/AppShell'
 
 // Use system fonts for better reliability
 const fontClass = "font-sans"
@@ -67,7 +68,7 @@ export default async function RootLayout({
               <AuthProvider>
                 <PermissionProvider initialPermissions={initialPermissions}>
                   <SessionTimeoutWrapper>
-                    {children}
+                    <AppShell>{children}</AppShell>
                   </SessionTimeoutWrapper>
                 </PermissionProvider>
               </AuthProvider>

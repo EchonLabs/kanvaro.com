@@ -17,6 +17,22 @@ const PROTECTED_PREFIXES = [
   '/profile',
   '/modules',
   '/feedback',
+  // App-shell routes (see SHELL_PREFIXES in components/layout/AppShell.tsx). `/docs` is
+  // left out: `/docs/public/*` is public.
+  '/projects',
+  '/tasks',
+  '/sprints',
+  '/stories',
+  '/settings',
+  '/security',
+  '/team',
+  '/reports',
+  '/time-tracking',
+  '/test-management',
+  '/my',
+  '/resource-allocation',
+  '/sprint-events',
+  '/docs/templates',
 ]
 
 function isAuthenticated(request: NextRequest): boolean {
