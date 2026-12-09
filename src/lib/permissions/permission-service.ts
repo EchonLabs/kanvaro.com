@@ -3,6 +3,7 @@ import { User } from '@/models/User';
 import { Project } from '@/models/Project';
 import { CustomRole } from '@/models/CustomRole';
 import { isProjectTeamMember } from './project-team-membership';
+import { getCachedPermissions } from './permission-cache';
 
 export interface UserPermissions {
   globalPermissions: Permission[];
@@ -17,7 +18,13 @@ export interface UserPermissions {
 }
 
 export class PermissionService {
-  static async getUserPermissions(userId: string): Promise<UserPermissions> {
+  /** Cached per user (read-only; do not mutate the returned object). */
+  static getUserPermissions(userId: string): Promise<UserPermissions> {
+    const id = String(userId);
+    return getCachedPermissions(id, () => this.loadUserPermissions(id));
+  }
+
+  private static async loadUserPermissions(userId: string): Promise<UserPermissions> {
     const user: any = await User.findById(userId)
       .select('_id role customRole')
       .populate('customRole', '_id name permissions')
