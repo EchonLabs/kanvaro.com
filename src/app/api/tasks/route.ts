@@ -585,6 +585,7 @@ export async function GET(request: NextRequest) {
     try {
       [items, total] = await Promise.all([
         Task.find(taskQueryFilters)
+          .select('-comments -estimateRevisions')
           .populate(populatePaths)
           .sort(sort)
           .skip((page - 1) * PAGE_SIZE)

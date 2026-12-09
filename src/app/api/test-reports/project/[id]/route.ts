@@ -59,19 +59,19 @@ export async function GET(
 
     // Get test cases by category
     const testCasesByCategory = await TestCase.aggregate([
-      { $match: { project: projectId, isActive: true } },
+      { $match: { project: project._id, isActive: true } },
       { $group: { _id: '$category', count: { $sum: 1 } } }
     ])
 
     // Get test cases by priority
     const testCasesByPriority = await TestCase.aggregate([
-      { $match: { project: projectId, isActive: true } },
+      { $match: { project: project._id, isActive: true } },
       { $group: { _id: '$priority', count: { $sum: 1 } } }
     ])
 
     // Get test cases by automation status
     const testCasesByAutomation = await TestCase.aggregate([
-      { $match: { project: projectId, isActive: true } },
+      { $match: { project: project._id, isActive: true } },
       { $group: { _id: '$automationStatus', count: { $sum: 1 } } }
     ])
 
@@ -87,7 +87,7 @@ export async function GET(
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
 
     const executionTrends = await TestExecution.aggregate([
-      { $match: { project: projectId, executedAt: { $gte: thirtyDaysAgo } } },
+      { $match: { project: project._id, executedAt: { $gte: thirtyDaysAgo } } },
       {
         $group: {
           _id: {

@@ -3,6 +3,7 @@ import { User } from '@/models/User';
 import { Project } from '@/models/Project';
 import { CustomRole } from '@/models/CustomRole';
 import { isProjectTeamMember } from './project-team-membership';
+import { getCachedPermissions } from './permission-cache';
 
 export interface UserPermissions {
   globalPermissions: Permission[];
@@ -17,8 +18,17 @@ export interface UserPermissions {
 }
 
 export class PermissionService {
-  static async getUserPermissions(userId: string): Promise<UserPermissions> {
-    const user = await User.findById(userId).populate('customRole');
+  /** Cached per user (read-only; do not mutate the returned object). */
+  static getUserPermissions(userId: string): Promise<UserPermissions> {
+    const id = String(userId);
+    return getCachedPermissions(id, () => this.loadUserPermissions(id));
+  }
+
+  private static async loadUserPermissions(userId: string): Promise<UserPermissions> {
+    const user: any = await User.findById(userId)
+      .select('_id role customRole')
+      .populate('customRole', '_id name permissions')
+      .lean();
 
     if (!user) {
       throw new Error('User not found');
@@ -49,7 +59,10 @@ export class PermissionService {
         { client: user._id },
         { 'projectRoles.user': user._id }
       ]
-    });
+    })
+      // Only fetch fields needed by getUserProjectRole / isProjectTeamMember.
+      .select('_id createdBy client teamMembers.memberId projectRoles')
+      .lean<any[]>();
 
     for (const project of projects) {
       const projectRole = this.getUserProjectRole(user, project);

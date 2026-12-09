@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { MobileMenu } from '@/components/ui/MobileMenu'
@@ -13,17 +14,58 @@ import { useAuthContext } from '@/contexts/AuthContext'
 import { useTimeTrackingNotifications } from '@/hooks/useTimeTrackingNotifications'
 import { PokerInvitePopup } from '@/components/standup/PokerInvitePopup'
 
+export type BreadcrumbItems = Array<{ label: string; href?: string }>
+
 interface MainLayoutProps {
   children: React.ReactNode
-  breadcrumbItems?: Array<{ label: string; href?: string }>
+  breadcrumbItems?: BreadcrumbItems
 }
 
+type SetBreadcrumbs = (items: BreadcrumbItems | undefined) => void
+
+const ShellBreadcrumbsContext = createContext<SetBreadcrumbs | null>(null)
+
+export function ShellBreadcrumbsProvider({ value, children }: { value: SetBreadcrumbs; children: React.ReactNode }) {
+  return <ShellBreadcrumbsContext.Provider value={value}>{children}</ShellBreadcrumbsContext.Provider>
+}
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+function usePublishBreadcrumbs(items: BreadcrumbItems | undefined): void {
+  const setBreadcrumbs = useContext(ShellBreadcrumbsContext)
+  const itemsKey = items ? JSON.stringify(items) : null
+
+  useIsomorphicLayoutEffect(() => {
+    if (!setBreadcrumbs || itemsKey === null) return
+    setBreadcrumbs(JSON.parse(itemsKey))
+    return () => setBreadcrumbs(undefined)
+  }, [setBreadcrumbs, itemsKey])
+}
+
+/** Inside AppShell, forwards breadcrumbs up; elsewhere renders ShellFrame directly. */
 export function MainLayout({ children, breadcrumbItems }: MainLayoutProps) {
+  const insideShell = useContext(ShellBreadcrumbsContext) !== null
+  usePublishBreadcrumbs(breadcrumbItems)
+
+  if (insideShell) return <>{children}</>
+  return <ShellFrame breadcrumbItems={breadcrumbItems}>{children}</ShellFrame>
+}
+
+export function ShellFrame({ children, breadcrumbItems, persistent = false }: MainLayoutProps & { persistent?: boolean }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const { loading: permissionsLoading, error: permissionsError, permissions } = usePermissionContext()
   const { user } = useAuthContext()
+  const pathname = usePathname()
+  const mainRef = useRef<HTMLElement>(null)
+
+  // A rebuilt shell reset these by itself; a kept one must do it on navigation.
+  useEffect(() => {
+    if (!persistent) return
+    if (mainRef.current) mainRef.current.scrollTop = 0
+    setMobileMenuOpen(false)
+  }, [pathname, persistent])
 
   // Listen for time tracking notifications and show toast popups
   useTimeTrackingNotifications()
@@ -85,7 +127,6 @@ export function MainLayout({ children, breadcrumbItems }: MainLayoutProps) {
 
   return (
     <DateTimeProvider>
-      <BreadcrumbProvider>
         <div className="fixed inset-0 -z-10 bg-white dark:bg-black" />
         <div className="flex h-screen overflow-x-hidden">
         {/* Desktop Sidebar */}
@@ -123,19 +164,21 @@ export function MainLayout({ children, breadcrumbItems }: MainLayoutProps) {
 
           {/* Breadcrumb */}
           <div className="mb-2">
-            <Breadcrumb items={breadcrumbItems} />
+            <BreadcrumbProvider>
+              <Breadcrumb items={breadcrumbItems} />
+            </BreadcrumbProvider>
           </div>
 
           {/* Page Content */}
-          <main className="flex-1 overflow-auto p-3 sm:p-4 lg:p-6 min-h-0" style={{ scrollbarGutter: 'stable' }}>
-            <div className="mx-auto max-w-7xl">
+          <main ref={mainRef} className="flex-1 overflow-auto p-3 sm:p-4 lg:p-6 min-h-0" style={{ scrollbarGutter: 'stable' }}>
+            {/* Cap full-screen page loaders so they fit inside the persistent shell. */}
+            <div className={persistent ? 'mx-auto max-w-7xl [&>.min-h-screen]:min-h-[60vh]' : 'mx-auto max-w-7xl'}>
               {children}
             </div>
           </main>
         </div>
         <PokerInvitePopup />
       </div>
-      </BreadcrumbProvider>
     </DateTimeProvider>
   )
 }
