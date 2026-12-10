@@ -327,6 +327,16 @@ describe('rebuildDebtSummaries (NFR-9)', () => {
     expect(after).toEqual(before)
   })
 
+  it('rebuilds the sprint it is scoped to, given the id as a string', async () => {
+    const example = await seedWorkedExample()
+    await classifyAndPost({ standupId: example.day4, actor: { userId: example.pmId } })
+    await MemberSprintDebtSummary.collection.drop()
+
+    const { rebuilt } = await rebuildDebtSummaries({ sprintId: String(example.sprintId) })
+    expect(rebuilt).toBe(1)
+    expect(await MemberSprintDebtSummary.countDocuments({ sprint: example.sprintId })).toBe(1)
+  })
+
   it('rebuilds one sprint without touching another', async () => {
     const example = await seedWorkedExample()
     await classifyAndPost({ standupId: example.day4, actor: { userId: example.pmId } })

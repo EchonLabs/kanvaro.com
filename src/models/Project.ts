@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose'
+import { clearPermissionCacheOnWrite } from '@/lib/permissions/permission-cache'
 import { TASK_STATUS_CATEGORIES, type TaskStatusCategory } from '@/constants/taskStatuses'
 
 export interface IProject extends Document {
@@ -218,5 +219,11 @@ ProjectSchema.index({ organization: 1, createdAt: -1 })
 ProjectSchema.index({ organization: 1, updatedAt: -1 })
 ProjectSchema.index({ organization: 1, status: 1, createdAt: -1 })
 ProjectSchema.index({ organization: 1, projectNumber: 1 }, { unique: true })
+ProjectSchema.index({ client: 1 })
+ProjectSchema.index({ 'projectRoles.user': 1 })
+ProjectSchema.index({ organization: 1, client: 1 })
+
+// Team, client, creator and project-role changes must reach cached permissions at once.
+clearPermissionCacheOnWrite(ProjectSchema)
 
 export const Project = mongoose.models.Project || mongoose.model<IProject>('Project', ProjectSchema)

@@ -1,3 +1,17 @@
+## [1.55.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.2...v1.55.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* cache getUserPermissions per process with write invalidation ([be4a892](https://github.com/EchonLabs/kanvaro.com/commit/be4a8926a0073804ae3a4c45039c3f60472eed7e))
+* cast ids to ObjectId in remaining aggregate $match stages ([613e426](https://github.com/EchonLabs/kanvaro.com/commit/613e4260736a8fe2d017a4635b789f1c0cc9f8b9))
+* cast user and organization IDs to ObjectId in aggregate $match stagesshow real tracked hours ([d7a2a95](https://github.com/EchonLabs/kanvaro.com/commit/d7a2a95e815ab72d7fea4c134949473d32479bab))
+* estimateRevisions from GET /api/tasks list query ([3ab32b3](https://github.com/EchonLabs/kanvaro.com/commit/3ab32b387c8a6f60cb3f52cc007316f732bc3cfc))
+* lean/select permission queries and index project $or lookup fields ([1b13ddf](https://github.com/EchonLabs/kanvaro.com/commit/1b13ddf46d176c7eb996949f8989b5e7c3df58a2))
+* move Swagger CSS to /api-docs and remove dead RootLayout permissions fetch ([8c59107](https://github.com/EchonLabs/kanvaro.com/commit/8c59107a78dd7005170cb8bc14b9cc13e22b2495))
+* persist app shell across navigations to reduce page-switch lag ([62c72b2](https://github.com/EchonLabs/kanvaro.com/commit/62c72b2e43b5df02400dda0cd0165568382b57a2))
+* run independent dashboard queries in parallel ([9c5a222](https://github.com/EchonLabs/kanvaro.com/commit/9c5a22224715483157974a5d9287d2e01ce01262))
+
 ## [1.55.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.1...v1.55.2) (2026-12-08)
 
 ## [1.55.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.0...v1.55.1) (2026-12-08)

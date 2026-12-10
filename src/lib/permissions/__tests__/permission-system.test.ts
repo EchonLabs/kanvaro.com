@@ -8,20 +8,27 @@ import mongoose from 'mongoose';
 jest.mock('@/models/User');
 jest.mock('@/models/Project');
 
-function mockUserFindById(user: unknown) {
-  ;(User.findById as jest.Mock).mockReturnValue({
-    populate: jest.fn().mockResolvedValue(user)
-  })
+// Chainable mongoose Query mock (select, populate, lean, sort) that resolves to `value`.
+function queryOf<T>(value: T) {
+  const query: any = {
+    then: (resolve: (v: T) => unknown, reject?: (e: unknown) => unknown) =>
+      Promise.resolve(value).then(resolve, reject)
+  }
+  for (const method of ['select', 'populate', 'lean', 'sort']) {
+    query[method] = jest.fn(() => query)
+  }
+  return query
 }
 
-// getAccessibleProjects chains `.select('_id')` onto Project.find, while
-// getUserPermissions awaits it directly. Mock both shapes.
-function mockProjectFindChainable(projects: unknown[]) {
-  ;(Project.find as jest.Mock).mockReturnValue({
-    select: jest.fn().mockResolvedValue(projects),
-    then: (resolve: (v: unknown) => unknown) => Promise.resolve(projects).then(resolve)
-  })
+function mockUserFindById(user: unknown) {
+  ;(User.findById as jest.Mock).mockReturnValue(queryOf(user))
 }
+
+function mockProjectFind(projects: unknown[]) {
+  ;(Project.find as jest.Mock).mockReturnValue(queryOf(projects))
+}
+
+const mockProjectFindChainable = mockProjectFind
 
 describe('Permission System', () => {
   const mockUser = {
@@ -56,7 +63,7 @@ describe('Permission System', () => {
     describe('hasPermission', () => {
       it('should return true for admin users with global permissions', async () => {
         mockUserFindById(mockUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const hasPermission = await PermissionService.hasPermission(
           'user123',
@@ -69,7 +76,7 @@ describe('Permission System', () => {
       it('should return false for users without required permissions', async () => {
         const teamMemberUser = { ...mockUser, role: Role.TEAM_MEMBER };
         mockUserFindById(teamMemberUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const hasPermission = await PermissionService.hasPermission(
           'user123',
@@ -81,7 +88,7 @@ describe('Permission System', () => {
 
       it('should return true for project-scoped permissions when user has access', async () => {
         mockUserFindById(mockUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const hasPermission = await PermissionService.hasPermission(
           'user123',
@@ -95,7 +102,7 @@ describe('Permission System', () => {
       it('should return false for project-scoped permissions when user lacks access', async () => {
         const teamMemberUser = { ...mockUser, role: Role.TEAM_MEMBER };
         mockUserFindById(teamMemberUser);
-        (Project.find as jest.Mock).mockResolvedValue([]);
+        mockProjectFind([]);
 
         const hasPermission = await PermissionService.hasPermission(
           'user123',
@@ -110,7 +117,7 @@ describe('Permission System', () => {
     describe('canAccessProject', () => {
       it('should return true for admin users', async () => {
         mockUserFindById(mockUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const canAccess = await PermissionService.canAccessProject(
           'user123',
@@ -123,7 +130,7 @@ describe('Permission System', () => {
       it('should return true for project team members', async () => {
         const teamMemberUser = { ...mockUser, role: Role.TEAM_MEMBER };
         mockUserFindById(teamMemberUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const canAccess = await PermissionService.canAccessProject(
           'user123',
@@ -136,7 +143,7 @@ describe('Permission System', () => {
       it('should return false for users without project access', async () => {
         const teamMemberUser = { ...mockUser, role: Role.TEAM_MEMBER };
         mockUserFindById(teamMemberUser);
-        (Project.find as jest.Mock).mockResolvedValue([]);
+        mockProjectFind([]);
 
         const canAccess = await PermissionService.canAccessProject(
           'user123',
@@ -170,7 +177,7 @@ describe('Permission System', () => {
       it('should return only assigned projects for non-admin users', async () => {
         const teamMemberUser = { ...mockUser, role: Role.TEAM_MEMBER };
         mockUserFindById(teamMemberUser);
-        (Project.find as jest.Mock).mockResolvedValue([mockProject]);
+        mockProjectFind([mockProject]);
 
         const accessibleProjects = await PermissionService.getAccessibleProjects('user123');
 
@@ -309,7 +316,7 @@ describe('Project role resolution', () => {
 
   const resolve = async (project: { _id: mongoose.Types.ObjectId }) => {
     mockUserFindById({ _id: USER, role: Role.TEAM_MEMBER, organization: 'org123' });
-    (Project.find as jest.Mock).mockResolvedValue([project]);
+    mockProjectFind([project]);
 
     const permissions = await PermissionService.getUserPermissions(USER.toString());
     return permissions.projectRoles.get(project._id.toString());
@@ -368,7 +375,7 @@ describe('Project role resolution', () => {
     const project = projectWith({ teamMembers: [{ memberId: USER }] });
 
     mockUserFindById({ _id: USER, role: Role.TEAM_MEMBER, organization: 'org123' });
-    (Project.find as jest.Mock).mockResolvedValue([project]);
+    mockProjectFind([project]);
 
     const permissions = await PermissionService.getUserPermissions(USER.toString());
 
@@ -402,7 +409,7 @@ describe('Project role resolution for team members (D8)', () => {
   it('resolves a teamMembers subdocument entry to project member', async () => {
     const project = projectWith({ teamMembers: [{ memberId: USER, hourlyRate: 50 }] });
     mockUserFindById({ _id: USER, role: Role.TEAM_MEMBER, organization: 'org123' });
-    (Project.find as jest.Mock).mockResolvedValue([project]);
+    mockProjectFind([project]);
 
     const permissions = await PermissionService.getUserPermissions(USER.toString());
 
@@ -438,7 +445,7 @@ describe('Project role resolution for team members (D8)', () => {
       );
 
     (Project.find as jest.Mock).mockImplementation((query: Record<string, unknown>) =>
-      Promise.resolve(docs.filter(doc => matches(doc, query)))
+      queryOf(docs.filter(doc => matches(doc, query)))
     );
   };
 
@@ -497,7 +504,7 @@ describe('Project role resolution for team members (D8)', () => {
       teamMembers: [{ memberId: { _id: USER, firstName: 'Dev', email: 'dev@example.test' } }]
     });
     mockUserFindById({ _id: USER, role: Role.TEAM_MEMBER, organization: 'org123' });
-    (Project.find as jest.Mock).mockResolvedValue([project]);
+    mockProjectFind([project]);
 
     const permissions = await PermissionService.getUserPermissions(USER.toString());
 
@@ -507,7 +514,7 @@ describe('Project role resolution for team members (D8)', () => {
 
   it('looks projects up by teamMembers.memberId, not by teamMembers', async () => {
     mockUserFindById({ _id: USER, role: Role.TEAM_MEMBER, organization: 'org123' });
-    (Project.find as jest.Mock).mockResolvedValue([]);
+    mockProjectFind([]);
 
     await PermissionService.getUserPermissions(USER.toString());
 

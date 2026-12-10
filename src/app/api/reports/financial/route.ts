@@ -99,7 +99,8 @@ export async function GET(req: NextRequest) {
       expenseMatch.expenseDate = { $gte: start, $lte: end }
     }
 
-    const incomeMatch: any = { organization: organizationId, project: { $in: projectIds } }
+    // aggregate() does not cast strings, so organization must be an ObjectId.
+    const incomeMatch: any = { organization: new Types.ObjectId(String(organizationId)), project: { $in: projectIds } }
     if (hasDateRange) {
       incomeMatch.createdAt = { $gte: start, $lte: end }
     }
