@@ -176,7 +176,7 @@ export default function BacklogPage() {
   const canCreateTask = hasPermission(Permission.TASK_CREATE)
   // Permission functions for backlog items
   const canEditTask = useCallback((task: BacklogItem) => {
-    return hasPermission(Permission.TASK_EDIT_ALL) || task.createdBy._id === user?.id
+    return hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || task.createdBy._id === user?.id
   }, [hasPermission, user?.id])
 
   const canDeleteTask = useCallback((task: BacklogItem) => {

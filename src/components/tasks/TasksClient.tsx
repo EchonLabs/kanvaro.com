@@ -425,7 +425,7 @@ export default function TasksClient({
     )
 
     const canEditTask = useCallback(
-        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || isCreator(task),
+        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || isCreator(task),
         [hasPermission, isCreator]
     )
 
