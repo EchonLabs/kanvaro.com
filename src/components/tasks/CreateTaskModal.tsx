@@ -30,6 +30,7 @@ import { TASK_TITLE_MAX_WORDS, countWords, truncateToMaxWords } from '@/lib/text
 import { SubtasksEditor, SubtaskItem } from '@/components/tasks/SubtasksEditor'
 import { TaskDependencies, syncTaskDependencies } from '@/components/tasks/TaskDependencies'
 import { Permission, PermissionGate } from '@/lib/permissions'
+import LoadDefaultCategoriesButton from './LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from './TaskCategoryManagerModal'
 
 interface TaskCategory {
@@ -1020,6 +1021,9 @@ export default function CreateTaskModal({
                       </div>
                     </SelectContent>
                   </Select>
+                  {!loadingCategories && categories.length === 0 && effectiveProjectId && (
+                    <LoadDefaultCategoriesButton projectId={effectiveProjectId} onLoaded={setCategories} />
+                  )}
                 </div>
               )}
 

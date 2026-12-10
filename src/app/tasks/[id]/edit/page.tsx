@@ -19,6 +19,7 @@ import { SubtasksEditor, SubtaskItem } from '@/components/tasks/SubtasksEditor'
 import { TaskDependencies, syncTaskDependencies } from '@/components/tasks/TaskDependencies'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionGate } from '@/lib/permissions/permission-components'
+import LoadDefaultCategoriesButton from '@/components/tasks/LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from '@/components/tasks/TaskCategoryManagerModal'
 
 const STATUS_OPTIONS = [
@@ -1499,6 +1500,9 @@ export default function EditTaskPage() {
                         </div>
                       </SelectContent>
                     </Select>
+                    {!loadingCategories && categories.length === 0 && task.project && (
+                      <LoadDefaultCategoriesButton projectId={task.project} onLoaded={setCategories} />
+                    )}
                     {missingCategory && (
                       <p className="mt-1 text-xs text-red-500">Select a category to save</p>
                     )}

@@ -20,6 +20,7 @@ import { SubtasksEditor, SubtaskItem } from '@/components/tasks/SubtasksEditor'
 import { TaskDependencies, syncTaskDependencies } from '@/components/tasks/TaskDependencies'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionGate } from '@/lib/permissions/permission-components'
+import LoadDefaultCategoriesButton from './LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from '@/components/tasks/TaskCategoryManagerModal'
 import { TaskStatus } from '@/models/Task'
 
@@ -947,6 +948,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                         </div>
                       </SelectContent>
                     </Select>
+                    {!loadingCategories && categories.length === 0 && taskProjectId && (
+                      <LoadDefaultCategoriesButton projectId={taskProjectId} onLoaded={setCategories} />
+                    )}
                     {missingCategory && (
                       <p className="mt-1 text-xs text-red-500">Select a category to save</p>
                     )}
