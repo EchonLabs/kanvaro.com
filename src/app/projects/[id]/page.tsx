@@ -66,6 +66,7 @@ import { ProjectLearningsTab } from '@/components/projects/ProjectLearningsTab'
 import { useOrgCurrency } from '@/hooks/useOrgCurrency'
 import { Permission } from '@/lib/permissions'
 import { usePermissions } from '@/lib/permissions/permission-context'
+import { useAuthContext } from '@/contexts/AuthContext'
 import { PermissionGate } from '@/lib/permissions/permission-components'
 import { StandupSettingsPanel } from '@/components/standup/StandupSettingsPanel'
 
@@ -272,6 +273,12 @@ export default function ProjectDetailPage() {
   const { hasPermission, loading: permissionsLoading, permissions } = usePermissions()
   const canUpdateProject = hasPermission(Permission.PROJECT_UPDATE)
   const canCreateTask = hasPermission(Permission.TASK_CREATE)
+  const { user } = useAuthContext()
+  // Same rule as the task page: Edit All Tasks, QA (assigned projects) or the creator
+  const canEditTask = (task: any) =>
+    hasPermission(Permission.TASK_EDIT_ALL) ||
+    hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) ||
+    (!!user?.id && (task?.createdBy?._id || task?.createdBy)?.toString() === user.id)
   const canManageTests = hasPermission(Permission.TEST_MANAGE)
   const canViewStandups = hasPermission(Permission.STANDUP_VIEW, projectId)
 
@@ -1918,7 +1925,9 @@ export default function ProjectDetailPage() {
               <KanbanBoard
                 projectId={projectId}
                 onCreateTask={() => setShowCreateTaskModal(true)}
+                canEditTask={canEditTask}
                 onEditTask={(task) => {
+                  if (!canEditTask(task)) return
                   setSelectedTask(task)
                   setShowEditTaskModal(true)
                 }}
