@@ -145,7 +145,7 @@ export async function GET(
       organization: organizationId
     })
       .sort({ createdAt: -1, _id: -1 })
-      .select('title displayId status storyPoints estimatedHours actualHours priority type assignedTo archived subtasks sprint movedFromSprint story epic module startDate dueDate createdAt')
+      .select('title displayId status storyPoints estimatedHours actualHours priority type assignedTo createdBy archived subtasks sprint movedFromSprint story epic module startDate dueDate createdAt')
       .populate([
         { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
         { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
