@@ -74,6 +74,7 @@ type KanbanBoardComponentProps = {
     onEditTask?: (task: any) => void
     onDeleteTask?: (taskId: string) => void
     onViewTask?: (task: any) => void
+    canEditTask?: (task: any) => boolean
 }
 
 const KanbanBoard = dynamic<KanbanBoardComponentProps>(() => import('./KanbanBoard'), { ssr: false })
