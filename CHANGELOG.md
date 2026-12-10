@@ -1,3 +1,11 @@
+## [1.55.4](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.3...v1.55.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* add clear filters button and improve approval modal accessibility ([0f3b277](https://github.com/EchonLabs/kanvaro.com/commit/0f3b277c9d0c11ea8e84971211bef6cb7318469c))
+* remove filled icon containers from resource allocation header and stat cards ([3fd3aaf](https://github.com/EchonLabs/kanvaro.com/commit/3fd3aaf735dd39d1535090839d490be6042b08ad))
+
 ## [1.55.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.2...v1.55.3) (2026-12-09)
 
 
