@@ -123,11 +123,12 @@ export interface KanbanBoardProps {
   onEditTask?: (task: PopulatedTask) => void
   onDeleteTask?: (taskId: string) => void
   onViewTask?: (task: PopulatedTask) => void
+  canEditTask?: (task: PopulatedTask) => boolean
 }
 
 const defaultColumns = DEFAULT_KANBAN_COLUMNS
 
-export default function KanbanBoard({ projectId, filters, onProjectChange, onCreateTask, onEditTask, onDeleteTask, onViewTask }: KanbanBoardProps) {
+export default function KanbanBoard({ projectId, filters, onProjectChange, onCreateTask, onEditTask, onDeleteTask, onViewTask, canEditTask }: KanbanBoardProps) {
   const { error: notifyError } = useNotify()
   const [project, setProject] = useState<Project | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
@@ -795,6 +796,7 @@ export default function KanbanBoard({ projectId, filters, onProjectChange, onCre
                    }}
                    onEditTask={onEditTask}
                    onDeleteTask={onDeleteTask}
+                   canEditTask={canEditTask}
                    canDragTask={(task) => {
                      // Allow dragging if task is not in backlog, or if it is in backlog but assigned to a sprint
                      return task.status !== 'backlog' || !!task.sprint

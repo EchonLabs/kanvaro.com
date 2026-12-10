@@ -767,6 +767,18 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
   const hasFormChanges = hasChanges()
   const isButtonDisabled = loading || dependenciesLoading || !formData.title.trim() || !initialFormData || !hasFormChanges || assignedTo.length === 0 || !formData.category
 
+  // Required-field messages so users know why Update is disabled
+  const missingTitle = !formData.title.trim()
+  const missingAssignee = assignedTo.length === 0 && !loadingUsers
+  const missingCategory = !!taskProjectId && !formData.category && !loadingCategories
+  const saveBlockReason = missingTitle
+    ? 'Enter a title to save'
+    : missingAssignee
+      ? 'Assign at least one team member to save'
+      : missingCategory
+        ? 'Select a category to save'
+        : null
+
   if (!isOpen || !task) return null
 
   return (
@@ -793,9 +805,12 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                     placeholder="Enter task title"
-                    className="mt-1"
+                    className={`mt-1 ${missingTitle ? 'border-red-500 focus-visible:ring-red-500/30' : ''}`}
                     required
                   />
+                  {missingTitle && (
+                    <p className="mt-1 text-xs text-red-500">Enter a title to save</p>
+                  )}
                 </div>
 
                 <div className="md:col-span-2">
@@ -887,7 +902,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                       disabled={!taskProjectId || loadingCategories}
                       onOpenChange={(open) => { if (open) setCategoryQuery('') }}
                     >
-                      <SelectTrigger className="mt-0 w-full">
+                      <SelectTrigger className={`mt-0 w-full ${missingCategory ? 'border-red-500 focus:ring-red-500/30' : ''}`}>
                         <SelectValue placeholder={
                           !taskProjectId
                             ? 'Select a project first'
@@ -932,6 +947,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                         </div>
                       </SelectContent>
                     </Select>
+                    {missingCategory && (
+                      <p className="mt-1 text-xs text-red-500">Select a category to save</p>
+                    )}
                   </div>
                 )}
 
@@ -1260,6 +1278,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                       </div> */}
                       </div>
                     )}
+                    {missingAssignee && (
+                      <p className="text-xs text-red-500">Assign at least one team member to save</p>
+                    )}
                   </div>
                 </div>
 
@@ -1360,7 +1381,10 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
             </form>
           </CardContent>
           <div className="flex-shrink-0 px-4 sm:px-6 pb-4 sm:pb-6 pt-3 sm:pt-4 border-t">
-            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-0 sm:space-x-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-0 sm:space-x-2">
+              {saveBlockReason && (
+                <span className="text-xs text-red-500 sm:mr-auto">{saveBlockReason}</span>
+              )}
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>

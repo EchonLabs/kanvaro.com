@@ -319,6 +319,12 @@ export default function KanbanPage() {
   const { success: notifySuccess, error: notifyError } = useNotify()
   const permissions = usePermissions()
   const canCreateTask = permissions?.hasPermission(Permission.TASK_CREATE) || false
+  const { user } = useAuthContext()
+  // Same rule as the task page: Edit All Tasks, QA (assigned projects) or the creator
+  const canEditTask = (task: { createdBy?: { _id?: string } }) =>
+    !!permissions?.hasPermission(Permission.TASK_EDIT_ALL) ||
+    !!permissions?.hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) ||
+    (!!user?.id && task.createdBy?._id?.toString() === user.id)
   const [searchQuery, setSearchQuery] = useState('')
   const [projectFilter, setProjectFilter] = useState('all')
   const [priorityFilter, setPriorityFilter] = useState('all')
@@ -753,7 +759,10 @@ export default function KanbanPage() {
   }
 
   const handleCreateTask = (status?: string) => { setCreateTaskStatus(status); setShowCreateTaskModal(true) }
-  const handleEditTask = (task: Task) => { setSelectedTask(task); setShowEditTaskModal(true) }
+  const handleEditTask = (task: Task) => {
+    if (!canEditTask(task)) return
+    setSelectedTask(task); setShowEditTaskModal(true)
+  }
   const handleViewTask = (task: Task) => { setSelectedTask(task); setShowViewTaskModal(true) }
   const handleDeleteTask = (taskId: string) => {
     const task = tasks.find(t => t._id === taskId)
@@ -1124,6 +1133,7 @@ export default function KanbanPage() {
                     onEditTask={handleEditTask as any}
                     onDeleteTask={isAdmin ? handleDeleteTask : undefined}
                     canDragTask={(task) => task.status !== 'backlog'}
+                    canEditTask={canEditTask as any}
                   />
                 ))}
               </div>
@@ -1169,6 +1179,7 @@ export default function KanbanPage() {
           onClose={() => { setShowViewTaskModal(false); setSelectedTask(null) }}
           task={selectedTask}
           onEdit={() => { setShowViewTaskModal(false); setShowEditTaskModal(true) }}
+          canEdit={canEditTask(selectedTask)}
           canDelete={isAdmin}
           hideDeleteWhenDisabled
           onDelete={isAdmin ? () => { setShowViewTaskModal(false); handleDeleteTask(selectedTask._id) } : undefined}
