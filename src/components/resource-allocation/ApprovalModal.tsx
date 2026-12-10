@@ -5,6 +5,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
 import { ResponsiveDialog } from '@/components/ui/ResponsiveDialog'
+import { Skeleton } from '@/components/ui/skeleton'
 
 import { ApiError, approveRequest, fetchRequest, rejectRequest, type RequestDetail } from './api'
 import { ChangeHeader } from './ChangeHeader'
@@ -67,7 +68,10 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
   const [acknowledged, setAcknowledged] = useState(false)
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  // What happened after a refused decision triggered a reload, shown under the error itself.
+  const [errorNote, setErrorNote] = useState<string | null>(null)
+  const [deciding, setDeciding] = useState<'approved' | 'rejected' | null>(null)
+  const busy = deciding !== null
 
   useEffect(() => {
     if (!open) return
@@ -75,6 +79,7 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
     setAcknowledged(false)
     setNote('')
     setError(null)
+    setErrorNote(null)
     setLoadError(null)
     fetchRequest(requestId)
       .then(setRequest)
@@ -86,14 +91,16 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
     try {
       setRequest(await fetchRequest(requestId))
       setAcknowledged(false)
+      setErrorNote('The values below have been updated to what is true now.')
     } catch {
-      // Keep the current view; the error message already explains what happened.
+      setErrorNote('The latest values couldn’t be loaded. Close and reopen this request.')
     }
   }
 
   const decide = async (decision: 'approved' | 'rejected') => {
-    setBusy(true)
+    setDeciding(decision)
     setError(null)
+    setErrorNote(null)
     try {
       if (decision === 'approved') await approveRequest(requestId, acknowledged)
       else await rejectRequest(requestId, note.trim() || undefined)
@@ -104,28 +111,53 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
         await reload()
       }
     } finally {
-      setBusy(false)
+      setDeciding(null)
     }
   }
 
   const pending = request?.status === 'pending'
   const inactiveLines = request?.lines.filter((line) => line.active === false) ?? []
   const driftedLines = request?.lines.filter((line) => line.currentPercent !== line.previousPercent) ?? []
-  const confirmDisabled =
-    busy || !request || inactiveLines.length > 0 || request.exceedsThresholdNow || (request.stale && !acknowledged)
+  // Why Confirm can't be used yet, said next to it rather than left to guesswork.
+  const blockedReason = !request
+    ? null
+    : inactiveLines.length > 0 || request.exceedsThresholdNow
+      ? 'Only Reject is available. See the warning above.'
+      : request.stale && !acknowledged
+          ? 'Tick “I’ve reviewed the current values” to confirm.'
+          : null
+  const confirmDisabled = busy || !request || blockedReason !== null
 
   const footer = !request ? undefined : pending ? (
-    <>
-      <Button variant="ghost" onClick={onClose} disabled={busy}>
-        Cancel
-      </Button>
-      <Button variant="outline" onClick={() => decide('rejected')} disabled={busy}>
-        Reject
-      </Button>
-      <Button onClick={() => decide('approved')} disabled={confirmDisabled}>
-        Confirm
-      </Button>
-    </>
+    // The reason sits in the footer, which never scrolls, so it stays next to the button it explains.
+    <div className="flex w-full flex-col gap-2">
+      {blockedReason && (
+        <p id="approval-blocked-reason" className="text-[12px] text-[var(--apple-secondary-label)] sm:text-right">
+          {blockedReason}
+        </p>
+      )}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+        {/* Reject is pushed away from Confirm so a final, opposite decision isn't one slip away. */}
+        <Button
+          variant="outline"
+          onClick={() => decide('rejected')}
+          disabled={busy}
+          className="text-[var(--apple-system-red)] sm:mr-auto"
+        >
+          {deciding === 'rejected' ? 'Rejecting…' : 'Reject'}
+        </Button>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          onClick={() => decide('approved')}
+          disabled={confirmDisabled}
+          aria-describedby={blockedReason ? 'approval-blocked-reason' : undefined}
+        >
+          {deciding === 'approved' ? 'Confirming…' : 'Confirm'}
+        </Button>
+      </div>
+    </div>
   ) : (
     <Button variant="outline" onClick={onClose}>
       Close
@@ -147,10 +179,30 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
           Couldn’t load this request: {loadError}
         </p>
       )}
-      {!request && !loadError && <p className="text-[14px] text-[var(--apple-secondary-label)]">Loading…</p>}
+      {!request && !loadError && (
+        <div className="space-y-3">
+          <span className="sr-only">Loading…</span>
+          <Skeleton aria-hidden className="mx-auto h-16 w-48" />
+          <Skeleton aria-hidden className="h-20 w-full" />
+          <Skeleton aria-hidden className="h-28 w-full" />
+        </div>
+      )}
 
       {request && (
         <div className="space-y-3">
+          {/* Errors lead the body: at the bottom of a long dialog they sit out of view. */}
+          {error && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-[var(--apple-radius-md)] bg-[color-mix(in_srgb,var(--apple-system-red)_10%,transparent)] px-3 py-2 text-[13px] text-[var(--apple-system-red)]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <span>
+                <span className="block">{error}</span>
+                {errorNote && <span className="block text-[var(--apple-label)]">{errorNote}</span>}
+              </span>
+            </p>
+          )}
           <ChangeHeader memberName={request.member.name} avatar={request.member.avatar} />
           <RequestSummary request={request} />
 
@@ -171,12 +223,12 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
                   .join('; ')}
                 . Approving sets the values shown above.
               </p>
-              <label className="flex items-center gap-2 font-medium">
+              <label className="-mx-1 flex min-h-[44px] cursor-pointer items-center gap-3 rounded-[var(--apple-radius-md)] px-1 font-medium">
                 <input
                   type="checkbox"
                   checked={acknowledged}
                   onChange={(event) => setAcknowledged(event.target.checked)}
-                  className="h-4 w-4"
+                  className="h-5 w-5 flex-shrink-0 cursor-pointer"
                 />
                 I’ve reviewed the current values
               </label>
@@ -203,8 +255,9 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
 
           {pending && (
             <>
-              <p className="flex items-center gap-2 rounded-[var(--apple-radius-md)] bg-[color-mix(in_srgb,var(--apple-system-blue)_8%,transparent)] px-3 py-2 text-[13px] text-[var(--apple-system-blue)]">
-                <Info className="h-4 w-4 flex-shrink-0" />
+              {/* A plain caption, not a banner: always-on info shouldn't compete with real warnings. */}
+              <p className="flex items-center gap-1.5 text-[12px] text-[var(--apple-secondary-label)]">
+                <Info className="h-3.5 w-3.5 flex-shrink-0" />
                 This updates the central allocation sheet.
               </p>
               <label className="block">
@@ -221,12 +274,6 @@ export function ApprovalModal({ requestId, open, onClose, onDecided }: Props) {
                 />
               </label>
             </>
-          )}
-
-          {error && (
-            <p role="status" className="text-[13px] text-[var(--apple-system-red)]">
-              {error}
-            </p>
           )}
         </div>
       )}

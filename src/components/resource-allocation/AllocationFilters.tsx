@@ -1,7 +1,8 @@
 'use client'
 
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 
+import { Button } from '@/components/ui/Button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 import type { ActiveProject, SheetStatusFilter } from './api'
@@ -32,6 +33,8 @@ const STATUS_OPTIONS: { value: SheetStatusFilter; label: string }[] = [
 
 export function AllocationFilters({ value, roles, projects, onChange }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...value, ...patch })
+  // One way back to the full sheet, instead of resetting each control from memory.
+  const anyActive = Boolean(value.q || value.role || value.project || value.status)
 
   return (
     <div className="flex flex-col gap-3 rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card p-3 md:flex-row md:items-center">
@@ -92,6 +95,16 @@ export function AllocationFilters({ value, roles, projects, onChange }: Props) {
             ))}
           </SelectContent>
         </Select>
+        {anyActive && (
+          <Button
+            variant="ghost"
+            onClick={() => onChange({ q: '', role: '', project: '', status: '' })}
+            className="h-10 gap-1.5 text-[var(--apple-system-blue)]"
+          >
+            <X aria-hidden className="h-4 w-4" />
+            Clear filters
+          </Button>
+        )}
       </div>
     </div>
   )
