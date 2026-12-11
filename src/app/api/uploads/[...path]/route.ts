@@ -3,6 +3,12 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { getUploadDirectory } from '@/lib/file-utils'
+import {
+  checkUploadAccess,
+  isOrgScopedUploadPath,
+  resolveInsideDir,
+  uploadCacheControl,
+} from '@/lib/uploads/upload-access'
 
 /**
  * API route to serve uploaded files when they're stored outside the public directory
@@ -32,24 +38,20 @@ export async function GET(
     const uploadsBase = process.env.UPLOADS_DIR || join(process.cwd(), 'uploads')
 
     // Detect org-scoped paths: first segment is a 24-hex MongoDB ObjectId
-    const isOrgScoped = /^[0-9a-f]{24}$/i.test(params.path[0])
+    const isOrgScoped = isOrgScopedUploadPath(params.path)
 
-    let filePath: string
+    let filePath: string | null
 
     if (isOrgScoped) {
       // /api/uploads/{orgId}/{entityType}/{entityId}/{filename}
-      // Validate entityType to prevent directory traversal
       const entityType = params.path[1]
       const allowedEntityTypes = ['projects', 'epics', 'sprints', 'stories', 'tasks', 'organizations']
       if (!allowedEntityTypes.includes(entityType)) {
         return NextResponse.json({ error: 'Invalid entity type' }, { status: 400 })
       }
-      // Rebuild the path safely (prevent traversal)
-      const safeParts = params.path.map(p => p.replace(/\.\./g, ''))
-      filePath = join(uploadsBase, ...safeParts)
+      filePath = resolveInsideDir(uploadsBase, ...params.path)
     } else {
       const [type, ...filenameParts] = params.path
-      const filename = filenameParts.join('/')
 
       // Validate type (only allow known upload types)
       const allowedTypes = ['logos', 'avatars', 'attachments', 'documents', 'task']
@@ -61,9 +63,16 @@ export async function GET(
       }
 
       // Get the file path using the same logic as file uploads
-      const uploadDir = getUploadDirectory(type)
-      filePath = join(uploadDir, filename)
+      filePath = resolveInsideDir(getUploadDirectory(type), ...filenameParts)
     }
+
+    if (!filePath) {
+      return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
+    }
+
+    // Only logos are public; everything else needs a sign-in (and the caller's org)
+    const denied = await checkUploadAccess(params.path)
+    if (denied) return denied
 
     // Check if file exists
     if (!existsSync(filePath)) {
@@ -120,7 +129,7 @@ export async function GET(
       headers: {
         'Content-Type': contentType,
         'Content-Disposition': contentDisposition,
-        'Cache-Control': 'public, max-age=31536000, immutable', // Cache for 1 year
+        'Cache-Control': uploadCacheControl(params.path),
         'X-Content-Type-Options': 'nosniff'
       },
     })
