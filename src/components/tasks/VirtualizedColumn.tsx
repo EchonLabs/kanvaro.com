@@ -41,6 +41,7 @@ interface VirtualizedColumnProps {
   onEditTask?: (task: PopulatedTask) => void
   onDeleteTask?: (taskId: string) => void
   canDragTask?: (task: PopulatedTask) => boolean
+  canEditTask?: (task: PopulatedTask) => boolean
 }
 
 export default function VirtualizedColumn({
@@ -52,7 +53,8 @@ export default function VirtualizedColumn({
   onTaskClick,
   onEditTask,
   onDeleteTask,
-  canDragTask
+  canDragTask,
+  canEditTask
 }: VirtualizedColumnProps) {
    const parentRef = useRef<HTMLDivElement | null>(null)
    const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -168,6 +170,7 @@ export default function VirtualizedColumn({
                           getPriorityColor={getPriorityColor}
                           getTypeColor={getTypeColor}
                       onEdit={task => onEditTask?.(task as unknown as PopulatedTask)}
+                          canEdit={canEditTask ? canEditTask(task) : true}
                           onDelete={task => onDeleteTask?.(task)}
                           canDelete={isAdmin}
                       isDraggable={canDragTask ? canDragTask(task) : true}

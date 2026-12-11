@@ -1,3 +1,29 @@
+# [1.56.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.4...v1.56.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* allow canEditTask prop on tasks page board wrapper ([62b183a](https://github.com/EchonLabs/kanvaro.com/commit/62b183ae0f19f278a3f938d7fd78a8ae31e3a554))
+* disabled Save and gate Kanban edit by permission ([1d39220](https://github.com/EchonLabs/kanvaro.com/commit/1d3922049dd14e133e1860ed3347dcfcaced4207))
+* gate Edit Task on the project board tab ([61ca400](https://github.com/EchonLabs/kanvaro.com/commit/61ca400a5d193976bb859423b0ad714aff36dc26))
+* include task createdBy in sprint detail response ([854b64c](https://github.com/EchonLabs/kanvaro.com/commit/854b64caa9e4ba0435c06cec937d66b147b306ee))
+* let QA engineers edit tasks in their assigned projects ([7e23b16](https://github.com/EchonLabs/kanvaro.com/commit/7e23b16b26e1e949fe28a96b8b8006a1ab342471))
+* restrict task editing on sprint page to permitted users ([4c9a077](https://github.com/EchonLabs/kanvaro.com/commit/4c9a077edb42f0eee6d8fbd2ee211ff9cbd139be))
+
+
+### Features
+
+* add default categories to projects with none via API ([678054c](https://github.com/EchonLabs/kanvaro.com/commit/678054ce6abf3883a8d8b3d3422a455b674b5ec2))
+* show Add default categories when a project has none ([f7bf188](https://github.com/EchonLabs/kanvaro.com/commit/f7bf18892020dd3fdbdb4834a08099a4c27f1703))
+
+## [1.55.4](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.3...v1.55.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* add clear filters button and improve approval modal accessibility ([0f3b277](https://github.com/EchonLabs/kanvaro.com/commit/0f3b277c9d0c11ea8e84971211bef6cb7318469c))
+* remove filled icon containers from resource allocation header and stat cards ([3fd3aaf](https://github.com/EchonLabs/kanvaro.com/commit/3fd3aaf735dd39d1535090839d490be6042b08ad))
+
 ## [1.55.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.2...v1.55.3) (2026-12-09)
 
 

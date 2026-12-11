@@ -1959,7 +1959,7 @@ export default function TaskDetailPage() {
     return uId && currentUserId && uId.toString() === currentUserId.toString()
   })
 
-  const editAllowed = hasPermission(Permission.TASK_EDIT_ALL) || isCreator(task)
+  const editAllowed = hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || isCreator(task)
   const deleteAllowed = hasPermission(Permission.TASK_DELETE_ALL)
   const canManageDependencies =
     editAllowed ||

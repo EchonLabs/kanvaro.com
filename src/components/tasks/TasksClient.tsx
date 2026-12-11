@@ -74,6 +74,7 @@ type KanbanBoardComponentProps = {
     onEditTask?: (task: any) => void
     onDeleteTask?: (taskId: string) => void
     onViewTask?: (task: any) => void
+    canEditTask?: (task: any) => boolean
 }
 
 const KanbanBoard = dynamic<KanbanBoardComponentProps>(() => import('./KanbanBoard'), { ssr: false })
@@ -425,7 +426,7 @@ export default function TasksClient({
     )
 
     const canEditTask = useCallback(
-        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || isCreator(task),
+        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || isCreator(task),
         [hasPermission, isCreator]
     )
 
@@ -1126,6 +1127,7 @@ const handlePageChange = (newPage: number) => {
 
     // Kanban actions
     const handleKanbanEditTask = (task: any) => {
+        if (!canEditTask(task)) return
         window.open(`/tasks/${task._id}/edit`, '_blank')
     }
 
@@ -2222,6 +2224,7 @@ const handlePageChange = (newPage: number) => {
                                 onEditTask={handleKanbanEditTask}
                                 onViewTask={(task) => window.open(`/tasks/${task._id}`, '_blank')}
                                 onDeleteTask={handleKanbanDeleteTask}
+                                canEditTask={(task) => canEditTask(task as any)}
                             />
                             {tasks.length === 0 && !loading && (
                                 <TasksEmptyState

@@ -103,7 +103,7 @@ export default function BacklogView({ projectId, onCreateTask, onEditTask, onDel
   const [pageSize, setPageSize] = useState(10)
 
   // Permission checks for backlog actions
-  const canEditTasks = hasPermission(Permission.TASK_EDIT_ALL)
+  const canEditTasks = hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS)
   const canDeleteTasks = hasPermission(Permission.TASK_DELETE_ALL)
   const canChangeTaskStatus = hasPermission(Permission.TASK_CHANGE_STATUS)
   const canManageProject = hasPermission(Permission.PROJECT_UPDATE)

@@ -105,9 +105,11 @@ describe('ApprovalModal', () => {
     expect(await screen.findByText(/changed since this request was made/i)).toBeInTheDocument()
     const confirm = screen.getByRole('button', { name: 'Confirm' })
     expect(confirm).toBeDisabled()
+    expect(confirm).toHaveAccessibleDescription('Tick “I’ve reviewed the current values” to confirm.')
 
     fireEvent.click(screen.getByLabelText('I’ve reviewed the current values'))
     expect(confirm).toBeEnabled()
+    expect(screen.queryByText(/to confirm\.$/)).not.toBeInTheDocument()
     fireEvent.click(confirm)
 
     await waitFor(() => expect(props.onDecided).toHaveBeenCalledWith('approved'))
@@ -143,6 +145,8 @@ describe('ApprovalModal', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
     expect(await screen.findByText('This request has already been decided.')).toBeInTheDocument()
+    // Announced as an alert, with the reload outcome alongside it.
+    expect(screen.getByRole('alert')).toHaveTextContent('The values below have been updated to what is true now.')
     expect(props.onDecided).not.toHaveBeenCalled()
   })
 
@@ -184,6 +188,7 @@ describe('ApprovalModal', () => {
 
     expect(await screen.findByText('MediFinder is no longer active, so this request can only be rejected.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveAccessibleDescription('Only Reject is available. See the warning above.')
     expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled()
   })
 

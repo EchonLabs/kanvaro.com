@@ -132,9 +132,7 @@ function ResourceAllocationScreen() {
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-[var(--apple-radius-md)] bg-[color-mix(in_srgb,var(--apple-system-blue)_12%,transparent)] text-[var(--apple-system-blue)]">
-            <BarChart3 className="h-6 w-6" strokeWidth={1.75} />
-          </span>
+          <BarChart3 className="h-8 w-8 flex-shrink-0" strokeWidth={1.5} style={{ color: 'var(--apple-card-gradient)' }} />
           <div>
             <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[var(--apple-label)]">Resource Allocation</h1>
             <p className="mt-0.5 text-[15px] text-[var(--apple-secondary-label)]">
