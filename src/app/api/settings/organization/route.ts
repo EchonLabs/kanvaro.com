@@ -6,6 +6,23 @@ import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { ensureDirectoryExists, getUploadDirectory, getUploadUrl, normalizeUploadUrl } from '@/lib/file-utils'
 
+// Only what the settings page shows: the record also holds email and API secrets.
+function toSettingsResponse(organization: any) {
+  return {
+    _id: organization._id,
+    name: organization.name,
+    domain: organization.domain,
+    timezone: organization.timezone,
+    currency: organization.currency,
+    language: organization.language,
+    industry: organization.industry,
+    size: organization.size,
+    logoMode: organization.logoMode,
+    logo: normalizeUploadUrl(organization.logo || ''),
+    darkLogo: normalizeUploadUrl(organization.darkLogo || '')
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     await connectDB()
@@ -29,16 +46,9 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Normalize logo URLs before returning
-    const responseData = {
-      ...organization.toObject(),
-      logo: normalizeUploadUrl(organization.logo || ''),
-      darkLogo: normalizeUploadUrl(organization.darkLogo || '')
-    }
-
     return NextResponse.json({
       success: true,
-      data: responseData
+      data: toSettingsResponse(organization)
     })
 
   } catch (error) {
@@ -113,17 +123,10 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // Normalize logo URLs before returning
-    const responseData = {
-      ...organization.toObject(),
-      logo: normalizeUploadUrl(organization.logo || ''),
-      darkLogo: normalizeUploadUrl(organization.darkLogo || '')
-    }
-
     return NextResponse.json({
       success: true,
       message: 'Organization updated successfully',
-      data: responseData
+      data: toSettingsResponse(organization)
     })
 
   } catch (error) {

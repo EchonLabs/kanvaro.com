@@ -296,6 +296,102 @@ describe('POST /api/setup/email/test with the placeholder', () => {
   })
 })
 
+describe('/api/settings/organization never returns secrets', () => {
+  const ORG = {
+    _id: 'org1',
+    name: 'Acme',
+    timezone: 'UTC',
+    logo: '',
+    darkLogo: '',
+    emailConfig: { ...STORED, azure: { ...STORED.azure, clientSecret: 'real-azure-secret' } },
+    holidayApiConfig: { provider: 'induwara', apiKey: 'real-holiday-key' },
+    databaseConfig: { password: 'real-db-pass', uri: 'mongodb://u:real-db-pass@h/db' }
+  }
+
+  function load(auth: any) {
+    jest.doMock('@/lib/db-config', () => ({ __esModule: true, default: jest.fn() }))
+    jest.doMock('@/lib/auth-utils', () => ({ authenticateUser: jest.fn().mockResolvedValue(auth) }))
+    jest.doMock('@/models/Organization', () => ({
+      Organization: {
+        findById: jest.fn().mockResolvedValue(ORG),
+        findByIdAndUpdate: jest.fn().mockResolvedValue(ORG)
+      }
+    }))
+    return require('@/app/api/settings/organization/route')
+  }
+
+  it('GET returns the settings fields and no secret', async () => {
+    const route = load(ADMIN)
+    const body = await (await route.GET(new NextRequest('http://localhost/x'))).json()
+    expect(body.data).toMatchObject({ _id: 'org1', name: 'Acme', timezone: 'UTC' })
+    expect(JSON.stringify(body)).not.toMatch(/real-|emailConfig|holidayApiConfig|databaseConfig/)
+  })
+
+  it('PUT response has no secret either', async () => {
+    const route = load({ user: { id: 'u1', organization: 'org1', role: 'admin' } })
+    const form = new FormData()
+    form.set('name', 'Acme')
+    const res = await route.PUT(new NextRequest('http://localhost/x', { method: 'PUT', body: form }))
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(await res.json())).not.toMatch(/real-|emailConfig|holidayApiConfig|databaseConfig/)
+  })
+})
+
+describe('POST /api/setup/database/test pre-fill data', () => {
+  function load() {
+    const organization = {
+      name: 'Acme',
+      emailConfig: {
+        provider: 'smtp',
+        smtp: STORED.smtp,
+        azure: { clientSecret: 'real-azure-secret', connectionString: 'real-azure-conn', fromEmail: 'a@b.c' }
+      }
+    }
+    const db = {
+      admin: () => ({ ping: jest.fn() }),
+      collection: (name: string) => ({
+        countDocuments: jest.fn().mockResolvedValue(1),
+        findOne: jest.fn().mockResolvedValue(
+          name === 'users' ? { firstName: 'A', lastName: 'B', email: 'admin@b.c', role: 'admin' } : organization
+        )
+      })
+    }
+    jest.doMock('mongoose', () => ({
+      __esModule: true,
+      default: { connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn(), connection: { db } }
+    }))
+    jest.doMock('@/lib/setup-guard', () => ({
+      checkSetupOrPermission: jest.fn().mockResolvedValue({ denied: null, setupCompleted: false })
+    }))
+    return require('@/app/api/setup/database/test/route')
+  }
+
+  beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}))
+  afterEach(() => jest.restoreAllMocks())
+
+  it('pre-fills the email step without the password or Azure secrets', async () => {
+    const route = load()
+    const res = await route.POST(new NextRequest('http://localhost/x', {
+      method: 'POST',
+      body: JSON.stringify({ host: 'db.internal', port: 27017, database: 'kanvaro', authSource: 'admin', ssl: false })
+    }))
+    const body = await res.json()
+    expect(body.existingData.emailConfig.smtp).toMatchObject({ host: 'smtp.example.com', username: 'mailer', password: '' })
+    expect(body.existingData.emailConfig.azure).toMatchObject({ clientSecret: '', connectionString: '', fromEmail: 'a@b.c' })
+    expect(JSON.stringify(body)).not.toMatch(/real-/)
+  })
+
+  it('does not write the email settings to the server log', async () => {
+    const route = load()
+    await route.POST(new NextRequest('http://localhost/x', {
+      method: 'POST',
+      body: JSON.stringify({ host: 'db.internal', port: 27017, database: 'kanvaro', authSource: 'admin', ssl: false })
+    }))
+    const logged = JSON.stringify((console.log as jest.Mock).mock.calls)
+    expect(logged).not.toMatch(/real-|smtp\.example\.com|mailer/)
+  })
+})
+
 describe('POST /api/setup/database/test with the placeholder', () => {
   const ENV: Record<string, string> = {
     MONGODB_HOST: 'db.internal',

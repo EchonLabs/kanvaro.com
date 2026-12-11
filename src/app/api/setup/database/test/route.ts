@@ -63,13 +63,14 @@ async function checkExistingData(db: any) {
           logoMode: organization.logoMode === 'both' || organization.logoMode === 'auto' ? 'dual' : 'single'
         }
 
-        // Check for email configuration within the organization
+        // Pre-fills the wizard's email step; secrets stay blank (this route is open before setup).
         if (organization.emailConfig) {
+          const { smtp, azure } = organization.emailConfig
           existingData.hasEmailConfig = true
           existingData.emailConfig = {
             provider: organization.emailConfig.provider || 'smtp',
-            smtp: organization.emailConfig.smtp || null,
-            azure: organization.emailConfig.azure || null
+            smtp: smtp ? { ...smtp, password: '' } : null,
+            azure: azure ? { ...azure, clientSecret: '', connectionString: '' } : null
           }
         }
       }
@@ -79,7 +80,11 @@ async function checkExistingData(db: any) {
     console.error('Error checking existing data:', error)
   }
 
-  console.log('Existing data detected:', JSON.stringify(existingData, null, 2))
+  console.log('Existing data detected:', {
+    hasUsers: existingData.hasUsers,
+    hasOrganization: existingData.hasOrganization,
+    hasEmailConfig: existingData.hasEmailConfig
+  })
   return existingData
 }
 
