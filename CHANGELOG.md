@@ -1,3 +1,20 @@
+## [1.56.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.0...v1.56.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **api:** require the right caller on email config, test-email and task-deadlines ([ecf1f8d](https://github.com/EchonLabs/kanvaro.com/commit/ecf1f8d26202f4b5b5031bd68d918593ab0dd504))
+* **auth:** fail fast on missing JWT secrets ([655f227](https://github.com/EchonLabs/kanvaro.com/commit/655f2276c6ac303c5087cb662ea81c4935f78ee9))
+* **debug:** restrict debug routes to admins in development ([dafe6e5](https://github.com/EchonLabs/kanvaro.com/commit/dafe6e5e3d22faafe1aabd2905a6fc95f8dd564a))
+* require sign-in for uploaded files except logos ([ea1fb78](https://github.com/EchonLabs/kanvaro.com/commit/ea1fb78e84f64c0256d4e197a4d8480efbcde14f))
+* **roles:** require user:manage_roles to create/assign roles ([d3e07c1](https://github.com/EchonLabs/kanvaro.com/commit/d3e07c1d2a34adda610751b5797de3be971d2367))
+* **settings:** require admin permissions on email/db/test-connection ([d4c6e43](https://github.com/EchonLabs/kanvaro.com/commit/d4c6e43e24778c18e3a4dbec53b82984110ca45b))
+* **settings:** reuse stored secrets only for the same server ([7f47ba6](https://github.com/EchonLabs/kanvaro.com/commit/7f47ba6aae41cb74b38538d55d5e77f9c2d649db))
+* **setup:** keep setup routes locked when the user count fails ([eca5f13](https://github.com/EchonLabs/kanvaro.com/commit/eca5f133699d629926bba0041f9be3005930848f))
+* **setup:** lock setup routes once setup is complete ([d24b17f](https://github.com/EchonLabs/kanvaro.com/commit/d24b17f42e46dbaf47f52ef5a5246e8b6df308b9))
+* stop exposing org id from setup status ([dcfa903](https://github.com/EchonLabs/kanvaro.com/commit/dcfa903bda9f07d4b247e98fa37de09a593c3421))
+* **time-tracking:** authenticate from session, not query params ([6fccff7](https://github.com/EchonLabs/kanvaro.com/commit/6fccff79e16b3b6fb9f57ea246312365d3612780))
+
 # [1.56.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.4...v1.56.0) (2026-12-10)
 
 
