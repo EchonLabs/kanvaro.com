@@ -22,9 +22,12 @@ jobs:
       - name: Starting action
         run: echo "starting pipeline"
 
+  test:
+    uses: ./.github/workflows/test.yml
+
   semantic-release:
     runs-on: ubuntu-latest
-    needs: release
+    needs: [release, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     outputs:
       version: ${{ steps.set-version.outputs.version }}
