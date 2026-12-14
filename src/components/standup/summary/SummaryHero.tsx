@@ -90,7 +90,7 @@ export function SummaryHero({
           className={planButtonClass(
             'secondary',
             copied
-              ? 'border-[var(--apple-system-green)] bg-[var(--apple-system-green)] text-white hover:bg-[var(--apple-system-green)] hover:text-white'
+              ? 'border-[var(--apple-system-green)] bg-[var(--apple-system-green-solid)] text-white hover:bg-[var(--apple-system-green-solid)] hover:text-white'
               : undefined
           )}
         >

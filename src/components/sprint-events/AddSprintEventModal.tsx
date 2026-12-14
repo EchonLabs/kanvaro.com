@@ -1408,7 +1408,7 @@ export function AddSprintEventModal({ projectId, onClose, onSuccess }: AddSprint
             type="submit"
             form="create-sprint-event-form"
             disabled={loading || !isFormValid()}
-            className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue)] text-white hover:opacity-90 font-medium"
+            className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 font-medium"
           >
             {loading ? (
               <>

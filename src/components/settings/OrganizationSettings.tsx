@@ -683,7 +683,7 @@ export function OrganizationSettings() {
                   }`}
                 >
                   <div className={`w-8 h-8 rounded-[var(--apple-radius-sm)] flex items-center justify-center flex-shrink-0 ${
-                    active ? 'bg-[var(--apple-system-blue)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)]'
+                    active ? 'bg-[var(--apple-system-blue-solid)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)]'
                   }`}>
                     <SizeIcon className="h-4 w-4" strokeWidth={1.5} />
                   </div>

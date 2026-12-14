@@ -119,7 +119,7 @@ export function TodayStandupHero({
         {/* Left: Day & Meeting Details */}
         <div className="space-y-2 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge className="bg-[var(--apple-system-blue)] hover:bg-[var(--apple-system-blue)] text-white text-[11px] font-semibold tracking-wider uppercase px-2.5 py-0.5 rounded-[var(--apple-radius-pill)]">
+            <Badge className="bg-[var(--apple-system-blue-solid)] hover:bg-[var(--apple-system-blue-solid)] text-white text-[11px] font-semibold tracking-wider uppercase px-2.5 py-0.5 rounded-[var(--apple-radius-pill)]">
               {strings.today()}
             </Badge>
 
@@ -236,7 +236,7 @@ export function TodayStandupHero({
           <div className="flex sm:items-center gap-3 shrink-0 pt-2 md:pt-0">
             <Button
               asChild
-              className="h-10 px-5 text-[14px] font-semibold shadow-sm rounded-[var(--apple-radius-pill)] bg-[var(--apple-system-blue)] hover:bg-[var(--apple-system-blue)]/90 text-white"
+              className="h-10 px-5 text-[14px] font-semibold shadow-sm rounded-[var(--apple-radius-pill)] bg-[var(--apple-system-blue-solid)] hover:bg-[var(--apple-system-blue)]/90 text-white"
             >
               <Link href={targetHref}>
                 {actionLabel}

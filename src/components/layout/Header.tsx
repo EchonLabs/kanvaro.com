@@ -158,7 +158,7 @@ export function Header({ onMobileMenuToggle }: HeaderProps) {
                   <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full" aria-label="Notifications">
                     <Bell className="h-4 w-4 text-[var(--apple-secondary-label)]" />
                     {unreadCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-[var(--apple-system-red)] text-white text-[10px] flex items-center justify-center font-medium">
+                      <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-[var(--apple-system-red-solid)] text-white text-[10px] flex items-center justify-center font-medium">
                         {unreadCount > 9 ? '9+' : unreadCount}
                       </span>
                     )}

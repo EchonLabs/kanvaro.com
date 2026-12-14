@@ -1466,7 +1466,7 @@ export default function CreateTaskModal({
           <Button type="button" variant="outline" onClick={onClose} className="rounded-full px-6 h-10 text-[14px] border-[var(--apple-separator)] font-medium">
             Cancel
           </Button>
-          <Button type="submit" form="create-task-form" className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue)] text-white hover:opacity-90 font-medium" disabled={
+          <Button type="submit" form="create-task-form" className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 font-medium" disabled={
             loading ||
             !(formData.title && formData.title.trim().length > 0) ||
             !(projectId || (selectedProjectId && selectedProjectId.trim().length > 0)) ||
