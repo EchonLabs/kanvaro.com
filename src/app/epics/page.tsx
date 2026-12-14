@@ -474,7 +474,7 @@ export default function EpicsPage() {
                     ? "You need epic:create permission to create an epic."
                     : undefined
                 }
-                className="h-9 px-5 rounded-full bg-[var(--apple-system-blue)] text-white hover:opacity-90 apple-transition text-[14px] font-medium"
+                className="h-9 px-5 rounded-full bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 apple-transition text-[14px] font-medium"
               >
                 <Plus className="h-4 w-4 mr-2" strokeWidth={1.5} />
                 New Epic

@@ -255,7 +255,7 @@ export default function SprintEventDetailsPage() {
           <p className="text-[15px] text-[var(--apple-secondary-label)]">Please log in to access sprint events.</p>
           <Button
             onClick={() => router.push('/login')}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             Go to Login
           </Button>
@@ -272,7 +272,7 @@ export default function SprintEventDetailsPage() {
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">Event not found</h2>
           <Button
             onClick={() => router.push('/sprint-events')}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Events

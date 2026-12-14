@@ -65,7 +65,7 @@ const GlassCard = ({ children }: { children: React.ReactNode }) => (
 function PasswordReqItem({ label, met }: { label: string; met: boolean }) {
   return (
     <div className="flex items-center gap-2 text-[12px]">
-      <span className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 apple-transition ${met ? 'bg-emerald-500 text-white' : 'border border-black/[0.12] dark:border-white/[0.15]'}`}>
+      <span className={`h-4 w-4 rounded-full flex items-center justify-center shrink-0 apple-transition ${met ? 'bg-emerald-700 text-white' : 'border border-black/[0.12] dark:border-white/[0.15]'}`}>
         {met && (
           <svg className="h-2.5 w-2.5" fill="none" viewBox="0 0 10 10">
             <path d="M1.5 5l2.5 2.5 4.5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

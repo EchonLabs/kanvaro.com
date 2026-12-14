@@ -1698,7 +1698,7 @@ export default function TaskDetailPage() {
                   className="text-[14px] rounded-[var(--apple-radius-md)] border-[var(--apple-separator)]"
                 />
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={handleSaveEdit} disabled={!editingContent.trim()} className="rounded-full h-7 px-3 text-[13px] bg-[var(--apple-system-blue)] text-white hover:opacity-90">Save</Button>
+                  <Button size="sm" onClick={handleSaveEdit} disabled={!editingContent.trim()} className="rounded-full h-7 px-3 text-[13px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90">Save</Button>
                   <Button size="sm" variant="outline" onClick={handleCancelEdit} className="rounded-full h-7 px-3 text-[13px] border-[var(--apple-separator)]">Cancel</Button>
                 </div>
               </div>
@@ -1784,7 +1784,7 @@ export default function TaskDetailPage() {
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={handleSubmitReply} disabled={!replyContent.trim() || commentSubmitting}
-                className="rounded-full h-8 px-4 text-[13px] bg-[var(--apple-system-blue)] text-white hover:opacity-90">Reply</Button>
+                className="rounded-full h-8 px-4 text-[13px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90">Reply</Button>
               <Button size="sm" variant="outline" onClick={handleCancelReply}
                 className="rounded-full h-8 px-4 text-[13px] border-[var(--apple-separator)]">Cancel</Button>
             </div>
@@ -1939,7 +1939,7 @@ export default function TaskDetailPage() {
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">{error || 'Task not found'}</h2>
           <Button
             onClick={() => router.back()}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Go Back
@@ -3033,7 +3033,7 @@ export default function TaskDetailPage() {
                   <button
                     onClick={handleAddComment}
                     disabled={commentSubmitting || !commentContent.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--apple-system-blue)] text-white text-[13px] font-semibold px-3 h-8 hover:opacity-90 apple-transition disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[13px] font-semibold px-3 h-8 hover:opacity-90 apple-transition disabled:opacity-40"
                   >
                     {commentSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                     {commentSubmitting ? 'Posting…' : 'Post'}
