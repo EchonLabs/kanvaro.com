@@ -40,8 +40,12 @@ services:
       JWT_EXPIRES_IN: 7d
       OAUTH_ISSUER: ${KANVARO_URL:-}
       MCP_SERVER_RESOURCE: ${MCP_URL:-}/mcp
-      # Claude Code (local callback) and claude.ai in the browser.
-      OAUTH_CLAUDE_CODE_REDIRECT_URIS: http://localhost:33418/callback,https://claude.ai/api/mcp/auth_callback
+      # Claude Code (local callback), claude.ai / Claude Desktop, ChatGPT, Gemini and Antigravity.
+      # The Gemini address is tied to one custom app: it changes if the app is re-added.
+      # vscode.dev/redirect is VS Code's shared relay, used by the Antigravity IDE (and other
+      # VS Code-based editors): any of them could use it, so never allow it in production.
+      # Test only: in production each other client should get its own client ID.
+      OAUTH_CLAUDE_CODE_REDIRECT_URIS: http://localhost:33418/callback,https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect,https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-04a542153e182abdc82fc164,https://antigravity.google/oauth-callback,https://vscode.dev/redirect,http://127.0.0.1:33418/
       OAUTH_SIGNING_PRIVATE_KEY_FILE: /run/secrets/oauth_signing_key
       OAUTH_MCP_SERVER_CLIENT_SECRET_HASH: ${MCP_CLIENT_SECRET_HASH:-}
     volumes:

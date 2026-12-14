@@ -21,7 +21,7 @@ const repo = path.resolve(here, '..', '..')
 const secrets = path.join(here, '.secrets')
 const build = path.join(here, '.build', 'kanvaro')
 const envFile = path.join(here, '.env')
-const DEFAULT_BRANCH = 'origin/fix/mcp-api-routes-clean'
+const DEFAULT_BRANCH = 'origin/feat/mcp-server'
 const SOURCE_URI = process.env.SOURCE_MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const TARGET_URI = 'mongodb://localhost:27018/kanvaro'
 
@@ -84,8 +84,12 @@ function ensureSecrets() {
 async function tunnelUrl(service) {
   for (let i = 0; i < 45; i++) {
     const logs = compose(['logs', '--no-color', service], { quiet: true, allowFail: true }).stdout ?? ''
-    const all = logs.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g)
-    if (all?.length) return all.at(-1)
+    // Not api.trycloudflare.com: that is Cloudflare's own service, named when a request fails.
+    const all = (logs.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g) ?? []).filter(u => u !== 'https://api.trycloudflare.com')
+    if (all.length) return all.at(-1)
+    if (/failed to request quick Tunnel/.test(logs) && i >= 30) {
+      fail(`Cloudflare is not handing out quick tunnels right now (${service}: "failed to request quick Tunnel"). Wait 15-30 minutes and run up again; check https://www.cloudflarestatus.com.`)
+    }
     await new Promise(r => setTimeout(r, 2000))
   }
   fail(`No address from ${service} after 90 s: see "docker compose -f deploy/docker-compose.yml logs ${service}".`)

@@ -47,6 +47,10 @@ node tools/run-live.mjs test/tools-team.live.test.ts     # one file
 Setup (users, test data, the Kanvaro version to run) is in
 [0.7 test instance](docs/phase-0/0.7-test-instance.md).
 
+**Deployment rehearsal** (Kanvaro, this server, MongoDB and Redis in Docker behind Cloudflare
+tunnels, the server in production mode): [deploy/README.md](deploy/README.md), with the full test
+procedure.
+
 **Trying it as a person** (sign in through Kanvaro's real sign-in page, then use the tools from
 Claude Code or from claude.ai in the browser): step-by-step in
 [live-signin-test.md](docs/live-signin-test.md). After an interrupted run,

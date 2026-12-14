@@ -1,5 +1,9 @@
 # Live test with Kanvaro's real sign-in
 
+> To test the way it will be deployed (everything in Docker, the server in production mode, behind
+> HTTPS tunnels), use the [deployment rehearsal](../deploy/README.md) instead: one command starts it
+> all, and its README has the full test procedure. This guide runs everything with `npm run dev`.
+
 Run Kanvaro (with its sign-in page and the security fixes) and this MCP server together on one
 Windows machine, then use them as real test users from **Claude Code** (part A) or **Claude in the
 browser, claude.ai** (part B). Everything runs locally against a test database. Commands are for
@@ -34,11 +38,11 @@ Kanvaro and its secrets in folders next to it. If your repository lives elsewher
 ```powershell
 cd D:\Kanvaro\kanvaro.com
 git fetch origin
-git worktree add D:\Kanvaro\kanvaro-live origin/fix/mcp-api-routes-clean
+git worktree add D:\Kanvaro\kanvaro-live origin/feat/mcp-server
 ```
 
-`fix/mcp-api-routes-clean` has everything in `feat/mcp-server` plus the newest security fixes.
-Once those are merged, use `origin/feat/mcp-server` here instead. To update an existing test copy
+`feat/mcp-server` has Kanvaro's sign-in, this server and all of Bashith's API fixes (#927, #930).
+To update an existing test copy
 later: `cd D:\Kanvaro\kanvaro-live`, `git fetch origin`, `git checkout --detach <branch>`, `npm ci`.
 
 ## A2. Install Kanvaro and copy your local settings into it
