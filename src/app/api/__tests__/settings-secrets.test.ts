@@ -296,47 +296,6 @@ describe('POST /api/setup/email/test with the placeholder', () => {
   })
 })
 
-describe('/api/settings/organization never returns secrets', () => {
-  const ORG = {
-    _id: 'org1',
-    name: 'Acme',
-    timezone: 'UTC',
-    logo: '',
-    darkLogo: '',
-    emailConfig: { ...STORED, azure: { ...STORED.azure, clientSecret: 'real-azure-secret' } },
-    holidayApiConfig: { provider: 'induwara', apiKey: 'real-holiday-key' },
-    databaseConfig: { password: 'real-db-pass', uri: 'mongodb://u:real-db-pass@h/db' }
-  }
-
-  function load(auth: any) {
-    jest.doMock('@/lib/db-config', () => ({ __esModule: true, default: jest.fn() }))
-    jest.doMock('@/lib/auth-utils', () => ({ authenticateUser: jest.fn().mockResolvedValue(auth) }))
-    jest.doMock('@/models/Organization', () => ({
-      Organization: {
-        findById: jest.fn().mockResolvedValue(ORG),
-        findByIdAndUpdate: jest.fn().mockResolvedValue(ORG)
-      }
-    }))
-    return require('@/app/api/settings/organization/route')
-  }
-
-  it('GET returns the settings fields and no secret', async () => {
-    const route = load(ADMIN)
-    const body = await (await route.GET(new NextRequest('http://localhost/x'))).json()
-    expect(body.data).toMatchObject({ _id: 'org1', name: 'Acme', timezone: 'UTC' })
-    expect(JSON.stringify(body)).not.toMatch(/real-|emailConfig|holidayApiConfig|databaseConfig/)
-  })
-
-  it('PUT response has no secret either', async () => {
-    const route = load({ user: { id: 'u1', organization: 'org1', role: 'admin' } })
-    const form = new FormData()
-    form.set('name', 'Acme')
-    const res = await route.PUT(new NextRequest('http://localhost/x', { method: 'PUT', body: form }))
-    expect(res.status).toBe(200)
-    expect(JSON.stringify(await res.json())).not.toMatch(/real-|emailConfig|holidayApiConfig|databaseConfig/)
-  })
-})
-
 describe('POST /api/setup/database/test pre-fill data', () => {
   function load() {
     const organization = {
