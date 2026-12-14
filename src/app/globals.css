@@ -394,6 +394,13 @@
     --apple-system-cyan: #32ADE6;
     --apple-system-teal: #30B0C7;
 
+    /* Solid fills that carry WHITE text. The brand hues above fail 4.5:1 with
+       white text (blue 4.02, red 3.55, green 2.22). Use these for any filled
+       surface with white text; keep the brand hues for tints, icons, rings. */
+    --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
+    --apple-system-red-solid: #D70015;    /* white 5.38:1 */
+    --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
+
     /* ============================================================
        Chart palette (stand-up oversight dashboard)
 
@@ -474,7 +481,7 @@
     --apple-chart-gradient: #3D8EFF;
     --apple-chart-glow: rgba(61, 142, 255, 0.32);
     --apple-chart-color: #3D8EFF;
-    --apple-card-gradient: #3D8EFF;
+    --apple-card-gradient: #0071E3; /* white text 4.70:1 (was #3D8EFF, 3.23:1) */
   }
 
   .dark {
@@ -513,6 +520,13 @@
     --apple-system-gray: #8E8E93;
     --apple-system-cyan: #64D2FF;
     --apple-system-teal: #40C8E0;
+
+    /* Solid fills that carry WHITE text. The brand hues above fail 4.5:1 with
+       white text (blue 4.02, red 3.55, green 2.22). Use these for any filled
+       surface with white text; keep the brand hues for tints, icons, rings. */
+    --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
+    --apple-system-red-solid: #D70015;    /* white 5.38:1 */
+    --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
 
     /* Chart palette — dark steps, selected for the #1C1C1E card and
        validated against it, not an automatic flip of the light values.
