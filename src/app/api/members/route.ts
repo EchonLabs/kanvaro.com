@@ -446,19 +446,10 @@ export async function DELETE(request: NextRequest) {
     // deactivation, and an administrator can reactivate them.
     await User.updateOne({ _id: memberId, organization: organizationId }, { $set: { isActive: false } })
     try {
-      await revokeAllForUser(String(memberId))
-    } catch (revokeError) {
-      console.error(
-        'Failed to revoke OAuth tokens on member removal:',
-        revokeError instanceof Error ? revokeError.message : 'Unknown error'
-      )
-    }
-
-    try {
       await revokeAllForUser(member._id.toString())
     } catch (revokeError) {
       console.error(
-        'Failed to revoke OAuth tokens on user deletion:',
+        'Failed to revoke OAuth tokens on member removal:',
         revokeError instanceof Error ? revokeError.message : 'Unknown error'
       )
     }
