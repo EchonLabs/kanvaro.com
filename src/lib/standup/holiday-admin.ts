@@ -7,6 +7,8 @@
  * what already happened. A revoked row stays put and stops affecting future
  * resolution.
  */
+import mongoose from 'mongoose'
+import { HolidaySet } from '@/models/HolidaySet'
 import { Holiday, REVOKE_REASON_MIN_LENGTH, type HolidayType } from '@/models/Holiday'
 import { Standup } from '@/models/Standup'
 
@@ -189,6 +191,14 @@ export async function createHoliday(params: CreateHolidayParams): Promise<Holida
   const name = params.name?.trim() ?? ''
   if (name.length < 2) {
     throw new StandupError('VALIDATION_FAILED', 'Give the holiday a name.')
+  }
+
+  // F33: the set was never checked, so holidays could be stored in a set that
+  // does not exist (or belongs to another organisation) where nobody sees them.
+  const setExists = mongoose.Types.ObjectId.isValid(String(params.holidaySetId)) &&
+    (await HolidaySet.exists({ _id: params.holidaySetId, organization: params.organizationId }))
+  if (!setExists) {
+    throw new StandupError('NOT_FOUND', 'Holiday calendar not found.')
   }
 
   // Two holidays may legitimately share a date — 1 May 2026 in Sri Lanka is both

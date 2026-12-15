@@ -9,7 +9,8 @@ import { isValidTimezone } from '@/lib/standup/calendar-dates'
 import { recordAudit } from '@/lib/standup/audit'
 import { normalizeTimezone } from '@/lib/timezones'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { Permission } from '@/lib/permissions/permission-definitions'
+import { Permission, Role } from '@/lib/permissions/permission-definitions'
+import { CURRENCIES } from '@/lib/currencies'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
 import { ensureDirectoryExists, getUploadDirectory, getUploadUrl, normalizeUploadUrl } from '@/lib/file-utils'
@@ -426,6 +427,36 @@ export async function PUT(request: NextRequest) {
       )
     }
     
+    // F33: values were saved as sent. Check them before building the update.
+    const invalid = (error: string) => NextResponse.json({ error }, { status: 400 })
+    if (normalized.timezone !== undefined && (typeof normalized.timezone !== 'string' || !isValidTimezone(normalized.timezone))) {
+      return invalid('Unknown timezone')
+    }
+    if (normalized.currency !== undefined && !CURRENCIES.some((c) => c.code === normalized.currency)) {
+      return invalid('Unknown currency')
+    }
+    if (normalized.defaultUserRole !== undefined) {
+      const role = String(normalized.defaultUserRole)
+      const assignable = (Object.values(Role) as string[]).filter((r) => r !== Role.SUPER_ADMIN)
+      if (!assignable.includes(role)) {
+        return invalid('Unknown default role')
+      }
+      // Self-registered users get this role: only an admin may make it admin.
+      if (role === Role.ADMIN && ![Role.ADMIN, Role.SUPER_ADMIN].includes(user.role as Role)) {
+        return NextResponse.json({ error: 'Only an administrator can make new users administrators' }, { status: 403 })
+      }
+    }
+    // Logos come from an upload. A logo address in the body may only keep the
+    // stored one or clear it, not point at another site.
+    const storedOrg = (await Organization.findOne().select('logo darkLogo').lean()) as any
+    for (const key of ['logo', 'darkLogo'] as const) {
+      const uploaded = key === 'logo' ? logoUrl : darkLogoUrl
+      const sent = normalized[key]
+      if (uploaded === undefined && sent !== undefined && sent !== '' && sent !== storedOrg?.[key] && sent !== normalizeUploadUrl(storedOrg?.[key] || '')) {
+        return invalid('Upload a logo file instead of sending its address')
+      }
+    }
+
     // Build update doc only with provided fields
     const updateDoc: any = {}
     const setIfDefined = (path: string, val: any) => {

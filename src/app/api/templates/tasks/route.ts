@@ -4,6 +4,19 @@ import { TaskTemplate } from '@/models/TaskTemplate'
 import '@/models/User' // Ensure User model is registered for populate('createdBy')
 import { authenticateUser } from '@/lib/auth-utils'
 import { escapeRegex } from '@/lib/text/escape-regex'
+import { hasPermission } from '@/lib/permissions/permission-utils'
+import { Permission } from '@/lib/permissions/permission-definitions'
+
+/**
+ * F12: these routes only checked sign-in and trusted the organizationId sent
+ * by the client, so anyone could list another organisation's private
+ * templates or create templates inside it. The organisation now always comes
+ * from the session; a different organizationId is refused.
+ */
+function callerOrganization(user: { organization: string }, requested: unknown): string | null {
+  if (requested && String(requested) !== String(user.organization)) return null
+  return String(user.organization)
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,7 +26,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url)
-    const organizationId = searchParams.get('organizationId')
+    const organizationId = callerOrganization(authResult.user, searchParams.get('organizationId'))
     const category = searchParams.get('category')
     const isPublic = searchParams.get('isPublic')
     const search = searchParams.get('search')
@@ -21,7 +34,7 @@ export async function GET(req: NextRequest) {
     const searchPattern = escapeRegex(search || '')
 
     if (!organizationId) {
-      return NextResponse.json({ error: 'Organization ID required' }, { status: 400 })
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
     await connectDB()
@@ -42,11 +55,16 @@ export async function GET(req: NextRequest) {
     }
 
     if (search) {
-      query.$or = [
-        { name: { $regex: searchPattern, $options: 'i' } },
-        { description: { $regex: searchPattern, $options: 'i' } },
-        { tags: { $in: [new RegExp(searchPattern, 'i')] } }
-      ]
+      // Added with $and: assigning query.$or here used to replace the
+      // organisation condition above, so a search returned matching templates
+      // from every organisation.
+      query.$and = [{
+        $or: [
+          { name: { $regex: searchPattern, $options: 'i' } },
+          { description: { $regex: searchPattern, $options: 'i' } },
+          { tags: { $in: [new RegExp(searchPattern, 'i')] } }
+        ]
+      }]
     }
 
     const templates = await TaskTemplate.find(query)
@@ -67,10 +85,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: authResult.error }, { status: authResult.status })
     }
 
-    const body = await req.json()
-    const { name, description, organizationId, isPublic, category, tags, template } = body
+    if (!(await hasPermission(authResult.user.id, Permission.TASK_CREATE))) {
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
 
-    if (!name || !organizationId || !category || !template) {
+    const body = await req.json()
+    const { name, description, isPublic, category, tags, template } = body
+
+    const organizationId = callerOrganization(authResult.user, body.organizationId)
+    if (!organizationId) {
+      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
+
+    if (!name || !category || !template) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 

@@ -3,11 +3,13 @@ import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Task } from '@/models/Task'
 import { Project } from '@/models/Project'
+import { User } from '@/models/User'
 import { invalidateCache } from '@/lib/redis'
 import { Counter } from '@/models/Counter'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { isProjectAssignableMember } from '@/lib/permissions/project-team-membership'
 
 export async function POST(request: NextRequest) {
   try {
@@ -84,7 +86,12 @@ export async function POST(request: NextRequest) {
         priority: typeof priority === 'string' && ['low', 'medium', 'high', 'critical'].includes(priority) ? priority : 'medium',
         type: typeof type === 'string' && ['bug', 'feature', 'improvement', 'task', 'subtask'].includes(type) ? type : 'task',
         project: project.trim(),
-        assignedTo: Array.isArray(assignedTo) ? assignedTo : [],
+        // F25: assignees were stored as sent, rates included. Keep only the
+        // person; rates come from the project and the budget routes.
+        assignedTo: (Array.isArray(assignedTo) ? assignedTo : [])
+          .map((a: any) => String(typeof a === 'object' && a !== null ? (a.user?._id ?? a.user ?? '') : a ?? '').trim())
+          .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+          .map((id: string) => ({ user: id })),
         dueDate: dueDate ? new Date(dueDate) : undefined,
         estimatedHours: typeof estimatedHours === 'number' ? estimatedHours : undefined,
         labels: Array.isArray(labels) ? labels.filter((l: unknown) => typeof l === 'string') : [],
@@ -99,7 +106,7 @@ export async function POST(request: NextRequest) {
       organizationId
         ? { _id: { $in: projectIdsArray }, organization: organizationId }
         : { _id: { $in: projectIdsArray } }
-    ).select('_id projectNumber name teamMembers createdBy isBillableByDefault organization')
+    ).select('_id projectNumber name teamMembers projectRoles createdBy isBillableByDefault organization')
 
     if (projects.length !== projectIdsArray.length) {
       return NextResponse.json(
@@ -108,16 +115,45 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check permissions for each project
+    // F25: task:create is held organisation-wide by most roles, so it said
+    // nothing about the project. Also need access to each project, and every
+    // assignee must be on that project.
+    const permissions = await PermissionService.getUserPermissions(userId)
     for (const project of projects) {
-      const canCreateTask = await PermissionService.hasPermission(userId, Permission.TASK_CREATE, project._id.toString())
-      if (!canCreateTask) {
+      const projectId = project._id.toString()
+      if (
+        !PermissionService.hasPermissionIn(permissions, Permission.TASK_CREATE, projectId) ||
+        !PermissionService.canAccessProjectIn(permissions, projectId)
+      ) {
         return NextResponse.json(
           { success: false, error: `Access denied to create tasks in project: ${project.name}` },
           { status: 403 }
         )
       }
+      const outsider = tasksToCreate
+        .filter((t) => t.project === projectId)
+        .flatMap((t) => t.assignedTo)
+        .find((a: { user: string }) => !isProjectAssignableMember(project, a.user))
+      if (outsider) {
+        return NextResponse.json(
+          { success: false, error: `Assignees must be on the project team: ${project.name}` },
+          { status: 400 }
+        )
+      }
     }
+
+    // Each assignee's rate comes from their user record, as in bulk-csv and
+    // POST /api/tasks, so cost figures for these tasks are not 0. Never taken
+    // from the request (F25).
+    const assigneeIds = Array.from(new Set(tasksToCreate.flatMap((t) => t.assignedTo.map((a: { user: string }) => a.user))))
+    const assigneeRates = new Map<string, number | undefined>(
+      assigneeIds.length === 0
+        ? []
+        : ((await User.find(
+            organizationId ? { _id: { $in: assigneeIds }, organization: organizationId } : { _id: { $in: assigneeIds } }
+          ).select('hourlyRate').lean()) as any[])
+            .map((u) => [String(u._id), typeof u.hourlyRate === 'number' ? u.hourlyRate : undefined])
+    )
 
     // Build project info map
     const projectInfoMap = new Map<string, { projectNumber: number; isBillableByDefault: boolean; organization: string; createdBy: string }>()
@@ -173,7 +209,7 @@ export async function POST(request: NextRequest) {
         project: taskData.project,
         taskNumber: counter.seq,
         displayId: `${projectInfo.projectNumber}.${counter.seq}`,
-        assignedTo: taskData.assignedTo,
+        assignedTo: taskData.assignedTo.map((a: { user: string }) => ({ ...a, hourlyRate: assigneeRates.get(a.user) })),
         createdBy: userId,
         dueDate: taskData.dueDate,
         estimatedHours: taskData.estimatedHours,

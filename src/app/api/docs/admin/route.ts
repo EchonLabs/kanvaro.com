@@ -3,11 +3,9 @@ import { authenticateUser } from '@/lib/auth-utils';
 import { Permission } from '@/lib/permissions/permission-definitions';
 import { PermissionService } from '@/lib/permissions/permission-service';
 import fs from 'fs';
-import path from 'path';
 import matter from 'gray-matter';
 import { DocFrontmatter } from '@/lib/docs/types';
-
-const DOCS_PATH = path.join(process.cwd(), 'docs');
+import { DOCS_PATH, docFilePath } from '@/lib/docs/doc-path';
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,8 +33,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' }, { status: 400 });
     }
 
-    // Check if article already exists
-    const filePath = path.join(DOCS_PATH, `${slug}.md`);
+    // Check if article already exists (docFilePath also keeps the file inside the docs folder)
+    const filePath = docFilePath(slug);
+    if (!filePath) {
+      return NextResponse.json({ error: 'Invalid slug' }, { status: 400 });
+    }
     if (fs.existsSync(filePath)) {
       return NextResponse.json({ error: 'Article with this slug already exists' }, { status: 400 });
     }

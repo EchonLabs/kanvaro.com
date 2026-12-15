@@ -64,22 +64,30 @@ const baseTask = (extra: any = {}) => ({
 })
 
 describe('POST /api/tasks/:id/comments', () => {
-  it('lets a project member comment on a task they are not assigned to (the F6 bug)', async () => {
+  // F23 replaced F6's "any project member": commenting needs a task the caller
+  // can open (as GET answers), so a project member who is neither assignee
+  // nor creator gets 404, like reading it.
+  it('refuses a project member on a task they cannot open (F23)', async () => {
     const { route, updateOne } = load('64b0000000000000000000e1', permsFor(Role.TEAM_MEMBER, ProjectRole.PROJECT_MEMBER), baseTask())
-    const res = await route.POST(body('POST', { content: 'hello' }), params)
-    expect(res.status).not.toBe(403)
+    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).toBe(404)
+    expect(updateOne).not.toHaveBeenCalled()
+  })
+
+  it('lets a project manager on the project comment on any of its tasks', async () => {
+    const { route, updateOne } = load('64b0000000000000000000e7', permsFor(Role.TEAM_MEMBER, ProjectRole.PROJECT_MANAGER), baseTask())
+    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).not.toBe(403)
     expect(updateOne).toHaveBeenCalled()
   })
 
   it('still refuses a team member who is not on the project', async () => {
     const { route, updateOne } = load('64b0000000000000000000e3', permsFor(Role.TEAM_MEMBER), baseTask())
-    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).toBe(403)
+    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).toBe(404)
     expect(updateOne).not.toHaveBeenCalled()
   })
 
   it('refuses a project viewer (task:read only)', async () => {
     const { route } = load('64b0000000000000000000e4', permsFor(Role.VIEWER, ProjectRole.PROJECT_VIEWER), baseTask())
-    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).toBe(403)
+    expect((await route.POST(body('POST', { content: 'hello' }), params)).status).toBe(404)
   })
 
   it('still lets the assignee comment', async () => {

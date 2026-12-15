@@ -3,7 +3,9 @@ import connectDB from '@/lib/db-config'
 import { TimeEntry } from '@/models/TimeEntry'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { Permission } from '@/lib/permissions/permission-definitions'
+import { Permission, ProjectRole } from '@/lib/permissions/permission-definitions'
+import { User } from '@/models/User'
+import mongoose from 'mongoose'
 
 export async function POST(request: NextRequest) {
   try {
@@ -38,8 +40,8 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       )
     }
-    // Ensure approvedBy matches the authenticated user
-    if (!approvedBy || approvedBy.toString() !== userId.toString()) {
+    // The approver is always the caller; a body that names someone else is refused.
+    if (approvedBy !== undefined && String(approvedBy) !== String(userId)) {
       return NextResponse.json({ error: 'Invalid approver' }, { status: 400 })
     }
 
@@ -47,8 +49,50 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid action. Must be "approve" or "reject"' }, { status: 400 })
     }
 
+    if (timeEntryIds.some((id: unknown) => typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id))) {
+      return NextResponse.json({ error: 'Invalid time entry ID' }, { status: 400 })
+    }
+
+    // F30: any entry could be approved by id, in any organisation, including
+    // your own. Now: own organisation only, never your own entries, and only
+    // entries you can see: everyone's with time_tracking:view_all (admin, HR),
+    // otherwise your reports' (you are their project manager or HR partner)
+    // and entries in projects where you are the project manager.
+    const entries = (await TimeEntry.find({ _id: { $in: timeEntryIds }, organization: user.organization })
+      .select('user project')
+      .lean()) as any[]
+
+    const seesEveryone = PermissionService.hasPermissionIn(perms, Permission.TIME_TRACKING_VIEW_ALL)
+    let reports = new Set<string>()
+    if (!seesEveryone) {
+      const ownerIds = Array.from(new Set(entries.map((e) => String(e.user))))
+      const assigned = (await User.find({
+        _id: { $in: ownerIds },
+        organization: user.organization,
+        $or: [{ projectManager: userId }, { humanResourcePartner: userId }]
+      }).select('_id').lean()) as any[]
+      reports = new Set(assigned.map((u) => String(u._id)))
+    }
+
+    const allowedIds = entries
+      .filter((entry) => {
+        const owner = String(entry.user)
+        if (owner === String(userId)) return false
+        if (seesEveryone || reports.has(owner)) return true
+        return perms.projectRoles.get(String(entry.project)) === ProjectRole.PROJECT_MANAGER
+      })
+      .map((entry) => entry._id)
+    const skipped = timeEntryIds.length - allowedIds.length
+
+    if (allowedIds.length === 0) {
+      return NextResponse.json(
+        { error: 'None of these time entries can be approved by you (your own entries never can)' },
+        { status: 403 }
+      )
+    }
+
     const updateData: any = {
-      approvedBy,
+      approvedBy: userId,
       approvedAt: new Date()
     }
 
@@ -61,13 +105,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await TimeEntry.updateMany(
-      { _id: { $in: timeEntryIds } },
+      { _id: { $in: allowedIds }, organization: user.organization },
       updateData
     )
 
     return NextResponse.json({
       message: `${action === 'approve' ? 'Approved' : 'Rejected'} ${result.modifiedCount} time entries`,
-      modifiedCount: result.modifiedCount
+      modifiedCount: result.modifiedCount,
+      skippedCount: skipped
     })
   } catch (error) {
     console.error('Error approving/rejecting time entries:', error)

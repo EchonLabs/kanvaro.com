@@ -4,7 +4,8 @@ import { BudgetEntry } from '@/models/BudgetEntry'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { checkBudgetValues } from '@/lib/finance/budget-values'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
@@ -94,13 +95,24 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { projectId, amount, currency, category, description, billingReference, isRecurring, recurringFrequency, notes } = body
 
-    // Check if user has permission to manage budget for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.FINANCIAL_MANAGE_BUDGET, projectId)
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F29: amount and category were added to the project's budget unchecked
+    // (a string or a negative amount, any key).
+    const invalid = checkBudgetValues({ amount, category }, true)
+    if (invalid) {
+      return NextResponse.json({ error: invalid }, { status: 400 })
     }
 
-    // Verify project exists
+    // Permission and access in this project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId,
+      permission: Permission.FINANCIAL_MANAGE_BUDGET
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Project not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
     const project = await Project.findById(projectId)
     if (!project) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })

@@ -3,7 +3,8 @@ import { connectDB } from '@/lib/db-config'
 import { TestSuite, Project } from '@/models'
 // import { getServerSession } from 'next-auth'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
+import { checkTestItemAccess } from '@/lib/test-management-scope'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 
@@ -32,21 +33,10 @@ export async function GET(
     const project = await Project.findById(testSuite.project)
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_SUITE_READ)
-    const createdByStr = project?.createdBy?.toString?.()
-    const teamHasUser = Array.isArray(project?.teamMembers)
-      ? project!.teamMembers.some((m: any) => m?.toString?.() === userIdStr)
-      : false
-    const roleHasUser = Array.isArray(project?.projectRoles)
-      ? project!.projectRoles.some(
-          (role: any) => role?.user?.toString?.() === userIdStr && ['project_manager', 'project_qa_lead', 'project_tester'].includes(role.role)
-        )
-      : false
-    const hasAccess = hasRolePerm || (!!project && (createdByStr === userIdStr || teamHasUser || roleHasUser))
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_SUITE_READ, mode: 'read' })
+    if (accessDenied) return accessDenied
 
     return NextResponse.json({
       success: true,
@@ -86,21 +76,10 @@ export async function PUT(
     const project = await Project.findById(testSuite.project)
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_SUITE_UPDATE)
-    const createdByStr = project?.createdBy?.toString?.()
-    const teamHasUser = Array.isArray(project?.teamMembers)
-      ? project!.teamMembers.some((m: any) => m?.toString?.() === userIdStr)
-      : false
-    const roleHasUser = Array.isArray(project?.projectRoles)
-      ? project!.projectRoles.some(
-          (role: any) => role?.user?.toString?.() === userIdStr && ['project_manager', 'project_qa_lead', 'project_tester'].includes(role.role)
-        )
-      : false
-    const hasAccess = hasRolePerm || (!!project && (createdByStr === userIdStr || teamHasUser || roleHasUser))
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_SUITE_UPDATE, mode: 'write' })
+    if (accessDenied) return accessDenied
 
     // Check if parent suite exists and belongs to the same project
     if (parentSuiteId && parentSuiteId !== testSuite.parentSuite?.toString?.()) {
@@ -163,17 +142,21 @@ export async function DELETE(
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const projectIdStr = testSuite.project?.toString?.() || String(testSuite.project)
 
-    const canDelete = await PermissionService.hasPermission(
-      userIdStr,
-      Permission.TEST_SUITE_DELETE,
-      projectIdStr
-    )
-
-    if (!canDelete) {
-      return NextResponse.json(
-        { success: false, error: 'Access denied. You do not have permission to delete test suites' },
-        { status: 403 }
-      )
+    // F21: hasPermission is true for a global grant without looking at the
+    // project (or its organisation), so this let QA engineers delete suites in
+    // projects they are not on. Now also needs access to the project.
+    const accessDenied = await checkProjectAccess({
+      user: authResult.user,
+      projectId: projectIdStr,
+      permission: Permission.TEST_SUITE_DELETE
+    })
+    if (!accessDenied.ok) {
+      return accessDenied.response.status === 404
+        ? NextResponse.json({ success: false, error: 'Test suite not found' }, { status: 404 })
+        : NextResponse.json(
+            { success: false, error: 'Access denied. You do not have permission to delete test suites' },
+            { status: 403 }
+          )
     }
 
     // Check if test suite has child suites

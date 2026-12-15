@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import mongoose from 'mongoose'
 import { connectDB } from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { Sprint } from '@/models/Sprint'
@@ -8,8 +9,9 @@ import { BudgetEntry } from '@/models/BudgetEntry'
 import { BurnRate } from '@/models/BurnRate'
 import { SprintEvent } from '@/models/SprintEvent'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { PermissionService } from '@/lib/permissions/permission-service'
+import { canReadProject, projectScopeOf } from '@/lib/permissions/project-scope'
 
 export async function GET(req: NextRequest) {
   try {
@@ -30,15 +32,30 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Project ID is required' }, { status: 400 })
     }
 
-    // Check if user has access to this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.REPORTING_VIEW, projectId)
-    if (!hasAccess) {
+    if (!mongoose.Types.ObjectId.isValid(projectId)) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+
+    // reporting:view is a GLOBAL permission every role holds (viewer and client
+    // included), so passing the project to hasPermission never checked it: any
+    // role could read any project's budget, burn rate and sprint reports, even
+    // in another organisation. The project's organisation and the caller's
+    // access to it are now checked separately.
+    const permissions = await PermissionService.getUserPermissions(authResult.user.id)
+    if (!PermissionService.hasPermissionIn(permissions, Permission.REPORTING_VIEW)) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
 
-    const project = await Project.findById(projectId)
+    const project = await Project.findOne({
+      _id: projectId,
+      organization: authResult.user.organization,
+      is_deleted: { $ne: true }
+    })
     if (!project) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
+    if (!canReadProject(projectScopeOf(permissions), projectId)) {
+      return NextResponse.json({ error: 'You do not have access to this project' }, { status: 403 })
     }
 
     let reportData: any = {}

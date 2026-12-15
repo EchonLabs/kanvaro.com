@@ -6,6 +6,12 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { Organization } from '@/models/Organization'
+import { isPositiveNumber } from '@/lib/finance/budget-values'
+
+/** Unit price x quantity, to two decimals (as the expense form shows it). */
+function expenseTotal(unitPrice: number, quantity: number): number {
+  return Math.round(unitPrice * quantity * 100) / 100
+}
 
 export async function GET(
   request: NextRequest,
@@ -135,7 +141,6 @@ export async function POST(
       description,
       unitPrice,
       quantity,
-      fullAmount,
       expenseDate,
       category,
       isBillable,
@@ -145,12 +150,21 @@ export async function POST(
     } = body
 
     // Validate required fields
-    if (!name || !unitPrice || !quantity || !fullAmount || !expenseDate || !category) {
+    if (!name || !expenseDate || !category) {
       return NextResponse.json(
         { error: 'Missing required fields' },
         { status: 400 }
       )
     }
+    // F29: fullAmount was stored as sent. It is unit price x quantity (two
+    // decimals, as the expense form shows it); any sent value is ignored.
+    if (!isPositiveNumber(unitPrice) || !isPositiveNumber(quantity)) {
+      return NextResponse.json(
+        { error: 'Unit price and quantity must be numbers greater than 0' },
+        { status: 400 }
+      )
+    }
+    const fullAmount = expenseTotal(unitPrice, quantity)
 
     // Process attachments
     const processedAttachments = (attachments || []).map((att: any) => ({
@@ -268,7 +282,6 @@ export async function PUT(
       description,
       unitPrice,
       quantity,
-      fullAmount,
       expenseDate,
       category,
       isBillable,
@@ -297,12 +310,25 @@ export async function PUT(
     const oldFullAmount = expense.fullAmount
     const oldCategory = expense.category
 
+    // F29: the total is worked out here from unit price and quantity; a
+    // missing value means unchanged (it used to make the budget NaN).
+    const newUnitPrice = unitPrice !== undefined ? unitPrice : expense.unitPrice
+    const newQuantity = quantity !== undefined ? quantity : expense.quantity
+    if (!isPositiveNumber(newUnitPrice) || !isPositiveNumber(newQuantity)) {
+      return NextResponse.json(
+        { error: 'Unit price and quantity must be numbers greater than 0' },
+        { status: 400 }
+      )
+    }
+    const fullAmount = expenseTotal(newUnitPrice, newQuantity)
+    const newCategory = category !== undefined ? category : oldCategory
+
     // Update expense fields
     if (name !== undefined) expense.name = name
     if (description !== undefined) expense.description = description
     if (unitPrice !== undefined) expense.unitPrice = unitPrice
     if (quantity !== undefined) expense.quantity = quantity
-    if (fullAmount !== undefined) expense.fullAmount = fullAmount
+    expense.fullAmount = fullAmount
     if (expenseDate !== undefined) expense.expenseDate = new Date(expenseDate)
     if (category !== undefined) expense.category = category
     if (isBillable !== undefined) expense.isBillable = isBillable
@@ -327,7 +353,7 @@ export async function PUT(
     await expense.save()
 
     // Update project budget if amount or category changed
-    if (oldFullAmount !== fullAmount || oldCategory !== category) {
+    if (oldFullAmount !== fullAmount || oldCategory !== newCategory) {
       const project = await Project.findById(projectId)
       if (project?.budget) {
         // Subtract old amount from old category
@@ -343,7 +369,7 @@ export async function PUT(
         ;(project.budget.categories as any)[oldBudgetCategory] = Math.max(0, currentOldAmount - oldFullAmount)
 
         // Add new amount to new category
-        const newBudgetCategory = oldBudgetCategoryMap[category] || 'materials'
+        const newBudgetCategory = oldBudgetCategoryMap[newCategory] || 'materials'
         const currentNewAmount = (project.budget.categories as any)[newBudgetCategory] || 0
         ;(project.budget.categories as any)[newBudgetCategory] = currentNewAmount + fullAmount
 

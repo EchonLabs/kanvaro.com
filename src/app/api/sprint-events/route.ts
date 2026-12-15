@@ -5,11 +5,12 @@ import { Sprint } from '@/models/Sprint'
 import { User } from '@/models/User'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { EmailService } from '@/lib/email/EmailService'
 import { LIVE_SPRINT_STATES } from '@/lib/standup/sprint-states'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { resolveReportScope } from '@/lib/reports/report-scope'
 
 // Helper function to generate recurring event dates
 function generateRecurringDates(
@@ -244,7 +245,17 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get('endDate')
 
     let query: any = {}
-    
+
+    // Only events in the caller's organisation. With sprint_event:view_all
+    // this query used to be empty, so it listed every event in the database.
+    // view_all now covers the projects the caller can access; everyone else
+    // still sees the events they run or attend, in their organisation.
+    const reportScope = await resolveReportScope(user)
+    const orgProjectIds = hasSprintEventViewAll
+      ? reportScope.projectIds
+      : await Project.find({ organization: user.organization, is_deleted: { $ne: true } }).distinct('_id')
+    query.project = { $in: orgProjectIds }
+
     // If user doesn't have SPRINT_EVENT_VIEW_ALL, restrict to events they created or are attendees
     if (!hasSprintEventViewAll) {
       query.$or = [
@@ -258,9 +269,9 @@ export async function GET(req: NextRequest) {
     }
     
     if (projectId) {
-      // Check if user has access to this project
-      const hasAccess = await hasPermission(userId, Permission.PROJECT_READ, projectId)
-      if (!hasAccess) {
+      // The project must be one of those above (project:read, checked here
+      // before, is held by every role and never limited anything).
+      if (!orgProjectIds.some((id: any) => String(id) === projectId)) {
         return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
       }
       query.project = projectId
@@ -404,11 +415,16 @@ export async function POST(req: NextRequest) {
       notificationSettings
     } = body
 
-    // Check if user has permission to manage sprints for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.SPRINT_EVENT_VIEW, projectId)
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
-    }
+    // F18: sprint_event:view is held organisation-wide by team members, so
+    // checking it alone let them create events in projects they are not on.
+    // Now also needs access to the project, in the caller's organisation (the
+    // sprint is then checked to belong to that project, below).
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId,
+      permission: Permission.SPRINT_EVENT_VIEW
+    })
+    if (!access.ok) return access.response
 
     // Verify sprint exists and belongs to the project
     const sprint = await Sprint.findById(sprintId)

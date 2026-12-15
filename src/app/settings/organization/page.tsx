@@ -25,6 +25,17 @@ interface OrganizationData {
   size: string
 }
 
+/**
+ * The other settings screen (components/settings/OrganizationSettings) stores
+ * 'single' (one logo, kept in the light slot) or 'dual'. This page offers
+ * light / dark / both, so those values left the Logo Mode select blank.
+ */
+function toPageLogoMode(stored: unknown): 'light' | 'dark' | 'both' {
+  if (stored === 'light' || stored === 'dark' || stored === 'both') return stored
+  if (stored === 'single') return 'light'
+  return 'both'
+}
+
 export default function OrganizationSettingsPage() {
   const { currencies, loading: currenciesLoading, formatCurrencyDisplay } = useCurrencies(true)
   const { success: notifySuccess, error: notifyError } = useNotify()
@@ -67,7 +78,7 @@ export default function OrganizationSettingsPage() {
           language: data.data.language || 'en',
           industry: data.data.industry || '',
           size: data.data.size || 'small',
-          logoMode: data.data.logoMode || 'both'
+          logoMode: toPageLogoMode(data.data.logoMode)
         })
         setLogoPreview(data.data.logo || '')
         setDarkLogoPreview(data.data.darkLogo || '')

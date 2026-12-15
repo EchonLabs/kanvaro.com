@@ -1409,9 +1409,16 @@ export default function SprintDetailPage() {
       const selectedIds = Array.from(tableSelectedTasks)
       const isBacklog = !targetSprintId
 
+      // A task moved into a sprint starts in the project's first column. Most
+      // projects have `todo`, but the column can be deleted in column settings,
+      // and the route only accepts the project's own columns.
+      const sprintStartStatus = projectStatusOptions.some((option) => option.value === 'todo')
+        ? 'todo'
+        : projectStatusOptions.find((option) => option.value !== 'backlog')?.value || 'todo'
+
       const updates = {
         archived: false,
-        status: isBacklog ? 'backlog' : 'todo',
+        status: isBacklog ? 'backlog' : sprintStartStatus,
         sprint: isBacklog ? null : targetSprintId,
         completedAt: null,
         ...(isBacklog ? { movedFromSprint: sprintId } : {})
@@ -1431,17 +1438,7 @@ export default function SprintDetailPage() {
         throw new Error(data.error || 'Failed to move tasks')
       }
 
-      if (targetSprintId) {
-        const sRes = await fetch(`/api/sprints/${targetSprintId}`)
-        const sData = await sRes.json().catch(() => ({}))
-        const existing = (sData.data?.tasks || []).map((t: any) => typeof t === 'string' ? t : t._id)
-        await fetch(`/api/sprints/${targetSprintId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tasks: Array.from(new Set([...existing, ...selectedIds])) })
-        }).catch(err => console.warn('Sprint sync:', err))
-      }
-
+      // /api/tasks/bulk updates both sprints' task lists itself.
       notifySuccess({
         title: targetSprintId ? `Moved ${selectedIds.length} tasks to sprint` : `Moved ${selectedIds.length} tasks to backlog`
       })

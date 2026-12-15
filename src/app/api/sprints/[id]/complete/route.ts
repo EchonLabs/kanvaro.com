@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Sprint } from '@/models/Sprint'
 import { Task } from '@/models/Task'
@@ -102,12 +103,23 @@ export async function POST(
     let targetSprint = null
 
     if (targetSprintId) {
-      targetSprint = await Sprint.findById(targetSprintId)
+      targetSprint = mongoose.Types.ObjectId.isValid(String(targetSprintId))
+        ? await Sprint.findById(targetSprintId)
+        : null
 
       if (!targetSprint) {
         return NextResponse.json(
           { error: 'Target sprint not found' },
           { status: 404 }
+        )
+      }
+
+      // F26: only the organisation was checked, so completing a sprint into
+      // another project's sprint put this project's tasks in that sprint.
+      if (String(targetSprint.project ?? '') !== String(sprintProjectId ?? '')) {
+        return NextResponse.json(
+          { error: 'Tasks can only move to a sprint of the same project' },
+          { status: 400 }
         )
       }
 

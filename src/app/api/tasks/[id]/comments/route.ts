@@ -9,6 +9,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import mongoose from 'mongoose'
 import { logTaskActivity } from '@/lib/task-activity-logger'
+import { canViewTask } from '@/lib/tasks/task-access'
 
 const isValidObjectId = (val: unknown) =>
   typeof val === 'string' && mongoose.Types.ObjectId.isValid(val)
@@ -67,7 +68,7 @@ const sanitizeAttachments = (raw: unknown, userId: string) => {
 async function rejectUnlessCanModifyComment(
   userId: string,
   organizationId: string,
-  task: { organization?: any; project?: any },
+  task: { organization?: any; project?: any; assignedTo?: any; createdBy?: any },
   comment: { author?: any }
 ): Promise<NextResponse | null> {
   if (task.organization && organizationId && task.organization.toString() !== organizationId.toString()) {
@@ -75,7 +76,13 @@ async function rejectUnlessCanModifyComment(
   }
   if (comment.author?.toString() === userId.toString()) return null
 
+  // F23: moderating someone else's comment also needs the task to be one the
+  // caller can open. task:update is held organisation-wide by QA and testers,
+  // so on its own it reached comments in projects they cannot see.
   const permissions = await PermissionService.getUserPermissions(userId)
+  if (!canViewTask(permissions, task as any, userId)) {
+    return NextResponse.json({ error: 'You can only change your own comments' }, { status: 403 })
+  }
   const projectId = task.project ? String(task.project) : undefined
   if (PermissionService.hasPermissionIn(permissions, Permission.TASK_UPDATE, projectId)) return null
 
@@ -158,6 +165,11 @@ export async function POST(
     // the assignee or creator could comment. Permissions are loaded once.
     const projectId = task.project ? String(task.project) : undefined
     const permissions = await PermissionService.getUserPermissions(userId)
+    // F23: team members, viewers and clients commented on tasks in their
+    // project that they cannot open. Same rule as reading the task.
+    if (!canViewTask(permissions, task, userId)) {
+      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    }
     const canTaskViewAll = PermissionService.hasPermissionIn(permissions, Permission.TASK_VIEW_ALL)
     const canProjectViewAll = PermissionService.hasPermissionIn(permissions, Permission.PROJECT_VIEW_ALL)
     const canTaskUpdate = PermissionService.hasPermissionIn(permissions, Permission.TASK_UPDATE, projectId)
@@ -406,7 +418,7 @@ export async function PATCH(
     }
 
     const task = await Task.findById(taskId)
-      .select('organization project comments._id comments.author comments.parentCommentId')
+      .select('organization project assignedTo createdBy comments._id comments.author comments.parentCommentId')
       .lean<{
         organization?: any
         project?: any
@@ -488,7 +500,7 @@ export async function DELETE(
     }
 
     const task = await Task.findById(taskId)
-      .select('organization project comments._id comments.author')
+      .select('organization project assignedTo createdBy comments._id comments.author')
       .lean<{
         organization?: any
         project?: any

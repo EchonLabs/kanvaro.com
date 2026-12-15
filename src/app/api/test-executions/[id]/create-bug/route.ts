@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/db-config'
-import { TestExecution, TestCase, Task, Project } from '@/models'
+import { TestExecution, TestCase, Task, Project, User } from '@/models'
+import { Counter } from '@/models/Counter'
+import mongoose from 'mongoose'
 // import { getServerSession } from 'next-auth'
 import { authenticateUser } from '@/lib/auth-utils'
 import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
+import { checkTestItemAccess } from '@/lib/test-management-scope'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
 export async function POST(
@@ -39,19 +42,10 @@ export async function POST(
     const project = await Project.findById(testExecution.project)
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_EXECUTION_CREATE)
-    const hasAccess = hasRolePerm || (project && (
-      project.teamMembers.includes(authResult.user.id) || 
-      project.createdBy.toString() === authResult.user.id ||
-      project.projectRoles.some((role: any) => 
-        role.user.toString() === authResult.user.id && 
-        ['project_manager', 'project_qa_lead', 'project_tester'].includes(role.role)
-      )
-    ))
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_EXECUTION_CREATE, mode: 'write' })
+    if (accessDenied) return accessDenied
 
     // Create enhanced bug description
     const testCase = testExecution.testCase as any
@@ -84,6 +78,37 @@ Execution Time: ${testExecution.executionTime} minutes
     `.trim()
 
     // Create bug task
+    // The assignee, if any, must be a user in the caller's organisation.
+    // assignedTo is a list of { user } entries; this route passed the bare id,
+    // which Mongoose cannot cast.
+    let bugAssignees: Array<{ user: string }> = []
+    if (assignedTo) {
+      const assignee = mongoose.Types.ObjectId.isValid(String(assignedTo))
+        ? await User.exists({ _id: assignedTo, organization: authResult.user.organization })
+        : null
+      if (!assignee) {
+        return NextResponse.json({ success: false, error: 'Assignee not found' }, { status: 400 })
+      }
+      bugAssignees = [{ user: String(assignedTo) }]
+    }
+
+    // Bug: every call returned 500 because the task had no taskNumber or
+    // displayId (both required). Number it the way POST /api/tasks does: the
+    // project's task counter, giving "<projectNumber>.<n>".
+    const bugProject = await Project.findOne({ _id: testExecution.project, organization: authResult.user.organization })
+      .select('projectNumber')
+      .lean() as any
+    if (!bugProject) {
+      return NextResponse.json({ success: false, error: 'Project not found' }, { status: 404 })
+    }
+    const taskCounter = await Counter.findOneAndUpdate(
+      { scope: 'task', project: bugProject._id },
+      { $inc: { seq: 1 }, $setOnInsert: { updatedAt: new Date() } },
+      { new: true, upsert: true }
+    )
+    const taskNumber = taskCounter.seq
+    const displayId = `${bugProject.projectNumber}.${taskNumber}`
+
     const bugTask = new Task({
       title,
       description: enhancedDescription,
@@ -91,15 +116,23 @@ Execution Time: ${testExecution.executionTime} minutes
       priority: priority || testCase.priority || 'medium',
       organization: authResult.user.organization,
       project: testExecution.project,
+      taskNumber,
+      displayId,
       createdBy: authResult.user.id,
-      assignedTo,
+      assignedTo: bugAssignees,
       foundInVersion: foundInVersion || testExecution.version,
       linkedTestCase: testCase._id,
       testExecutionId: testExecution._id,
       labels: ['bug', 'test-failure']
     })
 
-    await bugTask.save()
+    try {
+      await bugTask.save()
+    } catch (saveError) {
+      // Give the number back so a failed save leaves no gap (as POST /api/tasks does).
+      await Counter.updateOne({ scope: 'task', project: bugProject._id, seq: taskNumber }, { $inc: { seq: -1 } })
+      throw saveError
+    }
 
     // Link the bug to the test execution
     testExecution.bugs.push(bugTask._id)

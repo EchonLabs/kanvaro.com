@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import connectDB from '@/lib/db-config'
+import mongoose from 'mongoose'
 import { ActiveTimer, IActiveTimer } from '@/models/ActiveTimer'
 import { authenticateUser } from '@/lib/auth-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
@@ -7,7 +8,8 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 
 import { 
   calculateCurrentDurationMinutes, 
-  enforceTimerLimitsInternal 
+  enforceTimerLimitsInternal,
+  stopTimerInternal
 } from '@/lib/time-tracking-server'
 
 export async function GET(request: NextRequest) {
@@ -139,7 +141,7 @@ export async function PUT(request: NextRequest) {
     }
 
     // Find the timer
-    const activeTimer = await ActiveTimer.findById(timerId)
+    const activeTimer = mongoose.Types.ObjectId.isValid(String(timerId)) ? await ActiveTimer.findById(timerId) : null
 
     if (!activeTimer) {
       return NextResponse.json(
@@ -159,27 +161,13 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    // Stop the timer by calling the timer API endpoint
-    // We need to use the timer owner's userId and organizationId
-    const timerUserId = activeTimer.user.toString()
-    
-    const stopResponse = await fetch(`${request.nextUrl.origin}/api/time-tracking/timer`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cookie': request.headers.get('Cookie') || ''
-      },
-      body: JSON.stringify({
-        userId: timerUserId,
-        organizationId: timerOrgId,
-        action: 'stop'
-      })
-    })
-
-    const stopData = await stopResponse.json()
-
-    if (!stopResponse.ok) {
-      return NextResponse.json(stopData, { status: stopResponse.status })
+    // F30: this used to call /api/time-tracking/timer with the caller's own
+    // cookie. That route acts on the signed-in user, so it stopped the
+    // caller's timer, not this one (and built its address from the Host
+    // header). Stop this timer directly, for its owner.
+    const stopData = await stopTimerInternal(activeTimer, { reason: 'manual' })
+    if (!stopData.success) {
+      return NextResponse.json(stopData, { status: 400 })
     }
 
     return NextResponse.json({

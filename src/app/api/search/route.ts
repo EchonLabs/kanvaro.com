@@ -257,8 +257,8 @@ export async function GET(request: NextRequest) {
       PermissionService.hasPermissionIn(permissions, Permission.PROJECT_VIEW_ALL)
     const scopedProjects = (await Project.find(
       seesAllProjects
-        ? { organization: organizationId }
-        : { _id: { $in: Array.from(permissions.projectPermissions.keys()) }, organization: organizationId },
+        ? { organization: organizationId, is_deleted: { $ne: true } }
+        : { _id: { $in: Array.from(permissions.projectPermissions.keys()) }, organization: organizationId, is_deleted: { $ne: true } },
       'name'
     ).lean()) as any[]
     const projectNameMap = new Map<string, string>()

@@ -87,6 +87,19 @@ export async function POST(request: NextRequest) {
     })
 
     if (existingUser) {
+      // Removing a member deactivates the account (F31), so the email still
+      // belongs to a user. Inviting again would not bring them back: tell the
+      // admin to reactivate them, which is a deliberate step (the old role and
+      // access return with the account).
+      if (existingUser.isActive === false) {
+        return NextResponse.json(
+          {
+            error: 'This person was removed from the organization. Reactivate them from Team > Members (Inactive filter) instead of inviting them again.',
+            code: 'USER_INACTIVE'
+          },
+          { status: 400 }
+        )
+      }
       return NextResponse.json(
         { error: 'User already exists in this organization' },
         { status: 400 }

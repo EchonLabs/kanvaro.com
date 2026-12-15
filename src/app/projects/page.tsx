@@ -754,7 +754,16 @@ export default function ProjectsPage() {
       const response = await fetch(`/api/projects/${projectToDelete}`, { method: 'DELETE' })
       const data = await response.json()
       if (data.success) {
-        setProjects(projects.filter((p) => p._id !== projectToDelete))
+        const remaining = projects.filter((p) => p._id !== projectToDelete)
+        setProjects(remaining)
+        // The header count and paging come from the server total, which only
+        // filtering the list left stale ("11 projects" after a delete).
+        setTotalCount((count) => Math.max(0, count - 1))
+        if (remaining.length === 0 && currentPage > 1) {
+          setCurrentPage((page) => page - 1)
+        } else {
+          fetchProjects()
+        }
         setDeleteModalOpen(false)
         setProjectToDelete(null)
         notifySuccess({ title: 'Success', message: 'Project deleted successfully.' })
