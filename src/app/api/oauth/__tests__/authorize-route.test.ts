@@ -7,15 +7,18 @@ import { NextRequest } from 'next/server'
 const cookieDelete = jest.fn()
 const authenticateUserWithDocument = jest.fn()
 const issueAuthorizationCode = jest.fn().mockResolvedValue('code123')
+const consumeOAuthRateLimit = jest.fn((..._args: any[]) => ({ allowed: true, remaining: 29, retryAfterSec: 0 }))
 
 jest.mock('next/headers', () => ({ cookies: () => ({ delete: cookieDelete, get: () => undefined }) }))
 jest.mock('@/lib/auth-utils', () => ({
   authenticateUserWithDocument: (...args: any[]) => authenticateUserWithDocument(...args)
 }))
 jest.mock('@/lib/oauth', () => ({
-  NO_STORE_HEADERS: {},
+  NO_STORE_HEADERS: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },
   OAuthConfigError: class OAuthConfigError extends Error {},
   buildRedirect: (uri: string, params: Record<string, string>) => `${uri}?${new URLSearchParams(params)}`,
+  consumeOAuthRateLimit: (...args: any[]) => consumeOAuthRateLimit(...args),
+  getClientIp: () => '203.0.113.10',
   validateAuthorizeRequest: () => ({
     ok: true,
     client: { id: 'kanvaro-claude-code', name: 'Claude Code' },
@@ -79,5 +82,16 @@ describe('POST /api/oauth/authorize sign-in', () => {
     expect(res.status).toBe(200)
     expect(issueAuthorizationCode).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1' }))
     expect((await res.json()).redirectUrl).toContain('code=code123')
+  })
+
+  it('returns 429 with Retry-After and Cache-Control: no-store when authorize rate limit is exceeded', async () => {
+    consumeOAuthRateLimit.mockReturnValueOnce({ allowed: false, remaining: 0, retryAfterSec: 17 })
+    const { POST } = await import('../authorize/route')
+    const res = await POST(post('check'))
+    expect(consumeOAuthRateLimit).toHaveBeenCalledWith('authorize', '203.0.113.10')
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('17')
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(authenticateUserWithDocument).not.toHaveBeenCalled()
   })
 })

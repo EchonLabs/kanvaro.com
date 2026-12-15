@@ -281,8 +281,7 @@ export function validateAuthorizeRequest(q: AuthorizeQuery): ValidateAuthorizeRe
     }
   }
 
-  const rawState = typeof q.state === 'string' ? q.state.trim() : ''
-  const state = rawState || undefined
+  const state = typeof q.state === 'string' && q.state ? q.state : undefined
 
   if (!state) {
     return {
