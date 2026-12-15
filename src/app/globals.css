@@ -400,6 +400,11 @@
     --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
     --apple-system-red-solid: #D70015;    /* white 5.38:1 */
     --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
+    /* Coloured TEXT on a card. The bright system hues fail 4.5:1 as text on white
+       (green 2.22, red 3.55), so light mode steps darker. Dark mode keeps the
+       system hues (green 8+, red 4.99 on #1C1C1E). */
+    --apple-system-green-text: #1F7A3A;   /* 5.38:1 on white */
+    --apple-system-red-text: #D70015;     /* 5.38:1 on white */
 
     /* ============================================================
        Chart palette (stand-up oversight dashboard)
@@ -527,6 +532,8 @@
     --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
     --apple-system-red-solid: #D70015;    /* white 5.38:1 */
     --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
+    --apple-system-green-text: #30D158;   /* on #1C1C1E */
+    --apple-system-red-text: #FF453A;     /* 4.99:1 on #1C1C1E */
 
     /* Chart palette — dark steps, selected for the #1C1C1E card and
        validated against it, not an automatic flip of the light values.
