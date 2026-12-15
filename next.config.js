@@ -5,6 +5,14 @@ const nextConfig = {
   // transformIgnorePatterns and cannot be overridden, so jest only transpiles
   // these via this key (which also applies to the real Next build).
   transpilePackages: [
+    // sanitize-html 2.18+ bundles ESM-only htmlparser2 12 and its dom* deps
+    'sanitize-html',
+    'htmlparser2',
+    'dom-serializer',
+    'domelementtype',
+    'domhandler',
+    'domutils',
+    'entities',
     'bail',
     'ccount',
     'character-entities-html4',
