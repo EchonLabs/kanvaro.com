@@ -488,6 +488,8 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 variant="ghost"
                 size="icon"
                 onClick={onToggle}
+                aria-label={collapsed ? 'Expand side menu' : 'Collapse side menu'}
+                aria-expanded={!collapsed}
                 className="h-7 w-7 rounded-full hover:bg-[var(--apple-quaternary-fill)] flex-shrink-0"
               >
                 {collapsed ? (
