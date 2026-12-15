@@ -69,7 +69,8 @@ describe('aggregations match on ObjectIds, not strings', () => {
   })
 
   it('time-tracking reports: a malformed id is a 400, not a 500', async () => {
-    const res = await timeReportsGET({ url: `http://localhost/api/time-tracking/reports?organizationId=not-an-id` } as any)
+    // organizationId now comes from the session, so use an id the route still reads from the query.
+    const res = await timeReportsGET({ url: `http://localhost/api/time-tracking/reports?projectId=not-an-id` } as any)
     expect(res.status).toBe(400)
   })
 
