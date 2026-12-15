@@ -258,6 +258,16 @@ describe('Permission System', () => {
       expect(clientPermissions).not.toContain(Permission.TASK_CREATE);
       expect(clientPermissions).not.toContain(Permission.PROJECT_CREATE);
     });
+
+    it('project managers can read the organization but not edit it', () => {
+      const { ROLE_PERMISSIONS } = require('../permission-definitions');
+      const pmPermissions = ROLE_PERMISSIONS[Role.PROJECT_MANAGER];
+
+      expect(pmPermissions).toContain(Permission.ORGANIZATION_READ);
+      expect(pmPermissions).not.toContain(Permission.ORGANIZATION_UPDATE);
+      expect(pmPermissions).not.toContain(Permission.ORGANIZATION_MANAGE_SETTINGS);
+      expect(pmPermissions).not.toContain(Permission.ORGANIZATION_MANAGE_BILLING);
+    });
   });
 
   describe('Project Role Permissions', () => {

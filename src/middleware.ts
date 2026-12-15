@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { isPublicApiRequest } from '@/lib/security/public-api-routes'
 
 // Pages that should redirect to /dashboard when the user is logged in
 const PUBLIC_ONLY_PATHS = ['/', '/landing', '/login', '/forgot-password', '/reset-password', '/verify-otp']
@@ -52,8 +53,32 @@ function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
 }
 
+function hasBearerToken(request: NextRequest): boolean {
+  const authorization = request.headers.get('authorization') || ''
+  return /^Bearer\s+\S+/.test(authorization)
+}
+
+// Safety net only: checks that credentials are present; routes still verify them.
+function guardApi(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl
+  const method = request.method === 'HEAD' ? 'GET' : request.method
+  if (
+    method === 'OPTIONS' ||
+    isAuthenticated(request) ||
+    hasBearerToken(request) ||
+    isPublicApiRequest(pathname, method)
+  ) {
+    return NextResponse.next()
+  }
+  return NextResponse.json({ error: 'No authentication tokens' }, { status: 401 })
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    return guardApi(request)
+  }
+
   const authed = isAuthenticated(request)
 
   // Redirect authenticated users away from public-only pages
@@ -78,5 +103,6 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon|api/|robots\\.txt|sw\\.js|openapi\\.json|avatars|uploads|set-landing-images\\.html).*)',
+    '/api/:path*',
   ],
 }

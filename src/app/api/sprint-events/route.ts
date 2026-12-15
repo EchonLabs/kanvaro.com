@@ -195,28 +195,6 @@ async function sendEventCreationEmails(
   }
 }
 
-// Test endpoint to check sprint data
-export async function HEAD(req: NextRequest) {
-  try {
-    await connectDB()
-
-    // Check if we can find the specific sprint mentioned by user
-    const Sprint = (await import('@/models/Sprint')).Sprint
-    const testSprint = await Sprint.findById('694b864fa38e971b507ccc24')
-    console.log('Test sprint lookup:', testSprint ? {
-      _id: testSprint._id,
-      name: testSprint.name,
-      status: testSprint.status,
-      project: testSprint.project
-    } : 'Sprint not found')
-
-    return new Response('Test completed - check console logs', { status: 200 })
-  } catch (error) {
-    console.error('Test endpoint error:', error)
-    return new Response('Test failed', { status: 500 })
-  }
-}
-
 export async function GET(req: NextRequest) {
   try {
     await connectDB()

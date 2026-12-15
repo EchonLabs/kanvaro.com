@@ -1,3 +1,15 @@
+## [1.56.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.1...v1.56.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* add /api auth guard in middleware and route coverage test ([5d6fee6](https://github.com/EchonLabs/kanvaro.com/commit/5d6fee622d993e63e3f13abe6440c4d44d06f21d))
+* load esm sanitize-html in jest and run ci tests with two workers ([bd0dec1](https://github.com/EchonLabs/kanvaro.com/commit/bd0dec123ba373cd32dd1a8e533b59fdf0e4aa04))
+* remove organization edit access from project managers and drop duplicate organization settings page ([16d4eea](https://github.com/EchonLabs/kanvaro.com/commit/16d4eea7bdade5629aafbd4b43053cc22251fc3c))
+* stop returning email secrets from organization settings and setup db test ([a10c1c2](https://github.com/EchonLabs/kanvaro.com/commit/a10c1c2533e37196ae6a18b6895011b0d66d3d42))
+* stop tracking uploaded files in git ([9381a26](https://github.com/EchonLabs/kanvaro.com/commit/9381a2681bdb00fe635468b8bb93baab092ec4af))
+* take organization from the session in template routes ([f4287ad](https://github.com/EchonLabs/kanvaro.com/commit/f4287ad035160114264c05ba656a2daf4a9afcf9))
+
 ## [1.56.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.0...v1.56.1) (2026-12-11)
 
 
