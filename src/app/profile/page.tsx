@@ -357,7 +357,7 @@ function ProfileContent() {
   return (
     <MainLayout>
       <div className={cn('space-y-8', changeCount > 0 && 'pb-24')}>
-        <div className="flex items-center gap-3 pb-6 border-b border-[var(--apple-separator)]">
+        <div className="flex items-center gap-3">
           <User className="h-8 w-8 flex-shrink-0 text-[var(--apple-system-blue)]" strokeWidth={1.5} aria-hidden="true" />
           <div className="flex-1 min-w-0">
             <h1 className="text-[28px] sm:text-[30px] font-bold tracking-tight text-[var(--apple-label)]">Profile</h1>
@@ -380,8 +380,8 @@ function ProfileContent() {
                   aria-label={dirty ? `${label}, unsaved changes` : label}
                   className={cn(
                     'relative flex-1 h-11 sm:h-9 gap-1.5 px-2 sm:px-3 rounded-full text-[13px] font-medium min-w-0 apple-transition select-none',
-                    'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)]',
-                    'data-[state=active]:bg-card data-[state=active]:text-[var(--apple-label)] data-[state=active]:shadow-sm'
+                    'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-fill)]',
+                    'data-[state=active]:bg-[var(--apple-segment-selected)] data-[state=active]:text-[var(--apple-label)] data-[state=active]:shadow-sm data-[state=active]:hover:bg-[var(--apple-segment-selected)]'
                   )}
                 >
                   <Icon className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />

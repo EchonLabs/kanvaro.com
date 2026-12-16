@@ -4,7 +4,7 @@ const bone = 'bg-[var(--apple-tertiary-fill)] motion-safe:animate-pulse'
 export function ProfileSkeleton() {
   return (
     <div className="space-y-8" role="status" aria-live="polite" aria-label="Loading profile">
-      <div className="flex items-start gap-5 pb-6 border-b border-[var(--apple-separator)]">
+      <div className="flex items-start gap-5">
         <div className={`w-14 h-14 rounded-[var(--apple-radius-lg)] shrink-0 ${bone}`} />
         <div className="space-y-2 pt-1">
           <div className={`h-7 w-36 rounded-lg ${bone}`} />
