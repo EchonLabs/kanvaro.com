@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { Shield, Save, Loader2, Key, Smartphone, ShieldCheck, Eye, EyeOff } from 'lucide-react'
+import { Badge } from '@/components/ui/Badge'
+import { Shield, Save, Loader2, Key, Smartphone, Eye, EyeOff } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { PasswordStrength } from '@/components/ui/PasswordStrength'
 import { useToast } from '@/components/ui/Toast'
@@ -79,7 +80,6 @@ export default function SecurityPage() {
   const [initialSecuritySettings, setInitialSecuritySettings] = useState<SecuritySettingsState>({
     ...DEFAULT_SECURITY_SETTINGS
   })
-  const [isSavingTwoFactor, setIsSavingTwoFactor] = useState(false)
 
   // Auth initialization
   useEffect(() => {
@@ -199,7 +199,6 @@ export default function SecurityPage() {
     }
   }
 
-  const twoFactorDirty = securitySettings.twoFactorEnabled !== initialSecuritySettings.twoFactorEnabled
   const securitySettingsDirty =
     securitySettings.loginAlerts !== initialSecuritySettings.loginAlerts ||
     securitySettings.requirePasswordChange !== initialSecuritySettings.requirePasswordChange ||
@@ -251,63 +250,6 @@ export default function SecurityPage() {
       })
     } finally {
       setIsSavingSecurity(false)
-    }
-  }
-
-  const handleTwoFactorSave = async () => {
-    if (!twoFactorDirty || isSavingTwoFactor) {
-      return
-    }
-
-    setIsSavingTwoFactor(true)
-    setMessage(null)
-
-    try {
-      const response = await fetch('/api/settings/security', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ twoFactorEnabled: securitySettings.twoFactorEnabled })
-      })
-
-      const data = await response.json().catch(() => null)
-
-      if (!response.ok) {
-        const errorMessage = data?.error || 'Failed to update two-factor settings'
-        throw new Error(errorMessage)
-      }
-
-      const updatedSettings = normalizeSecurityPayload(data?.data ?? securitySettings)
-      setSecuritySettings((prev) => ({
-        ...prev,
-        twoFactorEnabled: updatedSettings.twoFactorEnabled
-      }))
-      setInitialSecuritySettings((prev) => ({
-        ...prev,
-        twoFactorEnabled: updatedSettings.twoFactorEnabled
-      }))
-
-      setMessage({ type: 'success', text: 'Two-factor authentication updated successfully' })
-      showToast({
-        type: 'success',
-        title: '2FA Updated',
-        message: updatedSettings.twoFactorEnabled
-          ? 'Two-factor authentication is now enabled.'
-          : 'Two-factor authentication has been disabled.',
-        duration: 4000
-      })
-    } catch (error) {
-      const errorText = error instanceof Error ? error.message : 'Failed to update two-factor settings'
-      setMessage({ type: 'error', text: errorText })
-      showToast({
-        type: 'error',
-        title: '2FA Update Failed',
-        message: errorText,
-        duration: 4000
-      })
-    } finally {
-      setIsSavingTwoFactor(false)
     }
   }
 
@@ -464,47 +406,14 @@ export default function SecurityPage() {
                 Add an extra layer of security to your account.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
-                  <Label>Enable 2FA</Label>
-                  <p className="text-sm text-muted-foreground">
-                    Use an authenticator app to generate verification codes
-                  </p>
-                </div>
-                <Switch
-                  checked={securitySettings.twoFactorEnabled}
-                  onCheckedChange={(checked) => setSecuritySettings({
-                    ...securitySettings,
-                    twoFactorEnabled: checked
-                  })}
-                />
+            <CardContent>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-medium">Extra sign-in verification</p>
+                <Badge variant="secondary">Coming soon</Badge>
               </div>
-
-              {securitySettings.twoFactorEnabled && (
-                <Alert>
-                  <ShieldCheck className="h-4 w-4" />
-                  <AlertDescription>
-                    Two-factor authentication is enabled. You'll need to enter a verification code when signing in.
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <div className="flex justify-end pt-2 mt-4">
-                <Button
-                  onClick={handleTwoFactorSave}
-                  disabled={!twoFactorDirty || isSavingTwoFactor}
-                  className="flex items-center gap-2"
-                  size="sm"
-                >
-                  {isSavingTwoFactor ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  {isSavingTwoFactor ? 'Saving...' : 'Save 2FA Settings'}
-                </Button>
-              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Two-factor authentication is not available yet. Your account is protected by your password until it is.
+              </p>
             </CardContent>
           </Card>
 
