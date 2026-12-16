@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTheme } from 'next-themes'
+import { usePersistedTheme } from '@/hooks/usePersistedTheme'
 import { Bell, User, Sun, Moon, Monitor, LogOut, UserCircle, X, Check, Menu } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
@@ -36,7 +36,7 @@ export function Header({ onMobileMenuToggle }: HeaderProps) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const [mounted, setMounted] = useState(false)
   const router = useRouter()
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme } = usePersistedTheme()
   const { notifications, unreadCount, markAsRead, markAllAsRead, deleteNotification, loading } = useNotifications({
     limit: 10,
     autoRefresh: true,
@@ -155,10 +155,10 @@ export function Header({ onMobileMenuToggle }: HeaderProps) {
             <Tooltip>
               <TooltipTrigger asChild>
                 <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full" aria-label="Notifications">
+                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full" aria-label={unreadCount > 0 ? `Notifications, ${unreadCount > 9 ? '9+' : unreadCount} unread` : 'Notifications'}>
                     <Bell className="h-4 w-4 text-[var(--apple-secondary-label)]" />
                     {unreadCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-[var(--apple-system-red)] text-white text-[10px] flex items-center justify-center font-medium">
+                      <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-[var(--apple-system-red-solid)] text-white text-[10px] flex items-center justify-center font-medium">
                         {unreadCount > 9 ? '9+' : unreadCount}
                       </span>
                     )}

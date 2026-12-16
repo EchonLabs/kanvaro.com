@@ -40,7 +40,7 @@ export function NotificationsWidget() {
           <div className="flex items-center gap-2">
             <p className="text-[15px] font-semibold text-[var(--apple-label)]">Notifications</p>
             {unreadCount > 0 && (
-              <span className="h-5 min-w-[20px] px-1 rounded-full bg-[var(--apple-system-red)] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="h-5 min-w-[20px] px-1 rounded-full bg-[var(--apple-system-red-solid)] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}

@@ -548,7 +548,7 @@ export default function ActivityPage() {
             <div className="px-5 py-3 border-b border-[var(--apple-separator)] bg-[var(--apple-tertiary-fill)] flex items-center justify-between">
               <span className="apple-section-label">Recent Activity</span>
               {totalActivities > 0 && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--apple-system-blue)] text-white">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--apple-system-blue-solid)] text-white">
                   {totalActivities.toLocaleString()}
                 </span>
               )}

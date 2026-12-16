@@ -708,7 +708,7 @@ export function TaskDependencies({
                               className={`h-7 px-3 rounded-[var(--apple-radius-pill)] text-xs font-semibold shrink-0 ${
                                 isDisabled
                                   ? 'bg-gray-200 text-gray-400 dark:bg-gray-800 dark:text-gray-500'
-                                  : 'bg-[var(--apple-system-blue)] text-white hover:opacity-90'
+                                  : 'bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90'
                               }`}
                             >
                               {isLinkingThis ? (

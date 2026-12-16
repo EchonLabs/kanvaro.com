@@ -346,7 +346,7 @@ export function WorkingCalendarSettings({
                   'apple-transition rounded-[var(--apple-radius-sm)] border px-3 py-2 text-[13px] font-medium',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)]',
                   active
-                    ? 'border-[var(--apple-system-blue)] bg-[var(--apple-system-blue)] text-white'
+                    ? 'border-[var(--apple-system-blue)] bg-[var(--apple-system-blue-solid)] text-white'
                     : 'border-[var(--apple-separator)] text-[var(--apple-secondary-label)] hover:bg-[var(--apple-quaternary-fill)]'
                 )}
               >

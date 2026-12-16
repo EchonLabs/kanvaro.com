@@ -488,6 +488,8 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 variant="ghost"
                 size="icon"
                 onClick={onToggle}
+                aria-label={collapsed ? 'Expand side menu' : 'Collapse side menu'}
+                aria-expanded={!collapsed}
                 className="h-7 w-7 rounded-full hover:bg-[var(--apple-quaternary-fill)] flex-shrink-0"
               >
                 {collapsed ? (
@@ -540,8 +542,8 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       <div className="border-t border-[var(--apple-separator)] p-2">
         {!collapsed && (
           <div className="px-2 pb-1.5 flex items-center justify-between">
-            <span className="apple-section-label">Version</span>
-            <span className="font-apple-mono text-xs text-[var(--apple-tertiary-label)]">{packageJson.version}</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[var(--apple-secondary-label)]">Version</span>
+            <span className="font-apple-mono text-xs text-[var(--apple-secondary-label)]">{packageJson.version}</span>
           </div>
         )}
         <Button

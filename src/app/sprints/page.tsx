@@ -866,7 +866,7 @@ const [searchQuery, setSearchQuery] = useState('')
             canCreateSprint ? (
               <Button
                 onClick={() => router.push('/sprints/create')}
-                className="w-full sm:w-auto rounded-full bg-[var(--apple-system-blue)] text-white hover:opacity-90 apple-transition"
+                className="w-full sm:w-auto rounded-full bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 apple-transition"
               >
                 <Plus className="h-4 w-4 mr-2" />
                 New Sprint

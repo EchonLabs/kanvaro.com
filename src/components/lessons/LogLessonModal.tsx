@@ -361,7 +361,7 @@ export function LogLessonModal({
               type="submit"
               form="log-lesson-form"
               disabled={loading}
-              className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue)] text-white hover:opacity-90 font-medium flex items-center gap-2"
+              className="rounded-full px-6 h-10 text-[14px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 font-medium flex items-center gap-2"
             >
               {loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

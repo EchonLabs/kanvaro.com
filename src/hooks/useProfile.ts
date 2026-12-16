@@ -70,18 +70,8 @@ export function useProfile() {
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          ...data,
-          preferences: {
-            theme: data.theme,
-            sidebarCollapsed: data.sidebarCollapsed,
-            notifications: {
-              ...data.notifications,
-              dateFormat: data.dateFormat,
-              timeFormat: data.timeFormat
-            }
-          }
-        })
+        // The API reads these fields at the top level; a nested `preferences` copy was ignored.
+        body: JSON.stringify(data)
       })
 
       const result = await response.json()

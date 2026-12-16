@@ -501,7 +501,7 @@ export default function CalendarPage() {
             {canCreateTask && (
               <Button
                 onClick={() => router.push('/tasks/create-new-task')}
-                className="w-full sm:w-auto h-10 px-4 text-[13px] font-medium rounded-full bg-[var(--apple-system-blue)] hover:bg-[var(--apple-system-blue)]/90 text-white border-0 flex-shrink-0"
+                className="w-full sm:w-auto h-10 px-4 text-[13px] font-medium rounded-full bg-[var(--apple-system-blue-solid)] hover:bg-[var(--apple-system-blue)]/90 text-white border-0 flex-shrink-0"
               >
                 <Plus className="w-4 h-4 mr-1.5" strokeWidth={1.5} />
                 New Task
@@ -655,7 +655,7 @@ export default function CalendarPage() {
                       onClick={() => setCurrentDate(new Date())}
                       className={`h-8 px-3 text-[12px] font-medium rounded-[var(--apple-radius-sm)] border apple-transition ${
                         active
-                          ? 'border-[var(--apple-system-blue)] bg-[var(--apple-system-blue)] text-white'
+                          ? 'border-[var(--apple-system-blue)] bg-[var(--apple-system-blue-solid)] text-white'
                           : 'border-[var(--apple-separator)] bg-background text-foreground hover:bg-[var(--apple-quaternary-fill)]'
                       }`}
                     >
@@ -715,7 +715,7 @@ export default function CalendarPage() {
                             <span
                               className={`text-[13px] font-semibold leading-none flex-shrink-0 ${
                                 today
-                                  ? 'w-6 h-6 rounded-full bg-[var(--apple-system-blue)] text-white flex items-center justify-center text-[12px]'
+                                  ? 'w-6 h-6 rounded-full bg-[var(--apple-system-blue-solid)] text-white flex items-center justify-center text-[12px]'
                                   : 'text-[var(--apple-label)]'
                               }`}
                             >
@@ -765,7 +765,7 @@ export default function CalendarPage() {
                               <div key={dateStr}>
                                 <div className={`flex items-center gap-2 mb-2 px-1`}>
                                   <div
-                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 ${today ? 'bg-[var(--apple-system-blue)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-foreground'}`}
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 ${today ? 'bg-[var(--apple-system-blue-solid)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-foreground'}`}
                                   >
                                     {d.getDate()}
                                   </div>
@@ -811,7 +811,7 @@ export default function CalendarPage() {
                             </p>
                             <div
                               className={`mx-auto mt-1 w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold ${
-                                today ? 'bg-[var(--apple-system-blue)] text-white' : 'text-foreground'
+                                today ? 'bg-[var(--apple-system-blue-solid)] text-white' : 'text-foreground'
                               }`}
                             >
                               {date.getDate()}
@@ -852,7 +852,7 @@ export default function CalendarPage() {
                             <div key={date.toISOString()}>
                               <div className="flex items-center gap-2 mb-2">
                                 <div
-                                  className={`w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 ${today ? 'bg-[var(--apple-system-blue)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-foreground'}`}
+                                  className={`w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0 ${today ? 'bg-[var(--apple-system-blue-solid)] text-white' : 'bg-[var(--apple-tertiary-fill)] text-foreground'}`}
                                 >
                                   {date.getDate()}
                                 </div>
