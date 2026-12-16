@@ -188,7 +188,7 @@ export function SecurityTab({ changing, onChangePassword }: SecurityTabProps) {
           )}
 
           <div className="flex justify-end pt-1">
-            <Button type="submit" disabled={!canSubmit} className="gap-2 h-10 sm:h-9">
+            <Button type="submit" disabled={!canSubmit} className="gap-2 h-11 sm:h-9">
               {changing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -232,7 +232,7 @@ export function SecurityTab({ changing, onChangePassword }: SecurityTabProps) {
               </p>
             </div>
           </div>
-          <Button asChild variant="outline" size="sm" className="h-10 sm:h-8 shrink-0">
+          <Button asChild variant="outline" size="sm" className="h-11 sm:h-8 shrink-0">
             <Link href="/security?section=sessions">Manage sessions</Link>
           </Button>
         </div>

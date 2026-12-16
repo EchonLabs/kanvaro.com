@@ -29,10 +29,10 @@ export function SaveBar({ changeCount, saving, onDiscard, onSave }: SaveBarProps
           <div className="flex items-center justify-between sm:justify-start gap-2 pl-4 pr-2 py-2 rounded-full bg-card/90 backdrop-blur-xl border border-[var(--apple-separator)] shadow-[0_8px_32px_rgba(0,0,0,0.16)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
             <span className="text-[13px] text-[var(--apple-secondary-label)] whitespace-nowrap">{label}</span>
             <div className="flex items-center gap-1">
-              <Button variant="ghost" size="sm" onClick={onDiscard} disabled={saving} className="rounded-full h-9 px-3">
+              <Button variant="ghost" size="sm" onClick={onDiscard} disabled={saving} className="rounded-full h-11 sm:h-9 px-3">
                 Discard
               </Button>
-              <Button size="sm" onClick={onSave} disabled={saving} className="rounded-full h-9 px-4 gap-1.5">
+              <Button size="sm" onClick={onSave} disabled={saving} className="rounded-full h-11 sm:h-9 px-4 gap-1.5">
                 {saving ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

@@ -37,7 +37,8 @@ export function PersonalTab({
 }: PersonalTabProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
-  const hasCustomAvatar = Boolean(profile.avatar)
+  // Removing a photo stores a generated initials image as a data: URL. That is not an uploaded photo.
+  const hasCustomAvatar = Boolean(profile.avatar) && !profile.avatar?.startsWith('data:')
   const fullName = `${profile.firstName} ${profile.lastName}`.trim()
 
   return (
@@ -79,7 +80,7 @@ export function PersonalTab({
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5 h-10 sm:h-8"
+                className="gap-1.5 h-11 sm:h-8"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingAvatar || removingAvatar}
               >
@@ -94,7 +95,7 @@ export function PersonalTab({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="gap-1.5 h-10 sm:h-8 text-[var(--apple-system-red-text)] hover:text-[var(--apple-system-red-text)]"
+                  className="gap-1.5 h-11 sm:h-8 text-[var(--apple-system-red-text)] hover:text-[var(--apple-system-red-text)]"
                   onClick={() => setConfirmRemove(true)}
                   disabled={uploadingAvatar || removingAvatar}
                 >
