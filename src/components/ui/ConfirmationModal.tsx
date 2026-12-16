@@ -36,17 +36,31 @@ export function ConfirmationModal({
   const [mounted, setMounted] = useState(false)
   const [isVisible, setIsVisible] = useState(false)
   const confirmButtonRef = useRef<HTMLButtonElement>(null)
+  const cancelButtonRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { setMounted(true) }, [])
+
+  // Remember what had focus before the dialog opened and give it back on close,
+  // so keyboard users land where they were instead of at the top of the page.
+  useEffect(() => {
+    if (!isOpen || !mounted) return
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    return () => {
+      if (trigger && document.contains(trigger)) setTimeout(() => trigger.focus(), 0)
+    }
+  }, [isOpen, mounted])
 
   useEffect(() => {
     if (!isOpen || !mounted) return
     const t = setTimeout(() => {
       setIsVisible(true)
-      confirmButtonRef.current?.focus()
+      // A destructive action starts on Cancel, so a stray Enter cannot delete anything.
+      const initial = isDestructive ? cancelButtonRef.current : confirmButtonRef.current
+      initial?.focus()
     }, 10)
     return () => clearTimeout(t)
-  }, [isOpen, mounted])
+  }, [isOpen, mounted, isDestructive])
 
   useEffect(() => {
     if (!isOpen) setIsVisible(false)
@@ -55,7 +69,22 @@ export function ConfirmationModal({
   useEffect(() => {
     if (!isOpen || !mounted) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); return }
+      // Keep Tab and Shift+Tab inside the dialog while it is open.
+      if (e.key === 'Tab') {
+        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)')
+        if (!focusable || focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement
+        if (e.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && (active === last || !dialogRef.current?.contains(active))) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
     }
     document.addEventListener('keydown', handleKeyDown)
     document.body.classList.add('modal-open')
@@ -80,6 +109,7 @@ export function ConfirmationModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -123,6 +153,7 @@ export function ConfirmationModal({
         {/* Buttons */}
         <div className="flex">
           <button
+            ref={cancelButtonRef}
             onClick={e => { e.stopPropagation(); e.preventDefault(); onClose() }}
             disabled={isLoading}
             className="
