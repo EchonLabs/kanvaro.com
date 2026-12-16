@@ -3,7 +3,7 @@
  * all nine test users): project_update, task_link and standup_update. Each role's change must be
  * saved exactly when the tool reports success, and a refusal must leave the data as it was.
  * Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-writes-d.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-writes-d.live.test.ts
  *
  * Alpha's description is saved first and put back at the end. Admin prepares two tasks per role
  * and one throwaway sprint whose first stand-up is started today. Everything made here is named
@@ -11,7 +11,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write d'

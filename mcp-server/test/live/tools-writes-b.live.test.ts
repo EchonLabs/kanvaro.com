@@ -2,7 +2,7 @@
  * Task 5a group B "done when": each role can make only the setup, planning, event and poker
  * changes Kanvaro allows it, and none of the F18 gaps reach Kanvaro through MCP. Run against the
  * local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-writes-b.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-writes-b.live.test.ts
  *
  * Setup (as admin): a test sprint in Alpha with one task and an open planning session, and a
  * test sprint in Beta. Everything created is named "MCP Test write …" (or belongs to those
@@ -11,7 +11,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write'

@@ -1,12 +1,12 @@
 // Task 0.6 — extracts, for every Kanvaro API handler: method, query params, body fields,
 // permissions checked and auth style. Static text analysis: a starting point to verify,
 // not a guarantee.
-//   node mcp-server/tools/route-inventory.mjs > out.json
+//   node mcp-server/tools/phase-0/route-inventory.mjs > out.json
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const API = path.join(root, 'src/app/api')
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 

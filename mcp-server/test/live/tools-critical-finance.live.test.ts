@@ -4,7 +4,7 @@
  * entry's description can be changed without breaking the budget (F29); and nobody changes the
  * money of a project they are not on. The test plays the user (accept). Run against the local test
  * instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-finance.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-finance.live.test.ts
  *
  * Per role, admin creates a throwaway project with a budget, expenses on, the role and one more
  * person on its team. Projects are named "MCP Test write fin …" and removed at the end with their
@@ -12,7 +12,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, describe, expect, it } from 'vitest'
-import { BASE, LIVE, ROLES, asUser, creds, data, login } from './helpers/live.js'
+import { BASE, LIVE, ROLES, asUser, creds, data, login } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write fin'

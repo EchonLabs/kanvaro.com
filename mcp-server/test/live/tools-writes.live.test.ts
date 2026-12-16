@@ -1,7 +1,7 @@
 /**
  * Task 5a "done when": each role can write only what Kanvaro allows it to, and a refused write
  * changes nothing (checked by reading back). Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-writes.live.test.ts
+ *   node tools/run-live.mjs test/live/tools-writes.live.test.ts
  *
  * Everything created is named "MCP Test write …" and removed at the end, straight from the
  * local database (refused for a non-local one). Seed items are never changed, only tried.
@@ -9,7 +9,7 @@
  */
 import { MongoClient } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const PREFIX = 'MCP Test write'

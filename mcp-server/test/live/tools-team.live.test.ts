@@ -4,10 +4,10 @@
  * tester, client and viewer only their own (the 0.7 baseline). Each user's overview holds
  * exactly the open tasks Kanvaro's own task list gives them, and never a rate or a secret.
  * Read only. Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-team.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-team.live.test.ts
  */
 import { afterAll, describe, expect, it } from 'vitest'
-import { BASE, LIVE, ROLES, asUser, data, login } from './helpers/live.js'
+import { BASE, LIVE, ROLES, asUser, data, login } from '../helpers/live.js'
 
 /** Roles that see every project (0.7 §3). */
 const ALL = new Set(['admin', 'human_resource', 'project_manager', 'custom'])

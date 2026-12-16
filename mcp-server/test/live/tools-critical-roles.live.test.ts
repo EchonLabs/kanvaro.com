@@ -3,14 +3,14 @@
  * only as far as Kanvaro allows it, after confirming; nobody grants permissions they don't hold;
  * a role people have is never offered for deletion. The test plays the user (accept). Run against
  * the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-roles.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-roles.live.test.ts
  *
  * Roles made here are named "MCP Test write role …" and removed at the end. The seed custom role
  * (which the custom test user has) is only ever tried, never changed.
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write role'

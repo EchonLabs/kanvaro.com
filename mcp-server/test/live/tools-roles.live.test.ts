@@ -4,23 +4,23 @@
  * a reset code, password or rate.
  *
  * Needs the local test instance (0.7) and its git-ignored credentials:
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-roles.live.test.ts
+ *   node tools/run-live.mjs test/live/tools-roles.live.test.ts
  * Skipped otherwise. Sign-in is bypassed: each user's Kanvaro token (from Kanvaro's own login)
  * is put in the signed-in context, so this tests the tools, not OAuth.
  */
 import fs from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { noAudit } from '../src/audit.js'
-import { runSignedIn } from '../src/auth/context.js'
-import type { TokenExchanger } from '../src/auth/exchange.js'
-import { createKanvaroClient } from '../src/kanvaro/client.js'
-import { createLogger } from '../src/log.js'
-import type { ToolRuntime } from '../src/tools/define.js'
-import { tools } from '../src/tools/index.js'
-import { createRateLimiter } from '../src/tools/limits.js'
+import { noAudit } from '../../src/audit.js'
+import { runSignedIn } from '../../src/auth/context.js'
+import type { TokenExchanger } from '../../src/auth/exchange.js'
+import { createKanvaroClient } from '../../src/kanvaro/client.js'
+import { createLogger } from '../../src/log.js'
+import type { ToolRuntime } from '../../src/tools/define.js'
+import { tools } from '../../src/tools/index.js'
+import { createRateLimiter } from '../../src/tools/limits.js'
 
 const LIVE = process.env.KANVARO_LIVE === '1'
-const here = new URL('../tools/', import.meta.url)
+const here = new URL('../../tools/', import.meta.url)
 const read = (f: string): unknown => JSON.parse(fs.readFileSync(new URL(f, here), 'utf8'))
 const creds = LIVE ? (read('.test-users.json') as { users: Record<string, { id: string; email: string; password: string }> }) : { users: {} }
 const data = LIVE ? (read('.test-data.json') as { base: string; projects: Record<string, string>; tasks: Record<string, string>; epic: string; stories: { id?: string; _id?: string }[] | string[]; sprint: string }) : undefined

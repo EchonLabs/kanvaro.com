@@ -9,3 +9,8 @@ coverage/
 # Kanvaro's root .gitignore ignores .dockerignore files; this package needs its own.
 !.dockerignore
 .live-logs/
+
+# Deployment rehearsal (deploy/rehearsal.mjs): generated secrets, settings and build files
+deploy/.env
+deploy/.secrets/
+deploy/.build/

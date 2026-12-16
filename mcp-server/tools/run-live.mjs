@@ -1,10 +1,10 @@
-// Runs the live tests (test/*.live.test.ts) one file at a time, each with its own log, against a
+// Runs the live tests (test/live/*.live.test.ts) one file at a time, each with its own log, against a
 // local Kanvaro with the 0.7 test data. Before each file it checks that Kanvaro's login works and
 // stops if it doesn't (the dev server has lost its database connection: restart it, then rerun
 // from the file it stopped at). Works from PowerShell, CMD or Git Bash:
 //
 //   node tools/run-live.mjs                      # every live file; logs in .live-logs/
-//   node tools/run-live.mjs test/tools-team.live.test.ts test/tools-roles.live.test.ts
+//   node tools/run-live.mjs tools-team tools-roles     # only these (a name or a path)
 //
 // Env: KANVARO_URL (default http://localhost:3000). Credentials come from the git-ignored
 // tools/.test-users.json. The tests themselves refuse any database that is not local.
@@ -20,8 +20,13 @@ const OUT = '.live-logs'
 fs.mkdirSync(OUT, { recursive: true })
 
 const files = process.argv.slice(2).length
-  ? process.argv.slice(2)
-  : fs.readdirSync('test').filter(f => f.endsWith('.live.test.ts')).sort().map(f => `test/${f}`)
+  ? process.argv.slice(2).map(a => `test/live/${path.basename(a).replace(/\.live\.test\.ts$/, '')}.live.test.ts`)
+  : fs.readdirSync('test/live').filter(f => f.endsWith('.live.test.ts')).sort().map(f => `test/live/${f}`)
+const missing = files.filter(f => !fs.existsSync(f))
+if (missing.length) {
+  console.error(`No such live test: ${missing.join(', ')}`)
+  process.exit(2)
+}
 
 let creds
 try {

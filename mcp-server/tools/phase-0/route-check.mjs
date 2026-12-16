@@ -2,7 +2,7 @@
 // Signs in through /api/auth/login with the seeded test users, then calls each GET
 // route three ways: no auth, Bearer token only, cookie only.
 //
-//   node mcp-server/tools/route-check.mjs [baseUrl]        (default http://localhost:3000)
+//   node mcp-server/tools/phase-0/route-check.mjs [baseUrl]        (default http://localhost:3000)
 //
 // Needs mcp-server/tools/.test-users.json from seed-test-users.cjs.
 // Only GET routes are called; routes that run jobs or hold connections open are skipped.
@@ -11,9 +11,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(here, '..', '..')
+const root = path.resolve(here, '..', '..', '..')
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '')
-const creds = JSON.parse(fs.readFileSync(path.join(here, '.test-users.json'), 'utf8'))
+const creds = JSON.parse(fs.readFileSync(path.join(here, '..', '.test-users.json'), 'utf8'))
 const ORG = creds.organization
 
 // GET routes that must not be called by a scanner (side effects or never-ending responses)

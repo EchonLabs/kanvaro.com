@@ -1,6 +1,6 @@
 // Task 0.5 — spot checks per role for the findings that depend on who is asking:
 // search scoping (F4), members field exposure (F1), project visibility.
-//   node mcp-server/tools/role-spot-check.mjs [baseUrl]
+//   node mcp-server/tools/phase-0/role-spot-check.mjs [baseUrl]
 // Needs .test-users.json. Reads only; prints field NAMES, never values.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const BASE = (process.argv[2] || 'http://localhost:3000').replace(/\/$/, '')
-const creds = JSON.parse(fs.readFileSync(path.join(here, '.test-users.json'), 'utf8'))
+const creds = JSON.parse(fs.readFileSync(path.join(here, '..', '.test-users.json'), 'utf8'))
 const TERM = process.env.SEARCH_TERM || 'test'
 
 async function login(role) {

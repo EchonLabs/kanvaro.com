@@ -3,7 +3,7 @@
  * as far as Kanvaro allows it, after confirming; a refused change leaves the project as it was;
  * and nobody changes the team of a project they are not on. The test plays the user (accept).
  * Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-projects.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-projects.live.test.ts
  *
  * Per role, admin creates a throwaway project and puts the role on its team (as a project
  * member), so the seed projects' teams are never touched. Where the role is refused a change,
@@ -12,7 +12,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write team'

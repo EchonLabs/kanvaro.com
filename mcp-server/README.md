@@ -4,7 +4,7 @@ A separate service that lets approved applications (first: Claude Code) read and
 Kanvaro data **as the signed-in user**, through the Model Context Protocol.
 
 - Plans: *Kanvaro MCP Server — Architecture Plan v2.0* and *Detailed Implementation Plan*.
-- Phase 0 results and decisions: [docs/phase-0](docs/phase-0).
+- All documentation, by what you need: [docs/README.md](docs/README.md).
 
 ## Requirements
 
@@ -36,25 +36,37 @@ and where the server checks more than Kanvaro does, is in the
 Results pass a response filter (`filter.ts`): no passwords, reset codes or API keys ever, and
 rates only in the finance tools.
 
-**Live tests** (`test/*.live.test.ts`) run each tool as all nine test users against a local
+**Live tests** (`test/live/`) run each tool as all nine test users against a local
 Kanvaro with the 0.7 test data, one file at a time:
 
 ```bash
 node tools/run-live.mjs                                  # all of them, logs in .live-logs/
-node tools/run-live.mjs test/tools-team.live.test.ts     # one file
+node tools/run-live.mjs tools-team                       # one file
 ```
 
 Setup (users, test data, the Kanvaro version to run) is in
 [0.7 test instance](docs/phase-0/0.7-test-instance.md).
+
+**Deployment rehearsal** (Kanvaro, this server, MongoDB and Redis in Docker behind Cloudflare
+tunnels, the server in production mode): [deploy/README.md](deploy/README.md), with the full test
+procedure.
+
+**Trying it as a person** (sign in through Kanvaro's real sign-in page, then use the tools from
+Claude Code or from claude.ai in the browser): step-by-step in
+[live-signin-test.md](docs/guides/live-signin-test.md); other AI apps are in
+[ai-clients.md](docs/guides/ai-clients.md). After an interrupted run,
+`node tools/clean-live-leftovers.mjs --yes` removes what the tests left behind, and
+`node tools/remove-live-setup.mjs <test folder> <secrets folder>` removes the whole local test setup.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `src/` | Server source |
-| `test/` | Tests (vitest) |
-| `docs/` | Phase notes and decisions |
-| `tools/` | Development scripts: OAuth probe, route checks, test-data seeding (not part of the server) |
+| `test/` | Unit tests (vitest); `test/live/` runs against a real local Kanvaro; `test/helpers/`, `test/stub-kanvaro/` support them |
+| `docs/` | Guides, decisions and reports: see its [index](docs/README.md) |
+| `deploy/` | Docker deployment rehearsal |
+| `tools/` | Development scripts: test data, live tests, local sign-in setup (not part of the server); `tools/phase-0/` holds the one-off research scripts |
 | `scripts/vitest.mjs` | Test launcher that fixes a Windows drive-letter case problem (see the comment in the file); `npm test` uses it |
 
 ## Database

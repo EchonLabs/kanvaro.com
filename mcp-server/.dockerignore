@@ -13,3 +13,4 @@ scripts
 .github
 Dockerfile
 .dockerignore
+deploy
