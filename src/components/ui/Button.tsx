@@ -13,7 +13,7 @@ const buttonVariants = cva(
         destructive:
           "bg-[var(--apple-system-red-solid)] text-white hover:opacity-90 rounded-[var(--apple-radius-pill)]",
         outline:
-          "border border-[var(--apple-separator)] bg-transparent hover:bg-[var(--apple-quaternary-fill)] text-[var(--apple-label)] rounded-[var(--apple-radius-pill)]",
+          "border border-[var(--apple-separator)] bg-transparent hover:bg-[var(--apple-secondary-fill)] hover:border-[var(--apple-system-gray)] text-[var(--apple-label)] rounded-[var(--apple-radius-pill)]",
         secondary:
           "bg-[var(--apple-secondary-fill)] text-[var(--apple-label)] hover:bg-[var(--apple-fill)] rounded-[var(--apple-radius-pill)]",
         ghost:
