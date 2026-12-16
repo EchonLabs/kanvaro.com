@@ -3,7 +3,7 @@
  * and holidays exactly as far as Kanvaro's own permissions allow (organization:update,
  * holiday:manage), after confirming; refusals come before the form. The test plays the user
  * (accept). Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-org.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-org.live.test.ts
  *
  * The organisation record is saved first and put back exactly at the end; holiday sets made here
  * are named "MCP Test set …" and removed with their holidays; the organisation calendar is put
@@ -13,7 +13,7 @@
 import type { Document, ObjectId } from 'mongodb'
 import { MongoClient } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { BASE, LIVE, ROLES, asUser, login } from './helpers/live.js'
+import { BASE, LIVE, ROLES, asUser, login } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test set'

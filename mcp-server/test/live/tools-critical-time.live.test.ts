@@ -2,7 +2,7 @@
  * Task 5b "done when" for time_admin (C9): only admin and HR manage other people's time (D11),
  * after confirming; a refused change leaves the entries as they were; nobody approves their own
  * time (F30). The test plays the user (accept). Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-time.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-time.live.test.ts
  *
  * Per role, admin logs throwaway entries (description "MCP Test write tadm …") for another person
  * on Alpha; they are removed at the end. The organisation's time-tracking settings are snapshotted
@@ -11,7 +11,7 @@
 import type { Document, WithId } from 'mongodb'
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write tadm'

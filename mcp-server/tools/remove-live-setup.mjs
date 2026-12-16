@@ -1,4 +1,4 @@
-// Removes the local live-test setup made by docs/live-signin-test.md, completely and safely,
+// Removes the local live-test setup made by docs/guides/live-signin-test.md, completely and safely,
 // whatever state it is in (registered or not, folder present or already deleted):
 //   1. the Kanvaro test copy (git worktree): unregistered from git and its folder deleted
 //      (long Windows paths included), then stale git worktree records pruned;

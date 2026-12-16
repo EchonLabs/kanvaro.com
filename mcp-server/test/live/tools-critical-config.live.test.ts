@@ -4,7 +4,7 @@
  * a refused change leaves everything as it was; the factor change reconverts estimates; and
  * nobody changes the setup of a project they are not on. The test plays the user (accept).
  * Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-config.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-config.live.test.ts
  *
  * Per role, admin creates a throwaway project with the role on its team and one task estimated
  * in story points. Projects are named "MCP Test write cfg …" and removed at the end with their
@@ -12,7 +12,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write cfg'

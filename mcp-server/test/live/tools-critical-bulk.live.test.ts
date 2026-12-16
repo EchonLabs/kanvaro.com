@@ -2,13 +2,13 @@
  * Task 5b "done when" for tasks_bulk (C2): each role changes only the tasks Kanvaro lets it,
  * after confirming, and nobody changes or creates tasks in a project they are not on. The test
  * plays the user (accept). Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-bulk.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-bulk.live.test.ts
  *
  * Everything created is named "MCP Test write bulk …" and removed at the end.
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write bulk'

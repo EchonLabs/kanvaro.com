@@ -4,14 +4,14 @@
  * F18/F21 gaps reach Kanvaro through MCP: viewers can't delete statuses or versions, nobody
  * deletes Beta's sprint events or test cases from outside Beta. The test plays the user (accept).
  * Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-2.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-2.live.test.ts
  *
  * Admin creates throwaway items per role, named "MCP Test write del2 …" (articles
  * mcp-test-del2-…); whatever is left is removed at the end.
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { BASE, LIVE, ROLES, asUser, creds, data, login } from './helpers/live.js'
+import { BASE, LIVE, ROLES, asUser, creds, data, login } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write del2'

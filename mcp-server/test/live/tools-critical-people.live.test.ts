@@ -3,7 +3,7 @@
  * custom roles only as far as Kanvaro allows it, after confirming; a refused change leaves the
  * person as they were; nobody acts on their own account. The test plays the user (accept). Run
  * against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-people.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-people.live.test.ts
  *
  * The person acted on is a low-privilege test user (the viewer, or the tester for the viewer's own
  * run). Every test user's role, active state, employee code and custom role are snapshotted first
@@ -12,7 +12,7 @@
 import type { Document, WithId } from 'mongodb'
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const INVITE = 'mcp-test-invite-'

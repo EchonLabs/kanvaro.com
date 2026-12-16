@@ -3,14 +3,14 @@
  * it to, nothing goes without the user's confirmation, and nobody deletes in a project they are
  * not on (F22). The test plays the user in the confirmation form (accept, or decline once).
  * Run against the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical.live.test.ts
  *
  * Admin creates throwaway items per role, all named "MCP Test write del …"; whatever is left is
  * removed at the end, straight from the local database.
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write del'

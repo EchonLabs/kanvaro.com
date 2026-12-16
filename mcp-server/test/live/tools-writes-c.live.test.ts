@@ -2,7 +2,7 @@
  * Task 5a group C "done when": each role can make only the test, article, notification and time
  * changes Kanvaro allows it, and none of the F19–F21 gaps reach Kanvaro through MCP. Run against
  * the local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-writes-c.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-writes-c.live.test.ts
  *
  * Setup (as admin): a test suite and test case in Beta. Everything created is named
  * "MCP Test write …" (articles: slug mcp-test-write-…) and removed at the end: database items
@@ -11,7 +11,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { BASE, LIVE, ROLES, asUser, creds, data, login } from './helpers/live.js'
+import { BASE, LIVE, ROLES, asUser, creds, data, login } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write'

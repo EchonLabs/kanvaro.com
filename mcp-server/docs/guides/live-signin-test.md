@@ -1,7 +1,7 @@
 # Live test with Kanvaro's real sign-in
 
 > To test the way it will be deployed (everything in Docker, the server in production mode, behind
-> HTTPS tunnels), use the [deployment rehearsal](../deploy/README.md) instead: one command starts it
+> HTTPS tunnels), use the [deployment rehearsal](../../deploy/README.md) instead: one command starts it
 > all, and its README has the full test procedure. This guide runs everything with `npm run dev`.
 
 Run Kanvaro (with its sign-in page and the security fixes) and this MCP server together on one
@@ -42,8 +42,7 @@ git worktree add D:\Kanvaro\kanvaro-live origin/feat/mcp-server
 ```
 
 `feat/mcp-server` has Kanvaro's sign-in, this server and all of Bashith's API fixes (#927, #930).
-To update an existing test copy
-later: `cd D:\Kanvaro\kanvaro-live`, `git fetch origin`, `git checkout --detach <branch>`, `npm ci`.
+To update an existing test copy later: `cd D:\Kanvaro\kanvaro-live`, `git fetch origin`, `git checkout --detach <branch>`, `npm ci`.
 
 ## A2. Install Kanvaro and copy your local settings into it
 
@@ -95,7 +94,7 @@ node mcp-server/tools/seed-test-data.mjs
 ```
 
 The users' emails and passwords are then in `mcp-server\tools\.test-users.json`. Both scripts
-refuse a database that isn't local. Details: [0.7 test instance](phase-0/0.7-test-instance.md).
+refuse a database that isn't local. Details: [0.7 test instance](../phase-0/0.7-test-instance.md).
 
 ## A6. Start the MCP server (terminal 2, leave it running)
 

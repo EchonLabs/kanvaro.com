@@ -3,7 +3,7 @@
  * completion check, complete, reopen) only as far as Kanvaro allows it, after confirming, and a
  * refused step leaves the stand-up as it was. The test plays the user (accept). Run against the
  * local test instance (0.7):
- *   KANVARO_LIVE=1 node scripts/vitest.mjs run test/tools-critical-standup.live.test.ts --silent=false
+ *   node tools/run-live.mjs test/live/tools-critical-standup.live.test.ts
  *
  * Per role, admin prepares a throwaway sprint (planned through a poker round, started), whose
  * first stand-up is today's. Where the role is refused a step, admin does it, so the next step can
@@ -11,7 +11,7 @@
  */
 import { MongoClient, ObjectId } from 'mongodb'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LIVE, ROLES, asUser, creds, data } from './helpers/live.js'
+import { LIVE, ROLES, asUser, creds, data } from '../helpers/live.js'
 
 const URI = process.env.MONGODB_URI ?? 'mongodb://localhost:27017/kanvaro2'
 const P = 'MCP Test write su'
