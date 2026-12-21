@@ -63,8 +63,11 @@ import {
   Link2,
   X,
   CornerDownRight,
-  FileText
+  FileText,
+  CheckSquare,
+  RotateCcw
 } from 'lucide-react'
+import { ReopenSprintTasksModal } from '@/components/sprints/ReopenSprintTasksModal'
 
 interface Sprint {
   _id: string
@@ -302,6 +305,7 @@ export default function SprintDetailPage() {
   const [completeModalOpen, setCompleteModalOpen] = useState(false)
   const [pasteModalOpen, setPasteModalOpen] = useState(false)
   const [pastedKeysText, setPastedKeysText] = useState('')
+  const [reopenModalOpen, setReopenModalOpen] = useState(false)
   const [completionMode, setCompletionMode] = useState<'existing' | 'new'>('existing')
   const [availableSprints, setAvailableSprints] = useState<SprintOption[]>([])
   const [availableSprintsLoading, setAvailableSprintsLoading] = useState(false)
@@ -785,9 +789,20 @@ export default function SprintDetailPage() {
       } else {
         (current as any)[field] = value
       }
-      list[index] = current
-      return { ...prev, nestedSubtasks: list }
-    })
+
+      const tasks = data.data?.tasks || []
+      return tasks
+        .filter((task: any) => !['done', 'completed'].includes(task.status) && !task.movedToSprint && !task.movedToBacklog)
+        .map((task: any) => ({
+          _id: task._id,
+          title: task.title,
+          status: task.status,
+          subtasks: Array.isArray(task.subtasks) ? task.subtasks : []
+        }))
+    } catch (err) {
+      console.error('Failed to check sprint tasks:', err)
+      return []
+    }
   }
 
   const handleRemoveNestedSubtaskFromForm = (index: number) => {
@@ -2747,6 +2762,22 @@ export default function SprintDetailPage() {
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
+              )}
+
+              {/* Reopen & Move Tasks (completed sprints only) */}
+              {canEditSprint && sprint.status === 'completed' && (
+                <button
+                  onClick={async () => {
+                    if (availableSprints.length === 0) {
+                      await loadAvailableSprints(sprintId, sprint?.project?._id)
+                    }
+                    setReopenModalOpen(true)
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700/60 text-gray-700 dark:text-gray-200 text-[13px] font-medium px-4 h-9 shadow-sm transition-all cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reopen &amp; Move Tasks
+                </button>
               )}
 
               {/* Edit Icon Button */}
@@ -5327,6 +5358,20 @@ export default function SprintDetailPage() {
             )}
           </div>
         </ResponsiveDialog>
+        
+        {sprint && sprint.status === 'completed' && (
+          <ReopenSprintTasksModal
+            open={reopenModalOpen}
+            onOpenChange={setReopenModalOpen}
+            sprint={sprint}
+            tasks={sprintTasks}
+            availableSprints={availableSprints}
+            projectStatusOptions={projectStatusOptions}
+            onSuccess={async () => {
+              await fetchSprint({ silent: true })
+            }}
+          />
+        )}
 
         {/* Subtask Add / Edit Modal */}
         <ResponsiveDialog
