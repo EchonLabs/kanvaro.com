@@ -14,6 +14,8 @@ import { Timer } from '@/components/time-tracking/Timer'
 import { useOrganization } from '@/hooks/useOrganization'
 import { useDateTime } from '@/components/providers/DateTimeProvider'
 import { applyRoundingRules } from '@/lib/utils'
+import { detectClientTimezone } from '@/lib/timezone'
+import { fetchActiveTimer } from '@/lib/timer-client'
 
 interface TimeTrackingWidgetProps {
   userId: string
@@ -111,10 +113,10 @@ export function TimeTrackingWidget({ userId, organizationId, timeStats: propTime
 
   const loadActiveTimer = useCallback(async () => {
     try {
-      const response = await fetch(`/api/time-tracking/timer?userId=${userId}&organizationId=${organizationId}`)
-      const data = await response.json()
+      const tz = detectClientTimezone()
+      const { ok, data } = await fetchActiveTimer(userId, organizationId, tz)
 
-      if (response.ok) {
+      if (ok) {
         // Server-enforced auto-stop response (max session/daily reached)
         if (data?.activeTimer === null && data?.autoStopped && !autoStopNotifiedRef.current) {
           autoStopNotifiedRef.current = true
@@ -154,8 +156,6 @@ export function TimeTrackingWidget({ userId, organizationId, timeStats: propTime
         weekCost: propTimeStats.week.cost,
         monthCost: propTimeStats.month.cost
       })
-    } else {
-      loadTimeStats()
     }
 
     // Refresh active timer every 30 seconds to sync with server
@@ -269,7 +269,7 @@ export function TimeTrackingWidget({ userId, organizationId, timeStats: propTime
       const response = await fetch('/api/time-tracking/timer', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, organizationId, action })
+        body: JSON.stringify({ userId, organizationId, action, timezone: detectClientTimezone() })
       })
       const data = await response.json()
       if (!response.ok) {

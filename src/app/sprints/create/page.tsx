@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { MainLayout } from '@/components/layout/MainLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
@@ -62,6 +62,12 @@ export default function CreateSprintPage() {
     teamMembers: [] as string[]
   })
 
+  // Set synchronously the moment the user edits the name, so the async
+  // auto-namer stops racing them. A ref, not state: generateSprintName closes
+  // over the render it was created in (when the project was picked), so a state
+  // flag read after the await would still hold that render's stale value.
+  const nameTouchedRef = useRef(false)
+
   // Remove the old global sprint count logic
 
   // Auto-generate sprint name based on selected project
@@ -72,7 +78,7 @@ export default function CreateSprintPage() {
       const response = await fetch(`/api/sprints?project=${projectId}&countOnly=true`)
       const data = await response.json()
 
-      if (data.success && typeof data.count === 'number') {
+      if (data.success && typeof data.count === 'number' && !nameTouchedRef.current) {
         const nextSprintNumber = data.count + 1
         setFormData(prev => ({
           ...prev,
@@ -81,17 +87,19 @@ export default function CreateSprintPage() {
       }
     } catch (err) {
       console.error('Failed to fetch project sprint count:', err)
-      // Fallback to generic name
-      setFormData(prev => ({
-        ...prev,
-        name: 'Sprint 1'
-      }))
+      // Fallback to generic name, unless the user has already chosen one
+      if (!nameTouchedRef.current) {
+        setFormData(prev => ({
+          ...prev,
+          name: 'Sprint 1'
+        }))
+      }
     }
   }
 
   const fetchProjects = async () => {
     try {
-      const response = await fetch('/api/projects')
+      const response = await fetch('/api/projects?minimal=true')
       const data = await response.json()
 
       if (data.success && Array.isArray(data.data)) {
@@ -107,7 +115,7 @@ export default function CreateSprintPage() {
 
   const fetchUsers = async () => {
     try {
-      const response = await fetch('/api/members?limit=10000&page=1')
+      const response = await fetch('/api/members?limit=10000&page=1&minimal=true')
       const data = await response.json()
 
       if (data.success && Array.isArray(data.data?.members)) {
@@ -135,7 +143,7 @@ export default function CreateSprintPage() {
       // Fetch both project data and all members
       const [projectResponse, membersResponse] = await Promise.all([
         fetch(`/api/projects/${projectId}`),
-        fetch('/api/members')
+        fetch('/api/members?limit=10000&page=1&minimal=true')
       ])
 
       if (projectResponse.ok && membersResponse.ok) {
@@ -323,6 +331,7 @@ export default function CreateSprintPage() {
   }
 
   const handleChange = (field: string, value: string | string[]) => {
+    if (field === 'name') nameTouchedRef.current = true
     setFormData(prev => {
       const newData = {
         ...prev,
@@ -446,7 +455,7 @@ export default function CreateSprintPage() {
                             className="mb-2 w-full"
                           />
                           <div className="max-h-56 overflow-y-auto">
-                            {projects.filter(p => !projectQuery.trim() || p.name.toLowerCase().includes(projectQuery.toLowerCase())).map((project) => (
+                            {projects.filter(p => !projectQuery.trim() || p.name.toLowerCase().includes(projectQuery.toLowerCase())).sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true })).map((project) => (
                               <SelectItem key={project._id} value={project._id} title={project.name}>
                                 <div className="truncate max-w-xs" title={project.name}>
                                   {project.name}
@@ -571,7 +580,7 @@ export default function CreateSprintPage() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="text-[13px] font-medium text-[var(--apple-secondary-label)]">Capacity (hours)</label>
+                    <label className="text-[13px] font-medium text-[var(--apple-secondary-label)]">Planned capacity (hours, optional)</label>
                     <Input
                       type="number"
                       value={formData.capacity}
@@ -687,6 +696,11 @@ export default function CreateSprintPage() {
                                     fullName.includes(query) ||
                                     (member.email ? member.email.toLowerCase().includes(query) : false)
                                   )
+                                })
+                                .sort((a, b) => {
+                                  const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim()
+                                  const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim()
+                                  return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true })
                                 })
 
                                 if (filteredMembers.length === 0) {

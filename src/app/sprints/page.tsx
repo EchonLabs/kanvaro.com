@@ -54,6 +54,7 @@ import {
   RotateCcw
 } from 'lucide-react'
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
+import { isLiveSprint, type SprintState } from '@/lib/standup/sprint-states'
 import {
   StatusBadge, PriorityBadge, GradientProgress,
   PageHeader, SectionLabel, TasksEmptyState, CardGridSkeleton,
@@ -65,7 +66,8 @@ interface Sprint {
   _id: string
   name: string
   description: string
-  status: 'planning' | 'active' | 'completed' | 'cancelled'
+  // Spec §8.1 adds `draft` and `planned` to the four states Kanvaro shipped with.
+  status: SprintState
   project: {
     _id: string
     name: string
@@ -430,7 +432,7 @@ const [searchQuery, setSearchQuery] = useState('')
       const sprintList: Sprint[] = Array.isArray(data.data) ? data.data : []
       const filtered = sprintList.filter(
         sprintOption =>
-          sprintOption._id !== excludeSprintId && ['planning', 'active'].includes(sprintOption.status)
+          sprintOption._id !== excludeSprintId && isLiveSprint(sprintOption.status)
       )
 
       setAvailableSprints(filtered)
@@ -542,7 +544,7 @@ const [searchQuery, setSearchQuery] = useState('')
             const allSprintsList = allSprintsData.data || []
             const nextSprint = allSprintsList.find((s: Sprint) => s.name === nextSprintName)
 
-            if (nextSprint && ['planning', 'active'].includes(nextSprint.status)) {
+            if (nextSprint && isLiveSprint(nextSprint.status)) {
               // Next sprint exists - auto-select it
               setSelectedTargetSprintId(nextSprint._id)
               setCompletionMode('existing')
@@ -800,7 +802,7 @@ const [searchQuery, setSearchQuery] = useState('')
   useEffect(() => {
     const loadProjects = async () => {
       try {
-        const response = await fetch('/api/projects?limit=1000&page=1')
+        const response = await fetch('/api/projects?limit=1000&page=1&minimal=true')
         if (response.ok) {
           const data = await response.json()
           if (data.success && Array.isArray(data.data)) {
@@ -823,8 +825,8 @@ const [searchQuery, setSearchQuery] = useState('')
   // Filter project options based on search query
   const filteredProjectOptions = useMemo(() => {
     const query = projectFilterQuery.trim().toLowerCase()
-    if (!query) return projectOptions
-    return projectOptions.filter((project) => project.name.toLowerCase().includes(query))
+    const list = !query ? projectOptions : projectOptions.filter((project) => project.name.toLowerCase().includes(query))
+    return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }))
   }, [projectOptions, projectFilterQuery])
 
   // Server handles all filtering — sprints returned are already filtered
@@ -1018,7 +1020,7 @@ const [searchQuery, setSearchQuery] = useState('')
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
                           <h3 className="text-[17px] font-semibold text-[var(--apple-label)] truncate">{sprint.name}</h3>
-                          <p className="text-[13px] text-[var(--apple-secondary-label)] mt-0.5">{sprint.project?.name || '—'}</p>
+                          <p className="text-[13px] text-[var(--apple-secondary-label)] mt-0.5">{sprint.project?.name || 'N/A'}</p>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <StatusBadge status={sprint.status} />

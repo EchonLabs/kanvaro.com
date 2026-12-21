@@ -3,9 +3,27 @@ import connectDB from '@/lib/db-config'
 import { Sprint } from '@/models/Sprint'
 import { Task } from '@/models/Task'
 import { Project } from '@/models/Project'
+import { Story } from '@/models/Story'
+import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
+import { isLegacySprintFlow } from '@/lib/standup/standup-enablement'
+import '@/models/Epic'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
+import { isoOfStoredDate } from '@/lib/standup/calendar-dates'
+import { toErrorResponse } from '@/lib/standup/errors'
+import {
+  assertScheduleChangeAllowed,
+  reconcileSprintSchedule,
+  type ReconcileTrigger
+} from '@/lib/standup/reconcile'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import {
+  assertTransition,
+  TERMINAL_SPRINT_STATES,
+  type SprintState
+} from '@/lib/standup/sprint-states'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
+import { standupStrings } from '@/lib/standup/strings'
 import { logActivity } from '@/lib/activity-logger'
 
 export async function GET(
@@ -48,9 +66,9 @@ export async function GET(
     );
 
     const sprint = await Sprint.findOne({ _id: sprintId })
-      .populate('project', 'name')
-      .populate('createdBy', 'firstName lastName email')
-      .populate('teamMembers', 'firstName lastName email')
+      .populate('project', 'name settings')
+      .populate('createdBy', 'firstName lastName email avatar')
+      .populate('teamMembers', 'firstName lastName email avatar')
 
     if (!sprint) {
       return NextResponse.json(
@@ -90,14 +108,50 @@ export async function GET(
     const sprintTaskIds = sprint.tasks || []
     
 
-    const taskDocs = await Task.find({
+    // A task's status says nothing about whether it left the sprint. Planning
+    // commits tasks without touching status, and starting a sprint leaves it
+    // alone too so work carried over from the previous sprint keeps its status,
+    // which means a freshly planned task is still `backlog` when the sprint goes
+    // active. Moving a task back to the backlog clears `sprint` itself (the task
+    // PUT handler does it), so `sprint` is the only signal to clean up on.
+    // Clean up any tasks in sprint.tasks that no longer point at a sprint
+    const backlogTasksInSprint = await Task.find({
       _id: { $in: sprintTaskIds },
+      organization: organizationId,
+      $or: [
+        { sprint: null },
+        { sprint: { $exists: false } }
+      ]
+    }).select('_id')
+
+    if (backlogTasksInSprint.length > 0) {
+      const backlogIds = backlogTasksInSprint.map(t => t._id)
+      await Sprint.updateOne(
+        { _id: sprint._id },
+        { $pull: { tasks: { $in: backlogIds } } }
+      )
+      await Task.updateMany(
+        { _id: { $in: backlogIds }, status: 'backlog' },
+        { $set: { sprint: null } }
+      )
+    }
+
+    const validSprintTaskIds = sprintTaskIds.filter((id: any) =>
+      !backlogTasksInSprint.some((t: any) => t._id.toString() === id.toString())
+    )
+
+    const taskDocs = await Task.find({
+      _id: { $in: validSprintTaskIds },
       organization: organizationId
     })
-      .select('title displayId status storyPoints estimatedHours actualHours priority type assignedTo archived subtasks sprint movedFromSprint')
+      .sort({ createdAt: -1, _id: -1 })
+      .select('title displayId status storyPoints estimatedHours actualHours priority type assignedTo createdBy archived subtasks sprint movedFromSprint story epic module startDate dueDate createdAt')
       .populate([
-        { path: 'assignedTo.user', select: '_id firstName lastName email' },
-        { path: 'sprint', select: 'name _id' }
+        { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
+        { path: 'sprint', select: 'name _id' },
+        { path: 'story', select: 'title' },
+        { path: 'epic', select: 'title' }
       ])
 
 
@@ -126,13 +180,38 @@ export async function GET(
         priority: taskObj.priority,
         type: taskObj.type,
         archived: taskObj.archived ?? false,
-        subtasks: Array.isArray(taskObj.subtasks) ? taskObj.subtasks : [],
+        subtasks: Array.isArray(taskObj.subtasks)
+          ? taskObj.subtasks.map((st: any) => {
+              const mappedNested = Array.isArray(st.subtasks)
+                ? st.subtasks.map((nst: any) => ({
+                    ...nst,
+                    _id: nst._id ? nst._id.toString() : undefined
+                  }))
+                : []
+              const hasIncompleteNested = mappedNested.length > 0 &&
+                mappedNested.some((nst: any) => !(nst.isCompleted || nst.status === 'done' || nst.status === 'completed'))
+              const isCompleted = hasIncompleteNested ? false : (st.isCompleted ?? (st.status === 'done' || st.status === 'completed'))
+              const status = hasIncompleteNested && (st.status === 'done' || st.status === 'completed') ? 'in_progress' : st.status
+
+              return {
+                ...st,
+                status,
+                isCompleted,
+                _id: st._id ? st._id.toString() : undefined,
+                subtasks: mappedNested
+              }
+            })
+          : [],
         assignedTo: taskObj.assignedTo,
         movedToSprint, // Indicates if task was moved to another sprint
-        movedToBacklog: !taskObj.sprint && taskObj.movedFromSprint && taskObj.movedFromSprint.toString() === sprintId
+        movedToBacklog: !taskObj.sprint && taskObj.movedFromSprint && taskObj.movedFromSprint.toString() === sprintId,
+        story: taskObj.story ? { _id: taskObj.story._id, title: taskObj.story.title } : undefined,
+        epic: taskObj.epic ? { _id: taskObj.epic._id, title: taskObj.epic.title } : undefined,
+        module: taskObj.module || taskObj.story?.title || taskObj.epic?.title || '',
+        startDate: taskObj.startDate,
+        dueDate: taskObj.dueDate,
+        createdAt: taskObj.createdAt
       }
-
-     
 
       return processedTask
     })
@@ -164,10 +243,23 @@ export async function GET(
 
     const sprintData = sprint.toObject()
 
+    // The page needs the project's legacy-flow switch to decide whether Start
+    // is available before planning and whether to offer "Plan Sprint".
+    const settingsProjectId =
+      typeof sprint.project === 'object' && sprint.project !== null
+        ? (sprint.project as any)._id?.toString()
+        : (sprint.project as any)?.toString?.()
+    const projectStandupSettings = settingsProjectId
+      ? await ProjectStandupSettings.findOne({ project: settingsProjectId })
+          .select('legacySprintFlow')
+          .lean<{ legacySprintFlow?: boolean } | null>()
+      : null
+
     return NextResponse.json({
       success: true,
       data: {
         ...sprintData,
+        legacySprintFlow: isLegacySprintFlow(projectStandupSettings),
         progress: {
           completionPercentage,
           tasksCompleted: completedTasks,
@@ -264,20 +356,130 @@ export async function PUT(
         : []
     }
 
+    // --- SCH-6: the schedule follows the sprint ------------------------------
+    // Moving a sprint's dates changes which days have stand-ups, and cancelling
+    // it cancels them. The check runs *before* the write: SCH-7 refuses a move
+    // that would strand a completed or in-progress stand-up, and a refusal that
+    // had already moved the dates would leave exactly the state the rule exists
+    // to prevent.
+    const previousFrom = isoOfStoredDate(existingSprint.startDate)
+    const previousTo = isoOfStoredDate(existingSprint.endDate)
+    const nextFrom = updateData.startDate
+      ? isoOfStoredDate(new Date(updateData.startDate))
+      : previousFrom
+    const nextTo = updateData.endDate
+      ? isoOfStoredDate(new Date(updateData.endDate))
+      : previousTo
+
+    const datesMoved = nextFrom !== previousFrom || nextTo !== previousTo
+    const beingCancelled =
+      updateData.status === 'cancelled' && existingSprint.status !== 'cancelled'
+
+    if (datesMoved) {
+      try {
+        await assertScheduleChangeAllowed(sprintId, { from: nextFrom, to: nextTo })
+      } catch (error) {
+        const { status, body } = toErrorResponse(error)
+        return NextResponse.json(body, { status })
+      }
+    }
+
+    // A generic PUT used to write `status` straight through, which made this
+    // route a way around every gate the sprint lifecycle has: the start
+    // endpoint's planned-only rule, its task-count check, and `actualStartDate`
+    // being stamped at all. Two guards close it.
+    if (updateData.status && updateData.status !== existingSprint.status) {
+      // `planned -> active` is a legal transition, so `assertTransition` alone
+      // would still let an edit form start a sprint by the back door.
+      if (updateData.status === 'active') {
+        return NextResponse.json(
+          { error: standupStrings.planning.startUseStartSprint() },
+          { status: 400 }
+        )
+      }
+
+      try {
+        assertTransition(
+          existingSprint.status as SprintState,
+          updateData.status as SprintState
+        )
+      } catch (error) {
+        const { status, body } = toErrorResponse(error)
+        return NextResponse.json(body, { status })
+      }
+    }
+
+    const reconcileTrigger: ReconcileTrigger | null = beingCancelled
+      ? 'sprint_cancelled'
+      : nextFrom < previousFrom
+        ? 'sprint_start_earlier'
+        : nextFrom > previousFrom
+          ? 'sprint_start_later'
+          : nextTo > previousTo
+            ? 'sprint_end_later'
+            : nextTo < previousTo
+              ? 'sprint_end_earlier'
+              : null
+
+    // When changing a completed sprint back to any other status (active, planning, etc.),
+    // unarchive all tasks and stories associated with this sprint and reset actualEndDate
+    if (existingSprint.status === 'completed' && updateData.status && updateData.status !== 'completed') {
+      if (!Object.prototype.hasOwnProperty.call(updatePayload, 'actualEndDate')) {
+        updatePayload.actualEndDate = null
+      }
+
+      await Promise.all([
+        Task.updateMany(
+          {
+            $or: [
+              { sprint: sprintId },
+              { _id: { $in: existingSprint.tasks || [] } }
+            ],
+            archived: true
+          },
+          { archived: false }
+        ),
+        Story.updateMany(
+          { sprint: sprintId, archived: true },
+          { archived: false }
+        )
+      ])
+    }
+
     const sprint = await Sprint.findByIdAndUpdate(
       sprintId,
       updatePayload,
       { new: true }
     )
       .populate('project', 'name')
-      .populate('createdBy', 'firstName lastName email')
-      .populate('teamMembers', 'firstName lastName email')
+      .populate('createdBy', 'firstName lastName email avatar')
+      .populate('teamMembers', 'firstName lastName email avatar')
 
     if (!sprint) {
       return NextResponse.json(
         { error: 'Sprint not found or unauthorized' },
         { status: 404 }
       )
+    }
+
+    // A sprint completed or cancelled here can no longer use its poker rounds.
+    if (
+      updateData.status &&
+      updateData.status !== existingSprint.status &&
+      TERMINAL_SPRINT_STATES.includes(updateData.status as SprintState)
+    ) {
+      await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Update')
+    }
+
+    if (reconcileTrigger) {
+      // The schedule is repaired even if this throws — `generation-audit` finds
+      // the drift within a tick — so a reconcile failure must not fail the
+      // sprint update the user actually asked for.
+      try {
+        await reconcileSprintSchedule(sprintId, reconcileTrigger, { actorId: String(userId) })
+      } catch (error) {
+        console.error('[standup] reconcile after sprint update failed:', error)
+      }
     }
 
     // Log activity: sprint updated (non-blocking)
@@ -416,6 +618,10 @@ export async function DELETE(
     }
 
     await Sprint.findByIdAndDelete(sprintId)
+
+    // A round on a deleted sprint can never finish; left open, its voters are
+    // invited to estimate a sprint that no longer exists.
+    await abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Delete')
 
     return NextResponse.json({
       success: true,

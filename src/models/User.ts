@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose'
+import { clearPermissionCacheOnWrite } from '@/lib/permissions/permission-cache'
 
 export interface IUser extends Document {
   firstName: string
@@ -122,5 +123,8 @@ const UserSchema = new Schema<IUser>({
 // Note: email field already has unique: true which creates an index
 UserSchema.index({ organization: 1, role: 1 })
 UserSchema.index({ isActive: 1 })
+
+// Role / custom role / active changes must reach cached permissions at once.
+clearPermissionCacheOnWrite(UserSchema)
 
 export const User = mongoose.models.User || mongoose.model<IUser>('User', UserSchema)

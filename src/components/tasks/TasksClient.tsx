@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Badge } from '@/components/ui/Badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Calendar as DateRangeCalendar } from '@/components/ui/calendar'
 import { cn, formatToTitleCase, focusSearchInput } from '@/lib/utils'
@@ -21,34 +18,26 @@ import {
     Clock,
     CheckCircle,
     AlertTriangle,
-    Pause,
     XCircle,
     Play,
-    Loader2,
-    User,
     Target,
     Zap,
     BarChart3,
-    List,
-    Kanban,
     Eye,
-    Settings,
     Edit,
     Trash2,
     X,
     RotateCcw,
-    Upload,
     ListTodo,
     CheckSquare,
-    ChevronDown
+    ChevronDown,
+    RefreshCw
 } from 'lucide-react'
-import { useVirtualizer } from '@tanstack/react-virtual'
 import { useDebounce } from '@/hooks/useDebounce'
-import { useProjectKanbanStatuses } from '@/hooks/useProjectKanbanStatuses'
+import type { KanbanStatusConfig } from '@/hooks/useProjectKanbanStatuses'
 import dynamic from 'next/dynamic'
-import { extractUserId } from '@/lib/auth/user-utils'
 import { useNotify } from '@/lib/notify'
-import { Permission, PermissionGate } from '@/lib/permissions'
+import { Permission } from '@/lib/permissions'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu'
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
 import { usePermissions } from '@/lib/permissions/permission-context'
@@ -62,11 +51,11 @@ import { validateAndCorrectDateRange } from '@/lib/dateRangeValidation'
 // Removed bulk upload import
 // import BulkUploadModal from './BulkUploadModal'
 import {
-    StatusBadge, PriorityBadge, TypeBadge,
+    StatusBadge, PriorityBadge, TypeBadge, CategoryBadge,
     PageHeader, SectionLabel, TasksEmptyState,
     PaginationBar, ViewSwitcher, MetaChip, FilterChip,
     InlineLoader, FullPageLoader,
-    cardShell, cardHover, TASK_STATUS_CONFIG, PRIORITY_CONFIG
+    cardShell, cardHover, TASK_STATUS_CONFIG
 } from './TasksShared'
 type KanbanBoardComponentProps = {
     projectId: string
@@ -84,6 +73,8 @@ type KanbanBoardComponentProps = {
     onCreateTask: () => void
     onEditTask?: (task: any) => void
     onDeleteTask?: (taskId: string) => void
+    onViewTask?: (task: any) => void
+    canEditTask?: (task: any) => boolean
 }
 
 const KanbanBoard = dynamic<KanbanBoardComponentProps>(() => import('./KanbanBoard'), { ssr: false })
@@ -95,6 +86,7 @@ interface Task {
     status: TaskStatusKey
     priority: 'low' | 'medium' | 'high' | 'critical'
     type: 'bug' | 'feature' | 'improvement' | 'task' | 'subtask'
+    category?: string
     displayId?: string
     project: {
         _id: string
@@ -145,6 +137,7 @@ interface TasksClientProps {
         status?: string
         priority?: string
         type?: string
+        category?: string
         project?: string
         assignedTo?: string
         createdBy?: string
@@ -163,6 +156,7 @@ const _myTasksFilters = {
     statusFilter: 'all',
     priorityFilter: 'all',
     typeFilter: 'all',
+    categoryFilter: 'all',
     projectFilter: 'all',
     assignedToFilter: 'all',
     createdByFilter: 'all',
@@ -191,7 +185,7 @@ function SearchableFilterSelect<T>({
     getValue,
     getLabel,
     triggerClassName,
-}: {
+}: Readonly<{
     value: string
     onValueChange: (value: string) => void
     query: string
@@ -205,7 +199,7 @@ function SearchableFilterSelect<T>({
     getValue: (option: T) => string
     getLabel: (option: T) => string
     triggerClassName?: string
-}) {
+}>) {
     const [open, setOpen] = useState(false)
     const inputRef = useRef<HTMLInputElement | null>(null)
     const selected = allOptions.find((o) => getValue(o) === value)
@@ -310,8 +304,8 @@ export default function TasksClient({
     initialTasks,
     initialPagination,
     initialFilters = {}
-}: TasksClientProps) {
-    const { user, isAuthenticated, isLoading: authLoading } = useAuthContext()
+}: Readonly<TasksClientProps>) {
+    const { user } = useAuthContext()
 
     const router = useRouter()
     const searchParams = useSearchParams()
@@ -328,7 +322,6 @@ export default function TasksClient({
                          permissions?.customRole?.name === 'QA Engineer'
 
     const [tasks, setTasks] = useState<Task[]>(initialTasks)
-    const [pagination, setPagination] = useState(initialPagination)
     const [currentPage, setCurrentPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
     const [totalCount, setTotalCount] = useState(() =>
@@ -339,6 +332,8 @@ export default function TasksClient({
     const [statusFilter, setStatusFilter] = useState(initialFilters.status || _myTasksFilters.statusFilter)
     const [priorityFilter, setPriorityFilter] = useState(initialFilters.priority || _myTasksFilters.priorityFilter)
     const [typeFilter, setTypeFilter] = useState(initialFilters.type || _myTasksFilters.typeFilter)
+    const [categoryFilter, setCategoryFilter] = useState(initialFilters.category || _myTasksFilters.categoryFilter)
+    const [categoryFilterQuery, setCategoryFilterQuery] = useState('')
     const [projectFilter, setProjectFilter] = useState(initialFilters.project || _myTasksFilters.projectFilter)
     const [assignedToFilter, setAssignedToFilter] = useState(initialFilters.assignedTo || _myTasksFilters.assignedToFilter)
     const [createdByFilter, setCreatedByFilter] = useState(initialFilters.createdBy || _myTasksFilters.createdByFilter)
@@ -361,7 +356,9 @@ export default function TasksClient({
     const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false)
     const [selectedTask, setSelectedTask] = useState<Task | null>(null)
     const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null)
-    const { statusMap: projectsWithStatuses } = useProjectKanbanStatuses()
+    const [refreshKey, setRefreshKey] = useState(0)
+    const [projectCategories, setProjectCategories] = useState<Record<string, Array<{ key: string; title: string; order: number }>>>({})
+    const [projectsWithStatuses, setProjectsWithStatuses] = useState<Map<string, KanbanStatusConfig[]>>(new Map())
     const { success: notifySuccess, error: notifyError } = useNotify()
 
     // Check if any filters are active
@@ -369,6 +366,7 @@ export default function TasksClient({
         statusFilter !== 'all' ||
         priorityFilter !== 'all' ||
         typeFilter !== 'all' ||
+        categoryFilter !== 'all' ||
         projectFilter !== 'all' ||
         assignedToFilter !== 'all' ||
         createdByFilter !== 'all' ||
@@ -380,6 +378,8 @@ export default function TasksClient({
         setStatusFilter('all')
         setPriorityFilter('all')
         setTypeFilter('all')
+        setCategoryFilter('all')
+        setCategoryFilterQuery('')
         setProjectFilter('all')
         setAssignedToFilter('all')
         setCreatedByFilter('all')
@@ -397,11 +397,12 @@ export default function TasksClient({
         _myTasksFilters.statusFilter = statusFilter
         _myTasksFilters.priorityFilter = priorityFilter
         _myTasksFilters.typeFilter = typeFilter
+        _myTasksFilters.categoryFilter = categoryFilter
         _myTasksFilters.projectFilter = projectFilter
         _myTasksFilters.assignedToFilter = assignedToFilter
         _myTasksFilters.createdByFilter = createdByFilter
         _myTasksFilters.dateRangeFilter = dateRangeFilter
-    }, [searchQuery, statusFilter, priorityFilter, typeFilter, projectFilter, assignedToFilter, createdByFilter, dateRangeFilter])
+    }, [searchQuery, statusFilter, priorityFilter, typeFilter, categoryFilter, projectFilter, assignedToFilter, createdByFilter, dateRangeFilter])
 
     // Handle date range changes with validation and auto-correction
     const handleDateRangeChange = useCallback((range: DateRange | undefined) => {
@@ -415,20 +416,6 @@ export default function TasksClient({
         setDateRangeFilter(correctedRange as DateRange | undefined)
     }, [])
 
-    const startDateBoundary = useMemo(() => {
-        if (!dateRangeFilter?.from) return null
-        const boundary = new Date(dateRangeFilter.from)
-        boundary.setHours(0, 0, 0, 0)
-        return boundary
-    }, [dateRangeFilter])
-
-    const endDateBoundary = useMemo(() => {
-        if (!dateRangeFilter?.to) return null
-        const boundary = new Date(dateRangeFilter.to)
-        boundary.setHours(23, 59, 59, 999)
-        return boundary
-    }, [dateRangeFilter])
-
     const isCreator = useCallback(
         (task: Task) => {
             const creatorId = (task as any)?.createdBy?._id || (task as any)?.createdBy?.id
@@ -439,7 +426,7 @@ export default function TasksClient({
     )
 
     const canEditTask = useCallback(
-        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || isCreator(task),
+        (task: Task) => hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || isCreator(task),
         [hasPermission, isCreator]
     )
 
@@ -448,16 +435,24 @@ export default function TasksClient({
         [hasPermission]
     )
 
-    // Fetch current user for creator checks
+    // Only update filters on mount if query parameters are explicitly provided in the URL
     useEffect(() => {
-        const q = searchParams.get('search') || ''
-        const s = searchParams.get('status') || 'all'
-        const p = searchParams.get('priority') || 'all'
-        const proj = searchParams.get('project') || 'all'
-        setSearchQuery(q)
-        setStatusFilter(s)
-        setPriorityFilter(p)
-        setProjectFilter(proj)
+        const q = searchParams.get('search')
+        const s = searchParams.get('status')
+        const p = searchParams.get('priority')
+        const proj = searchParams.get('project')
+        const type = searchParams.get('type')
+        const cat = searchParams.get('category')
+        const assigned = searchParams.get('assignedTo')
+        const created = searchParams.get('createdBy')
+        if (q !== null) setSearchQuery(q)
+        if (s !== null) setStatusFilter(s)
+        if (p !== null) setPriorityFilter(p)
+        if (proj !== null) setProjectFilter(proj)
+        if (type !== null) setTypeFilter(type)
+        if (cat !== null) setCategoryFilter(cat)
+        if (assigned !== null) setAssignedToFilter(assigned)
+        if (created !== null) setCreatedByFilter(created)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
@@ -541,11 +536,11 @@ export default function TasksClient({
         }
     }, [tasks, canFilterUsers, isQAEngineer, user])
 
-    // Load projects from API for filter dropdown
+    // Load projects from API for filter dropdown, task categories, and kanban statuses
     useEffect(() => {
         const loadProjects = async () => {
             try {
-                const response = await fetch('/api/projects?all=true')
+                const response = await fetch('/api/projects?all=true&minimal=true')
                 if (response.ok) {
                     const data = await response.json()
                     if (data.success && Array.isArray(data.data)) {
@@ -556,6 +551,27 @@ export default function TasksClient({
                             projects.forEach((p: ProjectSummary) => combined.set(p._id, p))
                             return Array.from(combined.values()).sort((a, b) => a.name.localeCompare(b.name))
                         })
+
+                        const catMap: Record<string, Array<{ key: string; title: string; order: number }>> = {}
+                        const nextStatusMap = new Map<string, KanbanStatusConfig[]>()
+                        data.data.forEach((p: any) => {
+                            const cats = p.settings?.taskCategories
+                            if (Array.isArray(cats)) {
+                                catMap[p._id] = cats
+                            }
+                            if (
+                                p?._id &&
+                                Array.isArray(p.settings?.kanbanStatuses) &&
+                                p.settings.kanbanStatuses.length > 0
+                            ) {
+                                const statuses = [...p.settings.kanbanStatuses].sort(
+                                    (a: KanbanStatusConfig, b: KanbanStatusConfig) => (a.order ?? 0) - (b.order ?? 0)
+                                )
+                                nextStatusMap.set(p._id, statuses)
+                            }
+                        })
+                        setProjectCategories(catMap)
+                        setProjectsWithStatuses(nextStatusMap)
                     }
                 }
             } catch (err) {
@@ -571,7 +587,7 @@ export default function TasksClient({
 
         const loadUsers = async () => {
             try {
-                const response = await fetch('/api/members?all=true')
+                const response = await fetch('/api/members?all=true&minimal=true')
                 if (response.ok) {
                     const data = await response.json()
                     if (data.success && data.data?.members && Array.isArray(data.data.members)) {
@@ -611,8 +627,8 @@ export default function TasksClient({
 
     const filteredProjectOptions = useMemo(() => {
         const query = projectFilterQuery.trim().toLowerCase()
-        if (!query) return projectOptions
-        return projectOptions.filter((project) => project.name.toLowerCase().includes(query))
+        const list = !query ? projectOptions : projectOptions.filter((project) => project.name.toLowerCase().includes(query))
+        return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }))
     }, [projectOptions, projectFilterQuery])
 
     const filteredAssignedToOptions = useMemo(() => {
@@ -621,18 +637,22 @@ export default function TasksClient({
             let options = assignedToOptions.filter(opt => opt._id === user.id)
             
             const query = assignedToFilterQuery.trim().toLowerCase()
-            if (!query) return options
-            return options.filter((member) =>
+            const list = !query ? options : options.filter((member) =>
                 `${member.firstName} ${member.lastName}`.toLowerCase().includes(query) ||
                 member.email.toLowerCase().includes(query)
             )
+            return [...list].sort((a, b) => {
+                const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim()
+                const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim()
+                return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true })
+            })
         }
 
         // For non-QA users, apply normal filtering including project members
         let options = assignedToOptions
 
         // Filter by project members if a specific project is selected
-        if (selectedProjectDetails && selectedProjectDetails.teamMembers) {
+        if (selectedProjectDetails?.teamMembers) {
             const projectMemberIds = new Set<string>();
             selectedProjectDetails.teamMembers.forEach((member: any) => {
                 const id = member.memberId?._id || member.memberId || member.user?._id || member.user || member._id || member;
@@ -647,11 +667,15 @@ export default function TasksClient({
         }
 
         const query = assignedToFilterQuery.trim().toLowerCase()
-        if (!query) return options
-        return options.filter((member) =>
+        const list = !query ? options : options.filter((member) =>
             `${member.firstName} ${member.lastName}`.toLowerCase().includes(query) ||
             member.email.toLowerCase().includes(query)
         )
+        return [...list].sort((a, b) => {
+            const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim()
+            const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim()
+            return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true })
+        })
     }, [assignedToOptions, assignedToFilterQuery, selectedProjectDetails, isQAEngineer, user])
 
     const filteredCreatedByOptions = useMemo(() => {
@@ -660,18 +684,22 @@ export default function TasksClient({
             let options = createdByOptions.filter(opt => opt._id === user.id)
             
             const query = createdByFilterQuery.trim().toLowerCase()
-            if (!query) return options
-            return options.filter((member) =>
+            const list = !query ? options : options.filter((member) =>
                 `${member.firstName} ${member.lastName}`.toLowerCase().includes(query) ||
                 member.email.toLowerCase().includes(query)
             )
+            return [...list].sort((a, b) => {
+                const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim()
+                const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim()
+                return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true })
+            })
         }
 
         // For non-QA users, apply normal filtering including project members
         let options = createdByOptions
 
         // Filter by project members if a specific project is selected
-        if (selectedProjectDetails && selectedProjectDetails.teamMembers) {
+        if (selectedProjectDetails?.teamMembers) {
             const projectMemberIds = new Set<string>();
             selectedProjectDetails.teamMembers.forEach((member: any) => {
                 const id = member.memberId?._id || member.memberId || member.user?._id || member.user || member._id || member;
@@ -686,11 +714,15 @@ export default function TasksClient({
         }
 
         const query = createdByFilterQuery.trim().toLowerCase()
-        if (!query) return options
-        return options.filter((member) =>
+        const list = !query ? options : options.filter((member) =>
             `${member.firstName} ${member.lastName}`.toLowerCase().includes(query) ||
             member.email.toLowerCase().includes(query)
         )
+        return [...list].sort((a, b) => {
+            const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim()
+            const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim()
+            return nameA.localeCompare(nameB, undefined, { sensitivity: 'base', numeric: true })
+        })
     }, [createdByOptions, createdByFilterQuery, selectedProjectDetails, isQAEngineer, user])
 
     // Fetch project details when project filter changes
@@ -729,6 +761,32 @@ export default function TasksClient({
         }
     }, [selectedProjectDetails])
 
+    const categoryOptions = useMemo(() => {
+        if (projectFilter !== 'all') {
+            const list = projectCategories[projectFilter]
+            if (!Array.isArray(list)) return [] as Array<{ key: string; title: string }>
+            return [...list]
+                .sort((a, b) => (a.order || 0) - (b.order || 0))
+                .map(c => ({ key: c.key, title: c.title }))
+        }
+        
+        const merged = new Map<string, string>()
+        Object.values(projectCategories).forEach(list => {
+            list.forEach(c => {
+                if (!merged.has(c.key)) merged.set(c.key, c.title)
+            })
+        })
+        return Array.from(merged.entries())
+            .map(([key, title]) => ({ key, title }))
+            .sort((a, b) => a.title.localeCompare(b.title))
+    }, [projectFilter, projectCategories])
+
+    const filteredCategoryOptions = useMemo(() => {
+        const q = categoryFilterQuery.trim().toLowerCase()
+        if (!q) return categoryOptions
+        return categoryOptions.filter(c => c.title.toLowerCase().includes(q))
+    }, [categoryOptions, categoryFilterQuery])
+
     // Reset status filter if current value is not valid for the new context
     useEffect(() => {
         if (statusFilter !== 'all' && !availableStatusOptions.includes(statusFilter as any)) {
@@ -736,21 +794,24 @@ export default function TasksClient({
         }
     }, [availableStatusOptions, statusFilter])
 
-    // Virtualization refs
-    const parentRef = useRef<HTMLDivElement>(null)
-    const rowVirtualizer = useVirtualizer({
-        count: tasks.length,
-        getScrollElement: () => parentRef.current,
-        estimateSize: () => 120,
-        overscan: 8,
-    })
+    useEffect(() => {
+        if (categoryFilter === 'all') return
+        if (categoryOptions.length === 0) return
+        const isValid = categoryOptions.some(c => c.key === categoryFilter)
+        if (!isValid) {
+            setCategoryFilter('all')
+            setCategoryFilterQuery('')
+        }
+    }, [projectFilter, categoryOptions, categoryFilter])
 
+    // Virtualization refs
     const kanbanFilters = useMemo(() => {
         const params: {
             search?: string
             status?: string
             priority?: string
             type?: string
+            category?: string
             assignedTo?: string
             createdBy?: string
             createdAtFrom?: string
@@ -761,6 +822,7 @@ export default function TasksClient({
         if (statusFilter !== 'all') params.status = statusFilter
         if (priorityFilter !== 'all') params.priority = priorityFilter
         if (typeFilter !== 'all') params.type = typeFilter
+        if (categoryFilter !== 'all') params.category = categoryFilter
         if (canFilterUsers) {
             if (assignedToFilter !== 'all') params.assignedTo = assignedToFilter
             if (createdByFilter !== 'all') params.createdBy = createdByFilter
@@ -778,6 +840,7 @@ export default function TasksClient({
         statusFilter,
         priorityFilter,
         typeFilter,
+        categoryFilter,
         assignedToFilter,
         createdByFilter,
         dateRangeFilter,
@@ -799,6 +862,7 @@ export default function TasksClient({
             if (statusFilter !== 'all') params.set('status', statusFilter)
             if (priorityFilter !== 'all') params.set('priority', priorityFilter)
             if (typeFilter !== 'all') params.set('type', typeFilter)
+            if (categoryFilter !== 'all') params.set('category', categoryFilter)
             if (projectFilter !== 'all') params.set('project', projectFilter)
 
             // Only allow assignedTo and createdBy filters if user can filter users
@@ -837,6 +901,7 @@ export default function TasksClient({
                 setTasks(data.data)
                 setTotalCount(data.pagination?.total || data.data.length)
                 if (reset) {
+                    prevPaginationRef.current = { currentPage: 1, pageSize }
                     setCurrentPage(1)
                 }
             } else {
@@ -852,6 +917,7 @@ export default function TasksClient({
         statusFilter,
         priorityFilter,
         typeFilter,
+        categoryFilter,
         projectFilter,
         assignedToFilter,
         createdByFilter,
@@ -862,40 +928,45 @@ export default function TasksClient({
         router
     ])
 
-    // Track if filters have been initialized and previous filter values
+    // Track if filters have been initialized and previous filter/pagination values
     const filtersInitializedRef = useRef(false)
     const prevFiltersRef = useRef<{
         debouncedSearch: string
         statusFilter: string
         priorityFilter: string
         typeFilter: string
+        categoryFilter: string
         projectFilter: string
         assignedToFilter: string
         createdByFilter: string
         dateRangeFilter: { from?: string; to?: string } | null
     } | null>(null)
+    const prevPaginationRef = useRef<{ currentPage: number; pageSize: number }>({
+        currentPage,
+        pageSize
+    })
 
     // Initial fetch on mount if no initial tasks were provided
     useEffect(() => {
+        prevFiltersRef.current = {
+            debouncedSearch: debouncedSearch || '',
+            statusFilter: statusFilter || 'all',
+            priorityFilter: priorityFilter || 'all',
+            typeFilter: typeFilter || 'all',
+            categoryFilter: categoryFilter || 'all',
+            projectFilter: projectFilter || 'all',
+            assignedToFilter: assignedToFilter || 'all',
+            createdByFilter: createdByFilter || 'all',
+            dateRangeFilter: dateRangeFilter ? {
+                from: dateRangeFilter.from?.toISOString().split('T')[0],
+                to: dateRangeFilter.to?.toISOString().split('T')[0]
+            } : null
+        }
+        prevPaginationRef.current = { currentPage, pageSize }
+        filtersInitializedRef.current = true
+
         if (!initialTasks || initialTasks.length === 0) {
-            filtersInitializedRef.current = true
             fetchTasks(true)
-        } else {
-            filtersInitializedRef.current = true
-            // Initialize prev filters with current values to prevent immediate fetch
-            prevFiltersRef.current = {
-                debouncedSearch: debouncedSearch || '',
-                statusFilter: statusFilter || 'all',
-                priorityFilter: priorityFilter || 'all',
-                typeFilter: typeFilter || 'all',
-                projectFilter: projectFilter || 'all',
-                assignedToFilter: assignedToFilter || 'all',
-                createdByFilter: createdByFilter || 'all',
-                dateRangeFilter: dateRangeFilter ? {
-                    from: dateRangeFilter.from?.toISOString().split('T')[0],
-                    to: dateRangeFilter.to?.toISOString().split('T')[0]
-                } : null
-            }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -910,6 +981,7 @@ export default function TasksClient({
             statusFilter: statusFilter || 'all',
             priorityFilter: priorityFilter || 'all',
             typeFilter: typeFilter || 'all',
+            categoryFilter: categoryFilter || 'all',
             projectFilter: projectFilter || 'all',
             assignedToFilter: assignedToFilter || 'all',
             createdByFilter: createdByFilter || 'all',
@@ -931,6 +1003,7 @@ export default function TasksClient({
             currentFilters.statusFilter !== prevFiltersRef.current.statusFilter ||
             currentFilters.priorityFilter !== prevFiltersRef.current.priorityFilter ||
             currentFilters.typeFilter !== prevFiltersRef.current.typeFilter ||
+            currentFilters.categoryFilter !== prevFiltersRef.current.categoryFilter ||
             currentFilters.projectFilter !== prevFiltersRef.current.projectFilter ||
             currentFilters.assignedToFilter !== prevFiltersRef.current.assignedToFilter ||
             currentFilters.createdByFilter !== prevFiltersRef.current.createdByFilter ||
@@ -946,6 +1019,7 @@ export default function TasksClient({
         statusFilter,
         priorityFilter,
         typeFilter,
+        categoryFilter,
         projectFilter,
         assignedToFilter,
         createdByFilter,
@@ -953,25 +1027,18 @@ export default function TasksClient({
         fetchTasks
     ])
 
-    // Fetch when pagination changes
+    // Fetch when pagination changes (only when currentPage or pageSize actually changes)
     useEffect(() => {
-        if (filtersInitializedRef.current) {
-            fetchTasks(false)
+        if (!filtersInitializedRef.current) return
+        if (
+            prevPaginationRef.current.currentPage === currentPage &&
+            prevPaginationRef.current.pageSize === pageSize
+        ) {
+            return
         }
+        prevPaginationRef.current = { currentPage, pageSize }
+        fetchTasks(false)
     }, [currentPage, pageSize, fetchTasks])
-
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'todo': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'in_progress': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'review': return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 hover:bg-yellow-200 dark:hover:bg-yellow-800'
-            case 'backlog': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'testing': return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 hover:bg-purple-200 dark:hover:bg-purple-800'
-            case 'done': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800'
-            case 'cancelled': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-        }
-    }
 
     const getStatusIcon = (status: string) => {
         switch (status) {
@@ -986,25 +1053,15 @@ export default function TasksClient({
         }
     }
 
-    const getPriorityColor = (priority: string) => {
-        switch (priority) {
-            case 'low': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'medium': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'high': return 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200 hover:bg-orange-200 dark:hover:bg-orange-800'
-            case 'critical': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
+    const getCategoryTitle = (task: Task): string | null => {
+        if (!task.category) return null
+        const pid = task.project?._id
+        const list = pid ? projectCategories[pid] : undefined
+        if (list) {
+            const found = list.find(c => c.key === task.category)
+            if (found) return found.title
         }
-    }
-
-    const getTypeColor = (type: string) => {
-        switch (type) {
-            case 'bug': return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 hover:bg-red-200 dark:hover:bg-red-800'
-            case 'feature': return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800'
-            case 'improvement': return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 hover:bg-blue-200 dark:hover:bg-blue-800'
-            case 'task': return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-            case 'subtask': return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200 hover:bg-purple-200 dark:hover:bg-purple-800'
-            default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200 hover:bg-gray-200 dark:hover:bg-gray-800'
-        }
+        return task.category
     }
 
     const getTruncatedTaskTitle = (title?: string) => {
@@ -1027,29 +1084,6 @@ export default function TasksClient({
         // Fall back to default statuses
         return Array.from(DEFAULT_TASK_STATUS_KEYS)
     }, [projectsWithStatuses])
-
-    // Get all available statuses (for filter dropdowns)
-    const getAllAvailableStatuses = useCallback((): string[] => {
-        if (projectFilter !== 'all') {
-            // If a specific project is selected, use its statuses
-            if (projectsWithStatuses.has(projectFilter)) {
-                const statuses = projectsWithStatuses.get(projectFilter)!
-                return ensureBacklogIncluded(statuses.map(s => s.key))
-            }
-        } else {
-            // If "all" is selected, collect unique statuses from all projects
-            const statusSet = new Set<string>()
-            projectsWithStatuses.forEach((statuses) => {
-                statuses.forEach(s => statusSet.add(s.key))
-            })
-            if (statusSet.size > 0) {
-                const list = Array.from(statusSet)
-                return ensureBacklogIncluded(list)
-            }
-        }
-        // Fall back to default statuses
-        return Array.from(DEFAULT_TASK_STATUS_KEYS)
-    }, [projectFilter, projectsWithStatuses])
 
 const handlePageChange = (newPage: number) => {
         setCurrentPage(newPage)
@@ -1093,7 +1127,8 @@ const handlePageChange = (newPage: number) => {
 
     // Kanban actions
     const handleKanbanEditTask = (task: any) => {
-        router.push(`/tasks/${task._id}/edit`)
+        if (!canEditTask(task)) return
+        window.open(`/tasks/${task._id}/edit`, '_blank')
     }
 
     const handleKanbanDeleteTask = (taskId: string) => {
@@ -1137,8 +1172,20 @@ const handlePageChange = (newPage: number) => {
             setStatusUpdatingId(null)
         }
     }
+    const handleRefresh = async () => {
+        setRefreshKey((prev) => prev + 1)
+        await fetchTasks(false)
+    }
+
     const shouldShowInitialLoader = loading && tasks.length === 0
     const shouldShowInlineLoader = loading && tasks.length > 0
+
+    let dateRangeLabel = 'Date Range'
+    if (dateRangeFilter?.from) {
+        dateRangeLabel = dateRangeFilter.to
+            ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
+            : `${format(dateRangeFilter.from, 'LLL dd')} – …`
+    }
 
     return (
         <div className="space-y-6 overflow-x-hidden animate-in fade-in-0 duration-300">
@@ -1263,7 +1310,7 @@ const handlePageChange = (newPage: number) => {
             </div>
 
             {/* Row 2: Project + Type + Assignee + Creator + Date range — Desktop: 20% each, Mobile: 2-col grid */}
-            <div className="hidden sm:grid sm:grid-cols-5 gap-2">
+            <div className="hidden sm:grid sm:grid-cols-6 gap-2">
                 {/* Project filter with search */}
                 <SearchableFilterSelect
                     value={projectFilter}
@@ -1279,6 +1326,23 @@ const handlePageChange = (newPage: number) => {
                     getLabel={(project) => project.name}
                     triggerClassName="h-10 w-full"
                 />
+
+                {/* Category filter */}
+                <SearchableFilterSelect
+                    value={categoryFilter}
+                    onValueChange={setCategoryFilter}
+                    query={categoryFilterQuery}
+                    onQueryChange={setCategoryFilterQuery}
+                    allLabel="All Categories"
+                    placeholder="All Categories"
+                    searchPlaceholder="Search categories"
+                    options={filteredCategoryOptions}
+                    allOptions={categoryOptions}
+                    getValue={(c) => c.key}
+                    getLabel={(c) => c.title}
+                    triggerClassName="h-10 w-full"
+                />
+              
 
                 {/* Type filter */}
                 <Select value={typeFilter} onValueChange={setTypeFilter}>
@@ -1341,13 +1405,7 @@ const handlePageChange = (newPage: number) => {
                                 >
                                     <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                                     <span className="truncate">
-                                        {dateRangeFilter?.from ? (
-                                            dateRangeFilter.to
-                                                ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                                : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                        ) : (
-                                            'Date Range'
-                                        )}
+                                        {dateRangeLabel}
                                     </span>
                                     {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                         <span
@@ -1391,13 +1449,7 @@ const handlePageChange = (newPage: number) => {
                                 >
                                     <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                                     <span className="truncate">
-                                        {dateRangeFilter?.from ? (
-                                            dateRangeFilter.to
-                                                ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                                : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                        ) : (
-                                            'Date Range'
-                                        )}
+                                        {dateRangeLabel}
                                     </span>
                                     {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                         <span
@@ -1440,6 +1492,21 @@ const handlePageChange = (newPage: number) => {
                     allOptions={projectOptions}
                     getValue={(project) => project._id}
                     getLabel={(project) => project.name}
+                    triggerClassName="h-9 w-full"
+                />
+
+                <SearchableFilterSelect
+                    value={categoryFilter}
+                    onValueChange={setCategoryFilter}
+                    query={categoryFilterQuery}
+                    onQueryChange={setCategoryFilterQuery}
+                    allLabel="All Categories"
+                    placeholder="All Categories"
+                    searchPlaceholder="Search categories"
+                    options={filteredCategoryOptions}
+                    allOptions={categoryOptions}
+                    getValue={(c) => c.key}
+                    getLabel={(c) => c.title}
                     triggerClassName="h-9 w-full"
                 />
 
@@ -1504,13 +1571,7 @@ const handlePageChange = (newPage: number) => {
                         >
                             <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
                             <span className="truncate">
-                                {dateRangeFilter?.from ? (
-                                    dateRangeFilter.to
-                                        ? `${format(dateRangeFilter.from, 'LLL dd')} – ${format(dateRangeFilter.to, 'LLL dd')}`
-                                        : `${format(dateRangeFilter.from, 'LLL dd')} – …`
-                                ) : (
-                                    'Date Range'
-                                )}
+                                {dateRangeLabel}
                             </span>
                             {(dateRangeFilter?.from || dateRangeFilter?.to) && (
                                 <span
@@ -1562,6 +1623,11 @@ const handlePageChange = (newPage: number) => {
                         onClear={() => setTypeFilter('all')}
                     />
                     <FilterChip
+                        label={`Category: ${categoryOptions.find(c => c.key === categoryFilter)?.title ?? categoryFilter}`}
+                        active={categoryFilter !== 'all'}
+                        onClear={() => { setCategoryFilter('all'); setCategoryFilterQuery('') }}
+                    />
+                    <FilterChip
                         label={`Project: ${projectOptions.find(p => p._id === projectFilter)?.name ?? projectFilter}`}
                         active={projectFilter !== 'all'}
                         onClear={() => { setProjectFilter('all'); setProjectFilterQuery('') }}
@@ -1569,14 +1635,14 @@ const handlePageChange = (newPage: number) => {
                     {canFilterUsers && (
                         <>
                             <FilterChip
-                                label={`Assigned: ${assignedToOptions.find(u => u._id === assignedToFilter)
+                                label={`Assigned: ${assignedToOptions.some(u => u._id === assignedToFilter)
                                     ? `${assignedToOptions.find(u => u._id === assignedToFilter)!.firstName} ${assignedToOptions.find(u => u._id === assignedToFilter)!.lastName}`
                                     : assignedToFilter}`}
                                 active={assignedToFilter !== 'all'}
                                 onClear={() => { setAssignedToFilter('all'); setAssignedToFilterQuery('') }}
                             />
                             <FilterChip
-                                label={`Created by: ${createdByOptions.find(u => u._id === createdByFilter)
+                                label={`Created by: ${createdByOptions.some(u => u._id === createdByFilter)
                                     ? `${createdByOptions.find(u => u._id === createdByFilter)!.firstName} ${createdByOptions.find(u => u._id === createdByFilter)!.lastName}`
                                     : createdByFilter}`}
                                 active={createdByFilter !== 'all'}
@@ -1607,18 +1673,31 @@ const handlePageChange = (newPage: number) => {
                 <p className="text-[13px] text-[var(--apple-secondary-label)] font-apple-mono">
                     {totalCount} task{totalCount !== 1 ? 's' : ''}
                 </p>
-                <ViewSwitcher
-                    value={viewMode}
-                    onChange={(v) => {
-                        setViewMode(v)
-                        if (v === 'list' || v === 'grid') {
-                            setTasks([])
-                            setPagination({})
-                            fetchTasks(true)
-                        }
-                    }}
-                    options={['list', 'grid', 'kanban']}
-                />
+                <div className="flex items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRefresh}
+                        disabled={loading}
+                        className="rounded-full border border-[var(--apple-separator)] bg-[var(--apple-quaternary-fill)] px-3 py-1.5 text-[13px] font-medium text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition flex items-center gap-1.5 h-8"
+                        title="Refresh tasks"
+                    >
+                        <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+                        Refresh
+                    </Button>
+                    <ViewSwitcher
+                        value={viewMode}
+                        onChange={(v) => {
+                            setViewMode(v)
+                            if (v === 'list' || v === 'grid') {
+                                setTasks([])
+                                fetchTasks(true)
+                            }
+                        }}
+                        options={['list', 'grid', 'kanban']}
+                    />
+                </div>
             </div>
 
             {/* ── List View ─────────────────────────────────────────────────────── */}
@@ -1652,7 +1731,7 @@ const handlePageChange = (newPage: number) => {
                                                             target.closest('.dropdown-menu') ||
                                                             target.closest('[data-radix-popper-content-wrapper]')
                                                         ) return
-                                                        router.push(`/tasks/${task._id}`)
+                                                        window.open(`/tasks/${task._id}`, '_blank')
                                                     }}
                                                 >
                                                     {/* Left: status dot circle */}
@@ -1702,6 +1781,7 @@ const handlePageChange = (newPage: number) => {
                                                             <StatusBadge status={task.status} />
                                                             <PriorityBadge priority={task.priority} />
                                                             <TypeBadge type={task.type} />
+                                                            <CategoryBadge category={task.category} title={getCategoryTitle(task)} />
                                                         </div>
 
                                                         {/* Meta chips row */}
@@ -1761,6 +1841,7 @@ const handlePageChange = (newPage: number) => {
                                                         <StatusBadge status={task.status} />
                                                         <PriorityBadge priority={task.priority} />
                                                         <TypeBadge type={task.type} />
+                                                        <CategoryBadge category={task.category} title={getCategoryTitle(task)} />
 
                                                         {/* Inline status change */}
                                                         <Select
@@ -1803,7 +1884,7 @@ const handlePageChange = (newPage: number) => {
                                                             <DropdownMenuContent align="end">
                                                                 <DropdownMenuItem onClick={(e) => {
                                                                     e.stopPropagation()
-                                                                    router.push(`/tasks/${task._id}`)
+                                                                    window.open(`/tasks/${task._id}`, '_blank')
                                                                 }}>
                                                                     <Eye className="h-4 w-4 mr-2" />
                                                                     View Task
@@ -1813,7 +1894,7 @@ const handlePageChange = (newPage: number) => {
                                                                     onClick={(e) => {
                                                                         e.stopPropagation()
                                                                         if (!canEditTask(task)) return
-                                                                        router.push(`/tasks/${task._id}/edit`)
+                                                                        window.open(`/tasks/${task._id}/edit`, '_blank')
                                                                     }}
                                                                 >
                                                                     <Edit className="h-4 w-4 mr-2" />
@@ -1876,7 +1957,7 @@ const handlePageChange = (newPage: number) => {
                                                             <DropdownMenuContent align="end">
                                                                 <DropdownMenuItem onClick={(e) => {
                                                                     e.stopPropagation()
-                                                                    router.push(`/tasks/${task._id}`)
+                                                                    window.open(`/tasks/${task._id}`, '_blank')
                                                                 }}>
                                                                     <Eye className="h-4 w-4 mr-2" />
                                                                     View Task
@@ -1886,7 +1967,7 @@ const handlePageChange = (newPage: number) => {
                                                                     onClick={(e) => {
                                                                         e.stopPropagation()
                                                                         if (!canEditTask(task)) return
-                                                                        router.push(`/tasks/${task._id}/edit`)
+                                                                        window.open(`/tasks/${task._id}/edit`, '_blank')
                                                                     }}
                                                                 >
                                                                     <Edit className="h-4 w-4 mr-2" />
@@ -1956,7 +2037,6 @@ const handlePageChange = (newPage: number) => {
                                 <>
                                     <div className="grid gap-4 sm:gap-5 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 animate-in fade-in-0 duration-300">
                                         {tasks.map((task) => {
-                                            const statusCfg = TASK_STATUS_CONFIG[task.status] ?? TASK_STATUS_CONFIG['backlog']
                                             return (
                                                 <div
                                                     key={task._id}
@@ -1969,7 +2049,7 @@ const handlePageChange = (newPage: number) => {
                                                             target.closest('[role="menuitem"]') ||
                                                             target.closest('[data-radix-popper-content-wrapper]')
                                                         ) return
-                                                        router.push(`/tasks/${task._id}`)
+                                                        window.open(`/tasks/${task._id}`, '_blank')
                                                     }}
                                                 >
                                                     {/* Card header: title + priority badge + actions */}
@@ -2000,7 +2080,7 @@ const handlePageChange = (newPage: number) => {
                                                                 <DropdownMenuContent align="end">
                                                                     <DropdownMenuItem onClick={(e) => {
                                                                         e.stopPropagation()
-                                                                        router.push(`/tasks/${task._id}`)
+                                                                        window.open(`/tasks/${task._id}`, '_blank')
                                                                     }}>
                                                                         <Eye className="h-4 w-4 mr-2" />
                                                                         View Task
@@ -2010,7 +2090,7 @@ const handlePageChange = (newPage: number) => {
                                                                         onClick={(e) => {
                                                                             e.stopPropagation()
                                                                             if (!canEditTask(task)) return
-                                                                            router.push(`/tasks/${task._id}/edit`)
+                                                                            window.open(`/tasks/${task._id}/edit`, '_blank')
                                                                         }}
                                                                     >
                                                                         <Edit className="h-4 w-4 mr-2" />
@@ -2038,6 +2118,7 @@ const handlePageChange = (newPage: number) => {
                                                     <div className="flex items-center gap-2">
                                                         <StatusBadge status={task.status} />
                                                         <TypeBadge type={task.type} />
+                                                        <CategoryBadge category={task.category} title={getCategoryTitle(task)} />
                                                     </div>
 
                                                     {/* Meta row */}
@@ -2135,12 +2216,15 @@ const handlePageChange = (newPage: number) => {
                         <>
                             {shouldShowInlineLoader && <InlineLoader label="Refreshing board..." />}
                             <KanbanBoard
+                                key={refreshKey}
                                 projectId={projectFilter}
                                 filters={kanbanFilters}
                                 onProjectChange={setProjectFilter}
                                 onCreateTask={() => router.push('/tasks/create-new-task')}
                                 onEditTask={handleKanbanEditTask}
+                                onViewTask={(task) => window.open(`/tasks/${task._id}`, '_blank')}
                                 onDeleteTask={handleKanbanDeleteTask}
+                                canEditTask={(task) => canEditTask(task as any)}
                             />
                             {tasks.length === 0 && !loading && (
                                 <TasksEmptyState

@@ -1,4 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose'
+import { clearPermissionCacheOnWrite } from '@/lib/permissions/permission-cache'
+import { TASK_STATUS_CATEGORIES, type TaskStatusCategory } from '@/constants/taskStatuses'
 
 export interface IProject extends Document {
   name: string
@@ -55,6 +57,15 @@ export interface IProject extends Document {
       key: string
       title: string
       color?: string
+      order: number
+      // What this status means, independent of its label. Optional: when unset,
+      // resolveTaskStatusCategory() falls back to the built-in map, so existing
+      // projects need no migration.
+      category?: TaskStatusCategory
+    }>
+    taskCategories?: Array<{
+      key: string
+      title: string
       order: number
     }>
   }
@@ -155,6 +166,12 @@ const ProjectSchema = new Schema<IProject>({
       key: { type: String, required: true },
       title: { type: String, required: true },
       color: String,
+      order: { type: Number, required: true },
+      category: { type: String, enum: TASK_STATUS_CATEGORIES }
+    }],
+    taskCategories: [{
+      key: { type: String, required: true, trim: true, maxlength: 50 },
+      title: { type: String, required: true, trim: true, maxlength: 50 },
       order: { type: Number, required: true }
     }]
   },
@@ -192,10 +209,21 @@ const ProjectSchema = new Schema<IProject>({
 ProjectSchema.index({ organization: 1, status: 1 })
 ProjectSchema.index({ organization: 1, priority: 1 })
 ProjectSchema.index({ createdBy: 1 })
-ProjectSchema.index({ teamMembers: 1 })
+ProjectSchema.index({ 'teamMembers.memberId': 1 })
+ProjectSchema.index({ organization: 1, 'teamMembers.memberId': 1 })
+ProjectSchema.index({ organization: 1, name: 1 })
 ProjectSchema.index({ startDate: 1, endDate: 1 })
 ProjectSchema.index({ archived: 1 })
 ProjectSchema.index({ organization: 1, archived: 1 })
+ProjectSchema.index({ organization: 1, createdAt: -1 })
+ProjectSchema.index({ organization: 1, updatedAt: -1 })
+ProjectSchema.index({ organization: 1, status: 1, createdAt: -1 })
 ProjectSchema.index({ organization: 1, projectNumber: 1 }, { unique: true })
+ProjectSchema.index({ client: 1 })
+ProjectSchema.index({ 'projectRoles.user': 1 })
+ProjectSchema.index({ organization: 1, client: 1 })
+
+// Team, client, creator and project-role changes must reach cached permissions at once.
+clearPermissionCacheOnWrite(ProjectSchema)
 
 export const Project = mongoose.models.Project || mongoose.model<IProject>('Project', ProjectSchema)

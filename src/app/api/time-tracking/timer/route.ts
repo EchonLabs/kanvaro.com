@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import connectDB from '@/lib/db-config'
+import { authenticateUser } from '@/lib/auth-utils'
+import { PermissionService } from '@/lib/permissions/permission-service'
 import { ActiveTimer, IActiveTimer } from '@/models/ActiveTimer'
 import { TimeEntry } from '@/models/TimeEntry'
 import { TimeTrackingSettings } from '@/models/TimeTrackingSettings'
@@ -22,12 +24,15 @@ export async function GET(request: NextRequest) {
   try {
     await connectDB()
     
-    const { searchParams } = new URL(request.url)
-    const userId = searchParams.get('userId')
-    const organizationId = searchParams.get('organizationId')
-    if (!userId || !organizationId) {
-      return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 })
+    // F2: the user and organisation come from the sign-in, never from the
+    // request. This route used to trust userId/organizationId sent by anyone.
+    const auth = await authenticateUser()
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
+    const userId = auth.user.id
+    const organizationId = auth.user.organization
+    const { searchParams } = new URL(request.url)
 
     // Get active timer for user
     const activeTimer = await ActiveTimer.findOne({
@@ -35,16 +40,32 @@ export async function GET(request: NextRequest) {
       organization: organizationId
     }).populate('project', 'name settings').populate('task', 'title').populate('user', 'firstName lastName')
 
-    if (!activeTimer) {
-      return NextResponse.json({ activeTimer: null })
+    const clientTimezone = searchParams.get('timezone') || request.headers.get('x-timezone') || undefined
+
+    // Calculate remaining daily minutes and daily hours logged for the client
+    const effectiveSettings = await getEffectiveTimeTrackingSettings(organizationId, null)
+    let remainingDailyMinutes: number | null = null
+    let dailyHoursLogged = 0
+    const MINUTES_PER_HOUR = 60
+    if (effectiveSettings?.maxDailyHours) {
+      dailyHoursLogged = await getDailyHoursLogged(userId, organizationId, clientTimezone)
+      if (effectiveSettings.allowOvertime === false) {
+        const remainingHours = Math.max(0, effectiveSettings.maxDailyHours - dailyHoursLogged)
+        remainingDailyMinutes = remainingHours * MINUTES_PER_HOUR
+      }
     }
 
-    const autoStopResult = await enforceTimerLimitsInternal(activeTimer)
+    if (!activeTimer) {
+      return NextResponse.json({ activeTimer: null, dailyHoursLogged })
+    }
+
+    const autoStopResult = await enforceTimerLimitsInternal(activeTimer, clientTimezone)
     if (autoStopResult && autoStopResult.success) {
       return NextResponse.json(
         {
           ...autoStopResult.result,
-          activeTimer: null
+          activeTimer: null,
+          dailyHoursLogged
         },
         { status: 200 }
       )
@@ -52,23 +73,14 @@ export async function GET(request: NextRequest) {
 
     const currentDuration = calculateCurrentDurationMinutes(activeTimer, new Date())
 
-    // Calculate remaining daily minutes for the client
-    const effectiveSettings = await getEffectiveTimeTrackingSettings(organizationId, null)
-    let remainingDailyMinutes: number | null = null
-    const MINUTES_PER_HOUR = 60
-    if (effectiveSettings?.maxDailyHours && effectiveSettings.allowOvertime === false) {
-      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId)
-      const remainingHours = Math.max(0, effectiveSettings.maxDailyHours - dailyHoursLogged)
-      remainingDailyMinutes = remainingHours * MINUTES_PER_HOUR
-    }
-
     return NextResponse.json({
       activeTimer: {
         ...activeTimer.toObject(),
         currentDuration,
         isPaused: !!activeTimer.pausedAt,
         remainingDailyMinutes
-      }
+      },
+      dailyHoursLogged
     })
   } catch (error) {
     console.error('Error fetching active timer:', error)
@@ -83,11 +95,20 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json()
     
-    const { userId, organizationId, projectId, taskId, description, category, tags, isBillable, hourlyRate } = body
-    
+    // F2: the user and organisation come from the sign-in, never from the
+    // request. This route used to trust userId/organizationId sent by anyone.
+    const auth = await authenticateUser()
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
+    }
+    const userId = auth.user.id
+    const organizationId = auth.user.organization
+    // hourlyRate is deliberately not read from the body: the rate comes from
+    // the user's record or the org settings, never from the client.
+    const { projectId, taskId, description, category, tags, isBillable, timezone } = body
+    const clientTimezone = timezone || request.headers.get('x-timezone') || undefined
 
-    if (!userId || !organizationId || !projectId) {
-   
+    if (!projectId) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
@@ -104,6 +125,14 @@ export async function POST(request: NextRequest) {
     // Get project and check if time tracking is allowed
     const project = await Project.findById(projectId)
     if (!project || !project.settings.allowTimeTracking) {
+      return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+    }
+    // The project must be in the caller's organisation and visible to them.
+    if (String(project.organization) !== organizationId) {
+      return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+    }
+    const callerPermissions = await PermissionService.getUserPermissions(userId)
+    if (!PermissionService.canAccessProjectIn(callerPermissions, String(project._id))) {
       return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
     }
 
@@ -163,7 +192,7 @@ export async function POST(request: NextRequest) {
 
     // Check daily hours limit before starting timer
     if (settings.allowOvertime === false && settings.maxDailyHours) {
-      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId)
+      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId, clientTimezone)
       if (dailyHoursLogged >= settings.maxDailyHours) {
         return NextResponse.json(
           { error: `Daily time limit reached. You have already logged ${dailyHoursLogged.toFixed(1)} hours today (maximum: ${settings.maxDailyHours} hours). You cannot start a new timer until tomorrow.` },
@@ -189,17 +218,30 @@ export async function POST(request: NextRequest) {
 
     // Get user's hourly rate
     const userForRate = await User.findById(userId)
-    const finalHourlyRate = hourlyRate || userForRate?.billingRate || settings.defaultHourlyRate
+    const finalHourlyRate = userForRate?.billingRate || settings.defaultHourlyRate
 
     const startTime = new Date()
 
     // Calculate effective max session hours considering daily limit
     let effectiveMaxSession = settings.maxSessionHours
     if (settings.allowOvertime === false && settings.maxDailyHours) {
-      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId)
+      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId, clientTimezone)
       const remainingDailyHours = Math.max(0, settings.maxDailyHours - dailyHoursLogged)
       effectiveMaxSession = Math.min(settings.maxSessionHours, remainingDailyHours)
     }
+
+    const minSessionHours = (ActiveTimer.schema.path('maxSessionHours') as any)?.options?.min || 1
+    if (effectiveMaxSession < minSessionHours) {
+      const remainingMinutes = Math.round(effectiveMaxSession * 60)
+      const minSessionHoursLabel = minSessionHours === 1 ? '1 hour' : `${minSessionHours} hours`
+      return NextResponse.json(
+        {
+          error: `Daily limit almost reached. You only have ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'} remaining today, which is less than the minimum session duration of ${minSessionHoursLabel}.`
+        },
+        { status: 400 }
+      )
+    }
+
 
     // Create active timer
     const activeTimer = new ActiveTimer({
@@ -246,8 +288,12 @@ export async function POST(request: NextRequest) {
         isPaused: false
       }
     })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error starting timer:', error)
+    if (error?.name === 'ValidationError') {
+      const messages = Object.values(error.errors || {}).map((e: any) => e.message).join(', ')
+      return NextResponse.json({ error: messages || 'Active timer validation failed' }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
@@ -257,9 +303,17 @@ export async function PUT(request: NextRequest) {
     await connectDB()
     
     const body = await request.json()
-    const { userId, organizationId, action, description, category, tags } = body
+    // F2: the user and organisation come from the sign-in, never from the
+    // request. This route used to trust userId/organizationId sent by anyone.
+    const auth = await authenticateUser()
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
+    }
+    const userId = auth.user.id
+    const organizationId = auth.user.organization
+    const { action, description, category, tags, timezone } = body
 
-    if (!userId || !organizationId || !action) {
+    if (!action) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
@@ -325,11 +379,13 @@ export async function PUT(request: NextRequest) {
         break
 
       case 'stop': {
+        const clientTimezone = timezone || request.headers.get('x-timezone') || undefined
         const stopResult = await stopTimerInternal(activeTimer, {
           description,
           category,
           tags,
-          reason: 'manual'
+          reason: 'manual',
+          deviceTimezone: clientTimezone
         })
         // Log activity: timer stopped (non-blocking)
         if (stopResult.success && !stopResult.alreadyStopped) {

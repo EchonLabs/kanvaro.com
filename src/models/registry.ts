@@ -37,8 +37,7 @@ import './TestExecution'
 import './ProjectVersion'
 import './Counter'
 import './Notification'
-import './StandupSchedule'
-import './StandupSummary'
+import './Lesson'
 
 // Export all models for convenience
 export * from './index'

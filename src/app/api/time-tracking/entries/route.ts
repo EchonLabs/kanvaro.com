@@ -8,17 +8,15 @@ import { User } from '@/models/User'
 import { Organization } from '@/models/Organization'
 import { Task } from '@/models/Task'
 import { applyRoundingRules } from '@/lib/utils'
-import { cookies } from 'next/headers'
-import jwt from 'jsonwebtoken'
 import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { getOrgLocalDateString, getOrgLocalTimeString, calendarDayDiff, computeEffectivePastTimeLimitDays } from '@/lib/timeTrackingCutoff'
 
 import mongoose from 'mongoose'
+import { zonedTimeToUtc } from 'date-fns-tz'
 import { logActivity } from '@/lib/activity-logger'
+import { authenticateUserWithDocument } from '@/lib/auth-utils'
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key'
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key'
 
 // Super Admin, Admin, and HR can log time for any org member, on any date, unrestricted
 // by allowMembersToAddTimeLogs / pastTimeLimitDays. Everyone else may only log their own
@@ -31,7 +29,6 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get('userId')
-    const organizationId = searchParams.get('organizationId')
     const projectId = searchParams.get('projectId')
     const taskId = searchParams.get('taskId')
     const startDate = searchParams.get('startDate')
@@ -43,38 +40,16 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '50')
 
-    if (!organizationId) {
-      return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 })
+    // F3: the shared sign-in check (accepts a Bearer token as well as the
+    // cookies; this route used to carry its own cookie-only copy).
+    const auth = await authenticateUserWithDocument()
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
-    const orgId = organizationId as string
-
-    // Authenticate viewer from cookies
-    const cookieStore = cookies()
-    const accessToken = cookieStore.get('accessToken')?.value
-    const refreshToken = cookieStore.get('refreshToken')?.value
-
-    if (!accessToken && !refreshToken) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    let viewer: any = null
-    let viewerId: string = ''
-    try {
-      if (accessToken) {
-        const decoded: any = jwt.verify(accessToken, JWT_SECRET)
-        viewer = await User.findById(decoded.userId)
-      }
-    } catch { }
-    if (!viewer && refreshToken) {
-      try {
-        const decoded: any = jwt.verify(refreshToken, JWT_REFRESH_SECRET)
-        viewer = await User.findById(decoded.userId)
-      } catch { }
-    }
-    if (!viewer || !viewer.isActive) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    viewerId = viewer._id.toString()
+    const viewer: any = auth.document
+    const viewerId: string = auth.user.id
+    // F2/F3: the organisation comes from the sign-in, not ?organizationId=.
+    const orgId = auth.user.organization
 
     // Build base query
     const query: any = {
@@ -82,8 +57,10 @@ export async function GET(request: NextRequest) {
     }
 
     // Determine user scoping based on permissions and partner assignments
-    const hasViewAll = await PermissionService.hasPermission(viewerId, Permission.TIME_TRACKING_VIEW_ALL)
-    const hasViewAssigned = await PermissionService.hasPermission(viewerId, Permission.TIME_TRACKING_VIEW_ASSIGNED)
+    // Loaded once for both checks (each hasPermission call re-reads the user and projects).
+    const viewerPermissions = await PermissionService.getUserPermissions(viewerId)
+    const hasViewAll = PermissionService.hasPermissionIn(viewerPermissions, Permission.TIME_TRACKING_VIEW_ALL)
+    const hasViewAssigned = PermissionService.hasPermissionIn(viewerPermissions, Permission.TIME_TRACKING_VIEW_ASSIGNED)
 
     if (userId) {
       // Targeting a specific user
@@ -197,17 +174,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Get time entries with pagination
+    // Get time entries with pagination (run find and count concurrently)
     const skip = (page - 1) * limit
-    const timeEntries = await TimeEntry.find(query)
-      .populate('project', 'name settings')
-      .populate({ path: 'task', model: Task, select: 'title' })
-      .populate('user', 'firstName lastName email')
-      .populate('approvedBy', 'firstName lastName')
-      .sort({ startTime: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean()
+    const [timeEntries, total] = await Promise.all([
+      TimeEntry.find(query)
+        .populate('project', 'name settings')
+        .populate({ path: 'task', model: Task, select: 'title' })
+        .populate('user', 'firstName lastName email')
+        .populate('approvedBy', 'firstName lastName')
+        .sort({ startTime: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      TimeEntry.countDocuments(query)
+    ])
 
     // Normalize the response - ensure project and task are properly formatted
     // Handle cases where project/task might be deleted (populate returns null)
@@ -241,8 +221,6 @@ export async function GET(request: NextRequest) {
         task
       }
     })
-
-    const total = await TimeEntry.countDocuments(query)
 
     // Calculate totals
     const searchParamsObj = Object.fromEntries(searchParams.entries());
@@ -332,7 +310,6 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const {
       userId,
-      organizationId,
       projectId,
       taskId,
       description,
@@ -341,43 +318,27 @@ export async function POST(request: NextRequest) {
       startDateOnly,
       duration,
       isBillable,
-      hourlyRate,
       category,
       tags,
-      notes
+      notes,
+      timezone
     } = body
+    const clientTimezone = timezone || request.headers.get('x-timezone') || undefined
 
-    if (!userId || !organizationId || !projectId) {
+    if (!userId || !projectId) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // Authenticate requester from cookies
-    const cookieStore = cookies()
-    const accessToken = cookieStore.get('accessToken')?.value
-    const refreshToken = cookieStore.get('refreshToken')?.value
-
-    if (!accessToken && !refreshToken) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    // F3: the shared sign-in check (accepts a Bearer token as well as the
+    // cookies; this route used to carry its own cookie-only copy).
+    const auth = await authenticateUserWithDocument()
+    if ('error' in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status })
     }
-
-    let requester: any = null
-    let requesterId: string = ''
-    try {
-      if (accessToken) {
-        const decoded: any = jwt.verify(accessToken, JWT_SECRET)
-        requester = await User.findById(decoded.userId)
-      }
-    } catch { }
-    if (!requester && refreshToken) {
-      try {
-        const decoded: any = jwt.verify(refreshToken, JWT_REFRESH_SECRET)
-        requester = await User.findById(decoded.userId)
-      } catch { }
-    }
-    if (!requester || !requester.isActive) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    requesterId = requester._id.toString()
+    const requester: any = auth.document
+    const requesterId: string = auth.user.id
+    // F2/F3: the organisation comes from the sign-in, not the request body.
+    const organizationId = auth.user.organization
 
     // Verify the requester can create time entries for the specified user
     // Allow if: 1) Creating for themselves, OR 2) Is Super Admin/Admin/HR (unrestricted role)
@@ -392,6 +353,17 @@ export async function POST(request: NextRequest) {
     const project = await Project.findById(projectId)
     if (!project || !project.settings.allowTimeTracking) {
       return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+    }
+    // The project must be in the caller's organisation, and anyone outside the
+    // unrestricted roles must be able to see it.
+    if (String(project.organization) !== organizationId) {
+      return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+    }
+    if (!isUnrestrictedRole) {
+      const requesterPermissions = await PermissionService.getUserPermissions(requesterId)
+      if (!PermissionService.canAccessProjectIn(requesterPermissions, String(project._id))) {
+        return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
+      }
     }
 
     // If taskId is provided, verify task assignment for users without an unrestricted role
@@ -511,6 +483,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Start time cannot be after end time' }, { status: 400 })
     }
 
+    const orgForTimezone = await Organization.findById(organizationId).select('timezone').lean()
+    const orgTimezone = (orgForTimezone as any)?.timezone || 'UTC'
+    const isValidDateOnly = typeof startDateOnly === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDateOnly)
+
     // Super Admin/Admin/HR can log any date, past or future — skip these checks entirely for them.
     if (!isUnrestrictedRole) {
       const now = new Date()
@@ -519,14 +495,10 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: 'Future time logging not allowed' }, { status: 400 })
         }
       } else {
-        const orgForTimezone = await Organization.findById(organizationId).select('timezone').lean()
-        const orgTimezone = (orgForTimezone as any)?.timezone || 'UTC'
-
         // Prefer the exact calendar date the client picked (unambiguous) over re-deriving one
         // from the converted instant, which can land on the wrong day if the browser's timezone
         // differs from the organization's configured timezone. Fall back for older callers that
         // don't send it.
-        const isValidDateOnly = typeof startDateOnly === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDateOnly)
         const todayStr = getOrgLocalDateString(now, orgTimezone)
         const startDateStr = isValidDateOnly ? startDateOnly : getOrgLocalDateString(start, orgTimezone)
         const daysDiff = calendarDayDiff(startDateStr, todayStr)
@@ -547,9 +519,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Get user's hourly rate if not provided
+    // The person the entry is for must be in the caller's organisation.
     const user = await User.findById(userId)
-    const finalHourlyRate = hourlyRate || user?.billingRate || settings.defaultHourlyRate
+    if (!user || String(user.organization) !== organizationId) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    // hourlyRate is deliberately not read from the body: it comes from the
+    // user's record or the org settings, never from the client.
+    const finalHourlyRate = user.billingRate || settings.defaultHourlyRate
 
     const requestedDuration = duration || calculatedDuration
 
@@ -570,30 +547,43 @@ export async function POST(request: NextRequest) {
 
     // Check daily hours limit (when overtime is NOT allowed)
     if (settings.allowOvertime === false && settings.maxDailyHours) {
-      // Calculate already logged hours for the day of the start time
-      const entryDay = new Date(start)
-      entryDay.setHours(0, 0, 0, 0)
-      const nextDay = new Date(entryDay)
-      nextDay.setDate(nextDay.getDate() + 1)
+      const getLoggedHoursForDay = async (tz: string) => {
+        const entryDateStr = isValidDateOnly ? startDateOnly : getOrgLocalDateString(start, tz)
+        const [ey, em, ed] = entryDateStr.split('-').map(Number)
+        const nextEntryDateStr = new Date(Date.UTC(ey, em - 1, ed + 1)).toISOString().slice(0, 10)
 
-      const dailyResult = await TimeEntry.aggregate([
-        {
-          $match: {
-            user: new mongoose.Types.ObjectId(userId),
-            organization: new mongoose.Types.ObjectId(organizationId),
-            startTime: { $gte: entryDay, $lt: nextDay }
-          }
-        },
-        {
-          $group: {
-            _id: null,
-            totalDuration: { $sum: '$duration' }
-          }
-        }
-      ])
+        const entryDay = zonedTimeToUtc(`${entryDateStr} 00:00:00`, tz)
+        const nextDay = zonedTimeToUtc(`${nextEntryDateStr} 00:00:00`, tz)
 
-      const dailyMinutesLogged = dailyResult.length > 0 ? dailyResult[0].totalDuration : 0
-      const dailyHoursLogged = dailyMinutesLogged / 60
+        const dailyResult = await TimeEntry.aggregate([
+          {
+            $match: {
+              user: new mongoose.Types.ObjectId(userId),
+              organization: new mongoose.Types.ObjectId(organizationId),
+              startTime: { $gte: entryDay, $lt: nextDay }
+            }
+          },
+          {
+            $group: {
+              _id: null,
+              totalDuration: { $sum: '$duration' }
+            }
+          }
+        ])
+
+        const dailyMinutes = dailyResult.length > 0 ? dailyResult[0].totalDuration : 0
+        return dailyMinutes / 60
+      }
+
+      let dailyHoursLogged = await getLoggedHoursForDay(orgTimezone)
+      if (clientTimezone && clientTimezone !== orgTimezone) {
+        try {
+          Intl.DateTimeFormat('en-US', { timeZone: clientTimezone }).format()
+          const deviceHours = await getLoggedHoursForDay(clientTimezone)
+          dailyHoursLogged = Math.min(dailyHoursLogged, deviceHours)
+        } catch { }
+      }
+
       const requestedHours = requestedDuration / 60
 
       if (dailyHoursLogged >= settings.maxDailyHours) {

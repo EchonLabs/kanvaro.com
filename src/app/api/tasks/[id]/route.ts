@@ -5,6 +5,7 @@ import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { Sprint } from '@/models/Sprint'
+import '@/models/Story'
 import { authenticateUser } from '@/lib/auth-utils'
 import { CompletionService } from '@/lib/completion-service'
 import { notificationService } from '@/lib/notification-service'
@@ -13,7 +14,14 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logTaskFieldChanges } from '@/lib/task-activity-logger'
 import { logActivity } from '@/lib/activity-logger'
+import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
+import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
+import { hoursToMinutes } from '@/lib/standup/minutes'
+import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { toIdString } from '@/lib/utils'
+import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
+import { DEFAULT_TASK_STATUS_KEYS } from '@/constants/taskStatuses'
 
 const TASK_STATUS_SET = new Set<TaskStatus>(TASK_STATUS_VALUES)
 
@@ -107,7 +115,7 @@ function sanitizeLabels(input: any): string[] {
   return []
 }
 
-type IncomingSubtask = {
+type IncomingNestedSubtask = {
   _id?: string
   title?: unknown
   description?: unknown
@@ -115,7 +123,22 @@ type IncomingSubtask = {
   isCompleted?: unknown
 }
 
-function sanitizeSubtasks(input: any): Array<{
+type IncomingSubtask = {
+  _id?: string
+  title?: unknown
+  description?: unknown
+  status?: unknown
+  isCompleted?: unknown
+  assignedTo?: unknown
+  story?: unknown
+  dueDate?: unknown
+  type?: unknown
+  priority?: unknown
+  estimatedHours?: unknown
+  subtasks?: unknown
+}
+
+function sanitizeNestedSubtasks(input: any): Array<{
   _id?: string
   title: string
   description?: string
@@ -127,12 +150,12 @@ function sanitizeSubtasks(input: any): Array<{
   }
 
   return input
-    .filter((item: IncomingSubtask) => typeof item?.title === 'string' && item.title.trim().length > 0)
-    .map((item: IncomingSubtask) => {
+    .filter((item: IncomingNestedSubtask) => typeof item?.title === 'string' && item.title.trim().length > 0)
+    .map((item: IncomingNestedSubtask) => {
       const rawStatus = typeof item.status === 'string' ? item.status : undefined
       const status = rawStatus && TASK_STATUS_SET.has(rawStatus as TaskStatus)
         ? rawStatus as TaskStatus
-        : 'backlog'
+        : 'todo'
 
       const sanitized: {
         _id?: string
@@ -148,8 +171,8 @@ function sanitizeSubtasks(input: any): Array<{
           : status === 'done'
       }
 
-      if (item._id && typeof item._id === 'string') {
-        sanitized._id = item._id
+      if (item._id) {
+        sanitized._id = typeof item._id === 'string' ? item._id : String(item._id)
       }
 
       if (typeof item.description === 'string') {
@@ -161,6 +184,151 @@ function sanitizeSubtasks(input: any): Array<{
 
       return sanitized
     })
+}
+
+function sanitizeSubtasks(input: any): Array<{
+  _id?: string
+  title: string
+  description?: string
+  status: TaskStatus
+  isCompleted: boolean
+  assignedTo?: mongoose.Types.ObjectId
+  story?: mongoose.Types.ObjectId
+  dueDate?: Date
+  type?: 'bug' | 'feature' | 'improvement' | 'task' | 'subtask'
+  priority?: 'low' | 'medium' | 'high' | 'critical'
+  estimatedHours?: number
+  subtasks?: Array<{
+    _id?: string
+    title: string
+    description?: string
+    status: TaskStatus
+    isCompleted: boolean
+  }>
+}> {
+  if (!Array.isArray(input)) {
+    return []
+  }
+
+  const VALID_TYPES = new Set(['task', 'bug', 'feature', 'improvement', 'subtask'])
+  const VALID_PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
+
+  return input
+    .filter((item: IncomingSubtask) => typeof item?.title === 'string' && item.title.trim().length > 0)
+    .map((item: IncomingSubtask) => {
+      const rawStatus = typeof item.status === 'string' ? item.status : undefined
+      const status = rawStatus && TASK_STATUS_SET.has(rawStatus as TaskStatus)
+        ? rawStatus as TaskStatus
+        : 'todo'
+
+      const sanitized: {
+        _id?: string
+        title: string
+        description?: string
+        status: TaskStatus
+        isCompleted: boolean
+        assignedTo?: mongoose.Types.ObjectId
+        story?: mongoose.Types.ObjectId
+        dueDate?: Date
+        type?: 'bug' | 'feature' | 'improvement' | 'task' | 'subtask'
+        priority?: 'low' | 'medium' | 'high' | 'critical'
+        estimatedHours?: number
+        subtasks?: Array<{
+          _id?: string
+          title: string
+          description?: string
+          status: TaskStatus
+          isCompleted: boolean
+        }>
+      } = {
+        title: (item.title as string).trim(),
+        status,
+        isCompleted: typeof item.isCompleted === 'boolean'
+          ? item.isCompleted
+          : status === 'done',
+        type: typeof item.type === 'string' && VALID_TYPES.has(item.type) ? (item.type as any) : 'subtask',
+        priority: typeof item.priority === 'string' && VALID_PRIORITIES.has(item.priority) ? (item.priority as any) : 'medium',
+        subtasks: sanitizeNestedSubtasks(item.subtasks)
+      }
+
+      if (sanitized.subtasks && sanitized.subtasks.length > 0) {
+        const hasIncompleteNested = sanitized.subtasks.some(
+          (nst: any) => !(nst.isCompleted || nst.status === 'done' || nst.status === 'completed')
+        )
+        if (hasIncompleteNested && (sanitized.status === 'done' || (sanitized.status as any) === 'completed' || sanitized.isCompleted)) {
+          sanitized.status = 'in_progress'
+          sanitized.isCompleted = false
+        }
+      }
+
+      if (item._id) {
+        sanitized._id = typeof item._id === 'string' ? item._id : String(item._id)
+      }
+
+      if (typeof item.description === 'string') {
+        const trimmed = item.description.trim()
+        if (trimmed.length > 0) {
+          sanitized.description = trimmed
+        }
+      }
+
+      if (item.assignedTo) {
+        const rawId = typeof item.assignedTo === 'string'
+          ? item.assignedTo.trim()
+          : (typeof item.assignedTo === 'object' && item.assignedTo !== null && '_id' in item.assignedTo)
+            ? String((item.assignedTo as any)._id).trim()
+            : undefined
+
+        if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
+          sanitized.assignedTo = new mongoose.Types.ObjectId(rawId)
+        }
+      }
+
+      if (item.story) {
+        const rawId = typeof item.story === 'string'
+          ? item.story.trim()
+          : (typeof item.story === 'object' && item.story !== null && '_id' in item.story)
+            ? String((item.story as any)._id).trim()
+            : undefined
+
+        if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
+          sanitized.story = new mongoose.Types.ObjectId(rawId)
+        }
+      }
+
+      if (item.dueDate) {
+        const d = new Date(item.dueDate as any)
+        if (!Number.isNaN(d.getTime())) {
+          sanitized.dueDate = d
+        }
+      }
+
+      if (item.estimatedHours !== undefined && item.estimatedHours !== null && item.estimatedHours !== '') {
+        const val = typeof item.estimatedHours === 'number' ? item.estimatedHours : Number(item.estimatedHours)
+        if (!Number.isNaN(val) && val >= 0) {
+          sanitized.estimatedHours = val
+        }
+      }
+
+      return sanitized
+    })
+}
+
+function areAllSubtasksCompleted(subtasks: any[]): boolean {
+  if (!subtasks || subtasks.length === 0) return true
+  return subtasks.every(st => {
+    const isStDone = st.isCompleted === true || st.status === 'done'
+    if (!isStDone) return false
+    if (st.subtasks && Array.isArray(st.subtasks) && st.subtasks.length > 0) {
+      return st.subtasks.every((nested: any) => nested.isCompleted === true || nested.status === 'done')
+    }
+    return true
+  })
+}
+
+function hasAnyIncompleteSubtasks(subtasks: any[]): boolean {
+  if (!subtasks || subtasks.length === 0) return false
+  return !areAllSubtasksCompleted(subtasks)
 }
 
 function sanitizeAttachments(
@@ -205,6 +373,61 @@ function sanitizeAttachments(
     })
 }
 
+/**
+ * Automatically adjust dependent task dates when a blocking task's schedule changes (delayed)
+ */
+async function adjustDependentTasksSchedule(
+  blockingTaskId: string | mongoose.Types.ObjectId,
+  delayMs: number,
+  organizationId: any,
+  visited: Set<string> = new Set()
+): Promise<string[]> {
+  const blockingIdStr = blockingTaskId.toString()
+  if (visited.has(blockingIdStr) || delayMs <= 0) return []
+  visited.add(blockingIdStr)
+
+  const adjustedTaskIds: string[] = []
+
+  // Find all tasks that depend directly on this blocking task
+  const dependentTasks = await Task.find({
+    dependencies: new mongoose.Types.ObjectId(blockingIdStr),
+    organization: organizationId
+  }).select('_id startDate dueDate dependencies title displayId')
+
+  for (const depTask of dependentTasks) {
+    const depIdStr = depTask._id.toString()
+    if (visited.has(depIdStr)) continue
+
+    const updates: Record<string, any> = { updatedAt: new Date() }
+
+    if (depTask.startDate) {
+      const oldStart = new Date(depTask.startDate).getTime()
+      updates.startDate = new Date(oldStart + delayMs)
+    }
+
+    if (depTask.dueDate) {
+      const oldDue = new Date(depTask.dueDate).getTime()
+      updates.dueDate = new Date(oldDue + delayMs)
+    }
+
+    if (updates.startDate || updates.dueDate) {
+      await Task.updateOne({ _id: depTask._id }, { $set: updates })
+      adjustedTaskIds.push(depIdStr)
+
+      // Recursively cascade to downstream tasks dependent on depTask
+      const downstreamIds = await adjustDependentTasksSchedule(
+        depTask._id,
+        delayMs,
+        organizationId,
+        visited
+      )
+      adjustedTaskIds.push(...downstreamIds)
+    }
+  }
+
+  return adjustedTaskIds
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -224,6 +447,11 @@ export async function GET(
     const userId = user.id
     const organizationId = user.organization
     const taskId = params.id
+
+    // A path like /api/tasks/create is not a task id; answer 404, not a cast error 500.
+    if (!mongoose.Types.ObjectId.isValid(taskId)) {
+      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    }
 
     // Check if user has permission to view all tasks
     const [hasTaskViewAll, hasProjectViewAll, canViewAssignedProjects] = await Promise.all([
@@ -258,6 +486,8 @@ export async function GET(
       .populate([
         { path: 'project', select: '_id name' },
         { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
+        { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
         { path: 'assignedBy', select: 'firstName lastName email' },
         { path: 'comments.author', select: 'firstName lastName email' },
@@ -272,7 +502,12 @@ export async function GET(
         },
         { path: 'sprint', select: 'name status startDate endDate' },
         { path: 'parentTask', select: 'title' },
-        { path: 'attachments.uploadedBy', select: 'firstName lastName email' }
+        { path: 'attachments.uploadedBy', select: 'firstName lastName email' },
+        {
+          path: 'dependencies',
+          select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+        }
       ])
 
     if (!task) {
@@ -282,9 +517,20 @@ export async function GET(
       )
     }
 
+    const blockingTasks = await Task.find({
+      dependencies: task._id,
+      organization: organizationId
+    })
+      .select('_id displayId taskNumber title status priority type project assignedTo dueDate')
+      .populate('assignedTo.user', '_id firstName lastName email avatar')
+      .lean()
+
+    const taskData = task.toObject()
+    taskData.blockingTasks = blockingTasks || []
+
     return NextResponse.json({
       success: true,
-      data: task
+      data: taskData
     })
 
   } catch (error) {
@@ -316,6 +562,11 @@ export async function PUT(
     const userId = user.id
     const organizationId = user.organization
     const taskId = params.id
+
+    // A path like /api/tasks/create is not a task id; answer 404, not a cast error 500.
+    if (!mongoose.Types.ObjectId.isValid(taskId)) {
+      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    }
 
     const rawUpdate = await request.json()
     const updateData: Record<string, any> = { ...rawUpdate }
@@ -376,6 +627,15 @@ export async function PUT(
       } else {
         const numeric = typeof value === 'number' ? value : Number(value)
         updateData.estimatedHours = Number.isFinite(numeric) ? numeric : undefined
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(updateData, 'startDate')) {
+      const value = updateData.startDate
+      if (!value) {
+        updateData.startDate = undefined
+      } else {
+        updateData.startDate = new Date(value)
       }
     }
 
@@ -445,6 +705,12 @@ export async function PUT(
       }
     }
 
+    if (Object.prototype.hasOwnProperty.call(updateData, 'module')) {
+      if (typeof updateData.module === 'string') {
+        updateData.module = updateData.module.trim()
+      }
+    }
+
     // Normalize sprint field - handle null, undefined, empty string
     if (Object.prototype.hasOwnProperty.call(updateData, 'sprint')) {
       if (updateData.sprint === null || updateData.sprint === undefined || updateData.sprint === '') {
@@ -493,11 +759,142 @@ export async function PUT(
       )
     }
 
+    // Ensure the target sprint belongs to this organization and project.
+    if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(currentTask.sprint)) {
+      const sprintProjectId = toIdString(updateData.project) || toIdString(currentTask.project)
+      if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
+        return NextResponse.json(
+          { error: 'Sprint not found in this task\'s project' },
+          { status: 400 }
+        )
+      }
+    }
+
+    // Reject a status the task's project does not have (e.g. a drag from the
+    // "All Projects" board into another project's custom column). 'backlog' is
+    // a system status used by the sprint/backlog flows, so it is always allowed.
+    if (typeof updateData.status === 'string' && updateData.status !== currentTask.status) {
+      const statusProjectId = updateData.project || (currentTask.project as any)?._id?.toString() || currentTask.project?.toString()
+      const statusProject = await Project.findOne({ _id: statusProjectId, organization: organizationId })
+        .select('settings.kanbanStatuses')
+        .lean()
+      const customStatuses = (statusProject as any)?.settings?.kanbanStatuses
+      const allowedStatuses: string[] = Array.isArray(customStatuses) && customStatuses.length > 0
+        ? customStatuses.map((s: any) => s.key)
+        : [...DEFAULT_TASK_STATUS_KEYS]
+      if (updateData.status !== 'backlog' && !allowedStatuses.includes(updateData.status)) {
+        return NextResponse.json(
+          { success: false, error: `Status "${updateData.status}" is not available for this task's project` },
+          { status: 400 }
+        )
+      }
+    }
+
+    let scheduleDelayMs = 0
+    if (Object.prototype.hasOwnProperty.call(updateData, 'dueDate')) {
+      const oldTime = currentTask.dueDate ? new Date(currentTask.dueDate).getTime() : null
+      const newTime = updateData.dueDate ? new Date(updateData.dueDate).getTime() : null
+      if (oldTime !== newTime) {
+        updateData.remindersSent = {
+          dueSoon24h: false,
+          overdue: false
+        }
+      }
+      if (oldTime && newTime && newTime > oldTime) {
+        scheduleDelayMs = newTime - oldTime
+      }
+    }
+
+    const hasCategoryUpdate = Object.prototype.hasOwnProperty.call(updateData, 'category')
+    if (hasCategoryUpdate) {
+      const categoryInput = typeof updateData.category === 'string'
+        ? updateData.category.trim()
+        : ''
+      if (!categoryInput) {
+        return NextResponse.json({ error: 'Category is required' }, { status: 400 })
+      }
+
+      const categoryProjectId = updateData.project || currentTask.project.toString()
+      const categoryProject = await Project.findOne({ _id: categoryProjectId, organization: organizationId })
+        .select('settings.taskCategories')
+        .lean()
+      const categoryProjectData = Array.isArray(categoryProject) ? categoryProject[0] : categoryProject
+      const category = ((categoryProjectData as any)?.settings?.taskCategories || []).find((item: any) =>
+        item.key === categoryInput || item.title === categoryInput
+      )
+      if (!category) {
+        return NextResponse.json({ error: 'Select a valid task category for this project' }, { status: 400 })
+      }
+      updateData.category = category.key
+    }
+
     console.log('[Task PUT] Current task loaded', {
       taskId,
       currentStatus: currentTask.status,
       currentSprint: currentTask.sprint
     })
+
+    // `estimatedHours` is only a mirror of `originalEstimateMinutes`, so an edit
+    // that wrote it alone changed nothing planning reads — the checklist's Fix
+    // led here and its warning never cleared. A changed value is a manual
+    // estimate in hours, the same as the planning screen's inline entry
+    // (PLN-15). A frozen original (DAT-6) is left to the revise flow.
+    if (
+      typeof updateData.estimatedHours === 'number' &&
+      updateData.estimatedHours > 0 &&
+      updateData.estimatedHours !== currentTask.estimatedHours &&
+      !currentTask.estimateLockedAt
+    ) {
+      const minutes = hoursToMinutes(updateData.estimatedHours)
+      updateData.originalEstimateMinutes = minutes
+      updateData.remainingEstimateMinutes = minutes
+      updateData.estimateUnit = 'hours'
+      updateData.estimateValue = updateData.estimatedHours
+      updateData.estimateMethod = 'manual'
+      updateData.estimatedAt = new Date()
+      updateData.estimatedBy = userId
+    }
+
+    // Auto-sync subtask assignees: ensure anyone assigned to a subtask is also in assignedTo
+    if (Object.prototype.hasOwnProperty.call(updateData, 'subtasks') && Array.isArray(updateData.subtasks)) {
+      const subtaskAssigneeIds = new Set<string>()
+      for (const st of updateData.subtasks) {
+        if (st.assignedTo) {
+          subtaskAssigneeIds.add(st.assignedTo.toString())
+        }
+      }
+      if (subtaskAssigneeIds.size > 0) {
+        let currentAssignedTo: any[] = []
+        let hasAssignedToInPayload = false
+        if (Object.prototype.hasOwnProperty.call(updateData, 'assignedTo') && Array.isArray(updateData.assignedTo)) {
+          currentAssignedTo = [...updateData.assignedTo]
+          hasAssignedToInPayload = true
+        } else if (Array.isArray(currentTask.assignedTo)) {
+          currentAssignedTo = currentTask.assignedTo.map((item: any) => ({
+            user: item?.user?._id ? item.user._id.toString() : (item?.user ? item.user.toString() : item.toString()),
+            firstName: item?.firstName,
+            lastName: item?.lastName,
+            email: item?.email,
+            hourlyRate: item?.hourlyRate
+          }))
+        }
+
+        let addedAny = false
+        for (const subAssigneeId of Array.from(subtaskAssigneeIds)) {
+          const alreadyInTask = currentAssignedTo.some((item: any) => {
+            const uid = item?.user?._id ? item.user._id.toString() : (item?.user ? item.user.toString() : item.toString())
+            return uid === subAssigneeId
+          })
+          if (!alreadyInTask) {
+            currentAssignedTo.push({ user: subAssigneeId })
+            addedAny = true
+          }
+        }
+        if (hasAssignedToInPayload || addedAny) {
+          updateData.assignedTo = currentAssignedTo
+        }
+      }
+    }
 
     // Handle project changes - regenerate taskNumber and displayId for new project
     if (updateData.project && updateData.project !== currentTask.project.toString()) {
@@ -550,9 +947,43 @@ export async function PUT(
       updateData.position = maxPosition ? maxPosition.position + 1 : 0
     }
 
+    // When changing status to 'backlog', remove task from any sprint, unarchive, and move to backlog
+    // Tasks added to a sprint keep status 'backlog', so an edit that merely re-sends
+    // that unchanged status (e.g. the Edit Task form) must not evict the task.
+    // Evict only on a real transition to backlog or an explicit `sprint: null`.
+    const explicitlyClearsSprint =
+      Object.prototype.hasOwnProperty.call(updateData, 'sprint') && !updateData.sprint
+    if (
+      updateData.status === 'backlog' &&
+      (currentTask.status !== 'backlog' || explicitlyClearsSprint)
+    ) {
+      updateData.sprint = null
+      updateData.archived = false
+      updateData.completedAt = null
+      if (currentTask.sprint) {
+        const oldSprintId = (typeof currentTask.sprint === 'object' && currentTask.sprint !== null && '_id' in currentTask.sprint)
+          ? currentTask.sprint._id
+          : currentTask.sprint
+        updateData.movedFromSprint = oldSprintId
+
+        // Remove task immediately from the sprint's tasks array
+        await Sprint.findByIdAndUpdate(
+          oldSprintId,
+          { $pull: { tasks: taskId } }
+        ).exec().catch(err => console.error('Failed to pull backlog task from sprint:', err))
+      }
+    }
+
+    // When adding/moving an archived task to a sprint, unarchive and reset it to 'todo'
     // When adding task to sprint, only change status to 'todo' if currently 'backlog'
     if (Object.prototype.hasOwnProperty.call(updateData, 'sprint') && updateData.sprint) {
-      if (Object.prototype.hasOwnProperty.call(updateData, 'status')) {
+      if (currentTask.archived) {
+        updateData.archived = false
+        updateData.completedAt = null
+        if (!updateData.status || currentTask.status === 'done' || currentTask.status === 'completed') {
+          updateData.status = updateData.status || 'todo'
+        }
+      } else if (Object.prototype.hasOwnProperty.call(updateData, 'status')) {
         // Only apply status change if current status is 'backlog'
         if (currentTask.status !== 'backlog' && updateData.status === 'todo') {
           delete updateData.status // Don't change status if not backlog
@@ -560,7 +991,7 @@ export async function PUT(
       }
     }
 
-    // If task status is changing to 'todo', update all sub-tasks to 'todo'
+    // If task status is changing to 'todo', update all sub-tasks and nested sub-tasks to 'todo'
     if (updateData.status === 'todo' && currentTask.status !== 'todo') {
       // Use existing subtasks from currentTask if subtasks are not being updated in this request
       const subtasksToUpdate = Object.prototype.hasOwnProperty.call(updateData, 'subtasks')
@@ -569,13 +1000,104 @@ export async function PUT(
 
       if (subtasksToUpdate.length > 0) {
         const updatedSubtasks = subtasksToUpdate.map((subtask: any) => ({
-          _id: subtask._id,
-          title: subtask.title || '',
-          description: subtask.description,
+          ...subtask,
           status: 'todo' as TaskStatus,
-          isCompleted: false
+          isCompleted: false,
+          subtasks: Array.isArray(subtask.subtasks)
+            ? subtask.subtasks.map((nested: any) => ({
+                ...nested,
+                status: 'todo' as TaskStatus,
+                isCompleted: false
+              }))
+            : []
         }))
         updateData.subtasks = updatedSubtasks
+      }
+    }
+
+    // Sanitize dependencies if provided
+    if (Object.prototype.hasOwnProperty.call(updateData, 'dependencies')) {
+      if (Array.isArray(updateData.dependencies)) {
+        updateData.dependencies = updateData.dependencies
+          .map((d: any) => (typeof d === 'object' && d !== null && '_id' in d ? d._id : d))
+          .filter((id: any) => mongoose.Types.ObjectId.isValid(id))
+          .map((id: any) => new mongoose.Types.ObjectId(id))
+      } else {
+        delete updateData.dependencies
+      }
+    }
+
+    // Subtask and Dependency completion rules:
+    // 1. Task cannot be marked done if any subtask or nested subtask is incomplete
+    // 2. Task cannot be marked done if any prerequisite blocking dependency is incomplete (Option B Guard)
+    // 3. If all subtasks are completed, automatically mark the main task as complete (provided no blockers exist)
+    // 4. If a done task has subtasks updated to incomplete, revert task to in_progress
+    const effectiveSubtasks = Object.prototype.hasOwnProperty.call(updateData, 'subtasks')
+      ? updateData.subtasks
+      : (currentTask.subtasks && Array.isArray(currentTask.subtasks) ? currentTask.subtasks : [])
+
+    const effectiveDependencies = Object.prototype.hasOwnProperty.call(updateData, 'dependencies')
+      ? updateData.dependencies
+      : currentTask.dependencies
+
+    if (updateData.status === 'done') {
+      if (hasAnyIncompleteSubtasks(effectiveSubtasks)) {
+        return NextResponse.json(
+          { error: 'Cannot mark task as complete: all subtasks and nested subtasks must be completed first.' },
+          { status: 400 }
+        )
+      }
+
+      // Check for incomplete blocking dependencies
+      if (effectiveDependencies && Array.isArray(effectiveDependencies) && effectiveDependencies.length > 0) {
+        const depIds = effectiveDependencies.map((d: any) =>
+          typeof d === 'object' && d !== null && '_id' in d ? d._id : d
+        ).filter(Boolean)
+
+        if (depIds.length > 0) {
+          const incompleteBlockers = await Task.find({
+            _id: { $in: depIds },
+            status: { $nin: ['done', 'cancelled'] }
+          }).select('displayId taskNumber title').lean()
+
+          if (incompleteBlockers.length > 0) {
+            const blockerNames = incompleteBlockers
+              .map((b: any) => b.displayId || `#${b.taskNumber || ''}`)
+              .join(', ')
+            return NextResponse.json(
+              { error: `Cannot mark task as complete: blocked by incomplete task(s): ${blockerNames}.` },
+              { status: 400 }
+            )
+          }
+        }
+      }
+
+      updateData.completedAt = new Date()
+    } else if (Object.prototype.hasOwnProperty.call(updateData, 'subtasks')) {
+      if (effectiveSubtasks.length > 0 && areAllSubtasksCompleted(effectiveSubtasks)) {
+        // Only auto-mark 'done' if there are no incomplete blockers
+        const depIds = (effectiveDependencies || []).map((d: any) =>
+          typeof d === 'object' && d !== null && '_id' in d ? d._id : d
+        ).filter(Boolean)
+
+        let isBlocked = false
+        if (depIds.length > 0) {
+          const incompleteCount = await Task.countDocuments({
+            _id: { $in: depIds },
+            status: { $nin: ['done', 'cancelled'] }
+          })
+          if (incompleteCount > 0) isBlocked = true
+        }
+
+        if (!isBlocked) {
+          updateData.status = 'done'
+          updateData.completedAt = new Date()
+        }
+      } else if (hasAnyIncompleteSubtasks(effectiveSubtasks)) {
+        if (currentTask.status === 'done' || updateData.status === 'done') {
+          updateData.status = 'in_progress'
+          updateData.completedAt = null
+        }
       }
     }
 
@@ -626,6 +1148,8 @@ export async function PUT(
       .populate([
         { path: 'project', select: '_id name' },
         { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
+        { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
         { path: 'assignedBy', select: 'firstName lastName email' },
         {
@@ -638,7 +1162,12 @@ export async function PUT(
         },
         { path: 'sprint', select: 'name status startDate endDate teamMembers' },
         { path: 'parentTask', select: 'title' },
-        { path: 'attachments.uploadedBy', select: 'firstName lastName email' }
+        { path: 'attachments.uploadedBy', select: 'firstName lastName email' },
+        {
+          path: 'dependencies',
+          select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+        }
       ])
       .lean()
 
@@ -670,6 +1199,36 @@ export async function PUT(
 
     // Cast to LeanTask type for type safety (using unknown first to avoid type errors)
     const task: LeanTask = taskResultTyped as unknown as LeanTask
+
+    // An estimate typed in here makes the task unfinalizable in any open
+    // late-addition poker round, which would otherwise stay open (and keep
+    // inviting its voters) for the rest of the sprint.
+    if (typeof updateData.originalEstimateMinutes === 'number') {
+      await settleLateAdditionRoundsForTasks([taskId], 'Task PUT')
+    }
+
+    // Automatically adjust dependent tasks' schedule if blocking task was delayed
+    if (scheduleDelayMs > 0) {
+      try {
+        const adjustedIds = await adjustDependentTasksSchedule(taskId, scheduleDelayMs, organizationId)
+        if (adjustedIds.length > 0) {
+          console.log(`[Task Schedule Auto-Adjust] Shifted ${adjustedIds.length} dependent task(s) by ${Math.round(scheduleDelayMs / 86400000)} days due to blocking task ${taskId} delay`)
+          invalidateCache(`tasks:*:org:${organizationId}:*`).catch(() => {})
+        }
+      } catch (err) {
+        console.error('Failed to auto-adjust dependent tasks schedule:', err)
+      }
+    }
+
+    // Sync sprint team if sprint or assignees changed
+    if (
+      task.sprint &&
+      ['sprint', 'assignedTo', 'subtasks'].some((key) => Object.prototype.hasOwnProperty.call(updateData, key))
+    ) {
+      await syncSprintTeamFromTasks([taskId], organizationId).catch(err =>
+        console.error('Failed to sync sprint team from task assignees:', err)
+      )
+    }
 
     // Prepare response immediately
     const responseData = {
@@ -860,8 +1419,11 @@ export async function PUT(
         // Send notifications for important changes (non-blocking)
         const notificationPromises: Promise<unknown>[] = []
 
+        // Check if assignedTo was explicitly included in the update payload
+        const hasAssignedToUpdate = Object.prototype.hasOwnProperty.call(updateData, 'assignedTo')
+
         // Notify if task was assigned to someone new
-        const currentAssignedToIds = Array.isArray(currentTask.assignedTo)
+        const currentAssignedToIds: string[] = Array.isArray(currentTask.assignedTo)
           ? currentTask.assignedTo.map((item: any) => {
             if (typeof item === 'object' && item.user) {
               return typeof item.user === 'object' ? item.user._id?.toString() : item.user.toString()
@@ -869,99 +1431,27 @@ export async function PUT(
             return item.toString()
           })
           : currentTask.assignedTo ? [currentTask.assignedTo.toString()] : []
-        const newAssignedToIds = Array.isArray(updateData.assignedTo)
+        const newAssignedToIds: string[] = hasAssignedToUpdate ? (Array.isArray(updateData.assignedTo)
           ? updateData.assignedTo.map((item: any) => {
             if (typeof item === 'object' && item.user) {
               return typeof item.user === 'object' ? item.user._id?.toString() : item.user.toString()
             }
             return item.toString()
           })
+          : [])
+          : currentAssignedToIds
+
+        const assignedUsersChanged = hasAssignedToUpdate && (JSON.stringify(currentAssignedToIds.sort()) !== JSON.stringify(newAssignedToIds.sort()))
+
+        const baseUrl = resolveBaseUrl(request)
+
+        // Find newly assigned users (users in newAssignedToIds but not in currentAssignedToIds)
+        const newlyAssignedUsers = assignedUsersChanged
+          ? newAssignedToIds.filter(id => !currentAssignedToIds.includes(id))
           : []
 
-        const assignedUsersChanged = JSON.stringify(currentAssignedToIds.sort()) !== JSON.stringify(newAssignedToIds.sort())
-
-        let baseUrl: string
-
-        // First, check if NEXT_PUBLIC_APP_URL is explicitly set (recommended for all environments)
-        if (process.env.NEXT_PUBLIC_APP_URL) {
-          baseUrl = process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '') // Remove trailing slash
-          console.log('baseUrl from NEXT_PUBLIC_APP_URL:', baseUrl)
-        } else {
-          // Fall back to detecting from request headers
-          // When behind a proxy/load balancer, check x-forwarded-* headers first
-          const forwardedHost = request.headers.get('x-forwarded-host')
-          const forwardedProto = request.headers.get('x-forwarded-proto')
-
-          // Get the host from various sources, prioritizing origin/referer headers for external URLs
-          const originHeader = request.headers.get('origin')
-          const refererHeader = request.headers.get('referer')
-          const hostHeader = request.headers.get('host')
-
-          // Extract host from origin or referer (these usually have the correct external domain)
-          let extractedHost: string | null = null
-          let extractedProtocol: string | null = null
-
-          if (originHeader) {
-            try {
-              const originUrl = new URL(originHeader)
-              extractedHost = originUrl.host
-              extractedProtocol = originUrl.protocol.replace(':', '')
-            } catch (e) {
-              // Invalid origin, continue
-            }
-          }
-
-          if (!extractedHost && refererHeader) {
-            try {
-              const refererUrl = new URL(refererHeader)
-              extractedHost = refererUrl.host
-              extractedProtocol = refererUrl.protocol.replace(':', '')
-            } catch (e) {
-              // Invalid referer, continue
-            }
-          }
-
-          // Determine protocol
-          let protocol: string
-          if (extractedProtocol) {
-            protocol = extractedProtocol
-          } else if (forwardedProto) {
-            protocol = forwardedProto.split(',')[0].trim() // Use first proto if multiple
-          } else if (hostHeader?.includes('localhost') || hostHeader?.includes('127.0.0.1')) {
-            protocol = 'http'
-          } else {
-            protocol = 'https' // Default to https for production domains
-          }
-
-          // Determine host - prefer extracted host from origin/referer, then forwarded host, then host header
-          let host: string
-          if (extractedHost && !extractedHost.includes('localhost') && !extractedHost.includes('127.0.0.1')) {
-            // Use extracted host if it's a valid external domain
-            host = extractedHost
-          } else if (forwardedHost) {
-            host = forwardedHost.split(',')[0].trim() // Use first host if multiple
-          } else if (hostHeader) {
-            host = hostHeader.replace(/^https?:\/\//, '') // Remove protocol if present
-          } else {
-            host = 'localhost:3000' // Fallback
-            protocol = 'http'
-          }
-
-          // Clean up host (remove any protocol prefix, remove trailing slash, remove port if default)
-          host = host.replace(/^https?:\/\//, '').replace(/\/$/, '')
-          // Remove default ports
-          host = host.replace(/^(.+):80$/, '$1')
-          host = host.replace(/^(.+):443$/, '$1')
-
-          baseUrl = `${protocol}://${host}`
-          console.log('baseUrl from fallback logic:', baseUrl)
-        }
-
-        if (assignedUsersChanged && newAssignedToIds.length > 0) {
-          // Find newly assigned users (users in newAssignedToIds but not in currentAssignedToIds)
-          const newlyAssignedUsers = newAssignedToIds.filter(id => !currentAssignedToIds.includes(id))
-
-          newlyAssignedUsers.forEach(userId => {
+        if (assignedUsersChanged) {
+          newlyAssignedUsers.forEach(newUserId => {
             console.log('Using baseUrl for assignment notification:', baseUrl)
             notificationPromises.push(
               Project.findById(taskProjectId).select('name').lean().then(projectResult => {
@@ -970,7 +1460,7 @@ export async function PUT(
                 return notificationService.notifyTaskUpdate(
                   taskIdStr,
                   'assigned',
-                  userId,
+                  newUserId,
                   organizationId,
                   task.title,
                   project?.name,
@@ -980,6 +1470,32 @@ export async function PUT(
                 console.error('Failed to send assignment notification:', error)
               })
             )
+          })
+
+          // Find removed users (users in currentAssignedToIds but not in newAssignedToIds)
+          const removedUsers = currentAssignedToIds.filter((id: string) => !newAssignedToIds.includes(id))
+
+          removedUsers.forEach((removedUserId: string) => {
+            if (removedUserId !== userId) {
+              console.log('Using baseUrl for unassignment notification:', baseUrl)
+              notificationPromises.push(
+                Project.findById(taskProjectId).select('name').lean().then(projectResult => {
+                  const projectResultTyped = Array.isArray(projectResult) ? projectResult[0] : projectResult
+                  const project: LeanProject = projectResultTyped as LeanProject
+                  return notificationService.notifyTaskUpdate(
+                    taskIdStr,
+                    'unassigned',
+                    removedUserId,
+                    organizationId,
+                    task.title,
+                    project?.name,
+                    baseUrl
+                  )
+                }).catch(error => {
+                  console.error('Failed to send unassignment notification:', error)
+                })
+              )
+            }
           })
         }
 
@@ -1012,28 +1528,41 @@ export async function PUT(
           )
         }
 
-        // Notify assignees if task was updated (but not by them)
-        const currentAssignees = Array.isArray(currentTask.assignedTo)
-          ? currentTask.assignedTo.map((id: any) => id.toString())
-          : currentTask.assignedTo ? [currentTask.assignedTo.toString()] : []
-
+        // Notify remaining existing assignees if task was updated (exclude newly assigned users and the editor)
+        const currentAssignees = Object.prototype.hasOwnProperty.call(updateData, 'assignedTo') ? newAssignedToIds : currentAssignedToIds
+        const isStatusChanged = updateData.status && updateData.status !== currentTask.status
+        const formatStatus = (s?: string) => (s || '').replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())
+        const oldStatusLabel = isStatusChanged ? formatStatus(currentTask.status) : ''
+        const newStatusLabel = isStatusChanged ? formatStatus(updateData.status) : ''
 
         currentAssignees.forEach((assigneeId: string) => {
-          if (assigneeId !== userId) {
+          if (assigneeId !== userId && !newlyAssignedUsers.includes(assigneeId)) {
             console.log('Using baseUrl for update notification:', baseUrl)
             notificationPromises.push(
               Project.findById(taskProjectId).select('name').lean().then(projectResult => {
                 const projectResultTyped = Array.isArray(projectResult) ? projectResult[0] : projectResult
                 const project: LeanProject = projectResultTyped as LeanProject
-                return notificationService.notifyTaskUpdate(
-                  taskIdStr,
-                  'updated',
-                  assigneeId,
-                  organizationId,
-                  task.title,
-                  project?.name,
-                  baseUrl
-                )
+                const projectName = project?.name
+                const title = isStatusChanged ? 'Task Status Changed' : 'Task Updated'
+                const message = isStatusChanged
+                  ? `Task "${task.title}"\n${oldStatusLabel} -> ${newStatusLabel}${projectName ? ` in project "${projectName}"` : ''}`
+                  : `Task "${task.title}" has been updated${projectName ? ` in project "${projectName}"` : ''}`
+
+                return notificationService.createNotification(assigneeId, organizationId, {
+                  type: 'task',
+                  title,
+                  message,
+                  data: {
+                    entityType: 'task',
+                    entityId: taskIdStr,
+                    action: 'updated',
+                    priority: 'medium',
+                    url: `${baseUrl}/tasks/${taskIdStr}`,
+                    projectName
+                  },
+                  sendEmail: true,
+                  sendPush: true
+                })
               }).catch(error => {
                 console.error('Failed to send update notification:', error)
               })
@@ -1087,6 +1616,11 @@ export async function DELETE(
     const organizationId = user.organization
     const taskId = params.id
 
+    // A path like /api/tasks/create is not a task id; answer 404, not a cast error 500.
+    if (!mongoose.Types.ObjectId.isValid(taskId)) {
+      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    }
+
     const canDeleteTask = await PermissionService.hasPermission(userId, Permission.TASK_DELETE)
     if (!canDeleteTask) {
       return NextResponse.json(
@@ -1109,6 +1643,34 @@ export async function DELETE(
       )
     }
 
+    // E64: close any carry-forward register items still pointing at this
+    // task before they're left dangling forever, referencing a task that no
+    // longer exists. findOneAndDelete already returned the task's identity
+    // (title/displayId) atomically, so this reads it from the returned
+    // document rather than needing a lookup before the delete. Awaited
+    // (unlike the cache invalidation below) because this is the correctness
+    // fix itself, not a best-effort side effect. The task is already
+    // irreversibly deleted by this point, so a failure here must not fail
+    // the request or change its status — but it must not be silently
+    // swallowed either, since it leaves the carry-forward register
+    // inconsistent (the exact bug E64 exists to prevent). Surfaced as a
+    // non-fatal warning on the success response instead.
+    const warnings: string[] = []
+    try {
+      await closeCarryForwardItemsForDeletedTask({
+        taskId,
+        deletedBy: userId,
+        taskLabel: (task as any).displayId || (task as any).title
+      })
+    } catch (error) {
+      console.error('Failed to auto-close carry-forward items for deleted task:', error)
+      warnings.push('Failed to auto-close related carry-forward items')
+    }
+
+    // A deleted task can never be finalized, so a late-addition round that
+    // queued it would never finish. Never throws.
+    await settleLateAdditionRoundsForTasks([taskId], 'Task DELETE')
+
     // Invalidate tasks cache for this organization (non-blocking)
     // Don't await to avoid blocking the response
     invalidateCache(`tasks:*:org:${organizationId}:*`).catch(error => {
@@ -1118,7 +1680,8 @@ export async function DELETE(
 
     return NextResponse.json({
       success: true,
-      message: 'Task deleted successfully'
+      message: 'Task deleted successfully',
+      ...(warnings.length > 0 ? { warnings } : {})
     })
 
   } catch (error) {

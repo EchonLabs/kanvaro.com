@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { detectClientTimezone } from '@/lib/timezone'
+import { fetchActiveTimer } from '@/lib/timer-client'
 
 interface TimeTrackingSettings {
   allowTimeTracking: boolean
@@ -75,10 +77,10 @@ export function useTimeTracking(userId: string, organizationId: string) {
   // Load active timer
   const loadActiveTimer = useCallback(async () => {
     try {
-      const response = await fetch(`/api/time-tracking/timer?userId=${userId}&organizationId=${organizationId}`)
-      const data = await response.json()
+      const tz = detectClientTimezone()
+      const { ok, data } = await fetchActiveTimer(userId, organizationId, tz)
       
-      if (response.ok) {
+      if (ok) {
         setActiveTimer(data.activeTimer)
       }
     } catch (error) {
@@ -147,6 +149,7 @@ export function useTimeTracking(userId: string, organizationId: string) {
         body: JSON.stringify({
           userId,
           organizationId,
+          timezone: detectClientTimezone(),
           ...timerData
         })
       })
@@ -336,6 +339,7 @@ export function useTimeTracking(userId: string, organizationId: string) {
         body: JSON.stringify({
           userId,
           organizationId,
+          timezone: detectClientTimezone(),
           ...entryData
         })
       })
@@ -422,6 +426,8 @@ export function useTimeTracking(userId: string, organizationId: string) {
   useEffect(() => {
     loadActiveTimer()
     loadSettings()
+    const syncInterval = setInterval(loadActiveTimer, 30000)
+    return () => clearInterval(syncInterval)
   }, [loadActiveTimer, loadSettings])
 
   return {

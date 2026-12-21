@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readFile } from 'fs/promises'
-import { join } from 'path'
 import { existsSync } from 'fs'
 import { getUploadDirectory, normalizeUploadUrl } from '@/lib/file-utils'
+import { checkUploadAccess, resolveInsideDir, uploadCacheControl } from '@/lib/uploads/upload-access'
 
 /**
  * Route handler for legacy /uploads/... paths
@@ -41,8 +41,14 @@ export async function GET(
 
     if (baseUploadDir) {
       // Files are stored outside public directory, serve them directly
-      const uploadDir = getUploadDirectory(type)
-      const filePath = join(uploadDir, filename)
+      const filePath = resolveInsideDir(getUploadDirectory(type), ...filenameParts)
+      if (!filePath) {
+        return NextResponse.json({ error: 'Invalid path' }, { status: 400 })
+      }
+
+      // Only logos are public; everything else needs a sign-in
+      const denied = await checkUploadAccess(params.path)
+      if (denied) return denied
 
       // Check if file exists
       if (!existsSync(filePath)) {
@@ -82,7 +88,7 @@ export async function GET(
       return new NextResponse(uint8Array, {
         headers: {
           'Content-Type': contentType,
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Cache-Control': uploadCacheControl(params.path),
         },
       })
     }

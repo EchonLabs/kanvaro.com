@@ -9,6 +9,7 @@ import { hasPermission } from '@/lib/permissions/permission-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { EmailService } from '@/lib/email/EmailService'
+import { LIVE_SPRINT_STATES } from '@/lib/standup/sprint-states'
 
 // Helper function to generate recurring event dates
 function generateRecurringDates(
@@ -194,28 +195,6 @@ async function sendEventCreationEmails(
   }
 }
 
-// Test endpoint to check sprint data
-export async function HEAD(req: NextRequest) {
-  try {
-    await connectDB()
-
-    // Check if we can find the specific sprint mentioned by user
-    const Sprint = (await import('@/models/Sprint')).Sprint
-    const testSprint = await Sprint.findById('694b864fa38e971b507ccc24')
-    console.log('Test sprint lookup:', testSprint ? {
-      _id: testSprint._id,
-      name: testSprint.name,
-      status: testSprint.status,
-      project: testSprint.project
-    } : 'Sprint not found')
-
-    return new Response('Test completed - check console logs', { status: 200 })
-  } catch (error) {
-    console.error('Test endpoint error:', error)
-    return new Response('Test failed', { status: 500 })
-  }
-}
-
 export async function GET(req: NextRequest) {
   try {
     await connectDB()
@@ -334,7 +313,7 @@ export async function GET(req: NextRequest) {
               if (event.project && typeof event.project === 'object' && event.project._id) {
                 const fallbackSprint = await Sprint.findOne({
                   project: event.project._id,
-                  status: { $in: ['planning', 'active'] }
+                  status: { $in: LIVE_SPRINT_STATES }
                 }).select('name status').sort({ createdAt: -1 })
 
                 if (fallbackSprint) {

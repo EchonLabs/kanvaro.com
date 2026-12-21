@@ -6,6 +6,12 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logActivity } from '@/lib/activity-logger'
+import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
+import { SprintPlanningSession } from '@/models/SprintPlanningSession'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
+import { isLegacySprintFlow } from '@/lib/standup/standup-enablement'
+import { startableSprintStates, type SprintState } from '@/lib/standup/sprint-states'
+import { standupStrings } from '@/lib/standup/strings'
 
 export async function POST(
   request: NextRequest,
@@ -54,13 +60,8 @@ export async function POST(
       )
     }
 
-    if (sprint.status !== 'planning') {
-      return NextResponse.json(
-        { error: 'Only sprints in planning can be started' },
-        { status: 400 }
-      )
-    }
-
+    // Permission first, so a caller without rights gets 403 rather than a
+    // state-dependent 400 that leaks the sprint's status.
     const sprintProjectId = sprint.project?.toString?.()
     const canStartSprint = await PermissionService.hasPermission(
       userId.toString(),
@@ -72,6 +73,34 @@ export async function POST(
       return NextResponse.json(
         { error: 'You do not have permission to start this sprint' },
         { status: 403 }
+      )
+    }
+
+    if (sprint.status === 'active') {
+      return NextResponse.json(
+        { error: 'This sprint has already been started' },
+        { status: 400 }
+      )
+    }
+
+    // `planned` only. A sprint still in `planning` has not run the completion
+    // checklist, has no frozen estimates and — because generation happens
+    // inside `completePlanning` — has no stand-ups at all, so starting it
+    // produced an Active sprint that could never remind anybody of anything.
+    // The legacy sprint flow (per-project switch) skips planning, so a sprint
+    // may also start from `draft`/`planning`. Read only here, after the cheaper
+    // permission and already-active checks.
+    const projectSettings = sprintProjectId
+      ? await ProjectStandupSettings.findOne({ project: sprintProjectId })
+          .select('legacySprintFlow')
+          .lean<{ legacySprintFlow?: boolean } | null>()
+      : null
+    const legacyFlow = isLegacySprintFlow(projectSettings)
+
+    if (!startableSprintStates(legacyFlow).includes(sprint.status as SprintState)) {
+      return NextResponse.json(
+        { error: standupStrings.planning.startBlockedNotPlanned() },
+        { status: 400 }
       )
     }
 
@@ -96,6 +125,29 @@ export async function POST(
       { sprint: sprintId, archived: { $ne: true } },
       { startDate: now }
     )
+
+    // A legacy start from `draft`/`planning` skips `completePlanning`, so
+    // nothing else closes a planning session or poker round the PM opened
+    // before turning the legacy flow on. Left open, the poker invite popup
+    // keeps asking members to plan a sprint that is already running, and the
+    // sprint page offers to join that round. Both are abandoned, not
+    // completed: planning did not finish. Estimates already finalized in the
+    // round stay on their tasks; tasks with no frozen estimate read as zero
+    // in completion, analytics and debt, as they do for any unestimated task.
+    // Runs after the sprint is saved, so a failure here never leaves a
+    // not-started sprint with its planning thrown away.
+    if (previousStatus !== 'planned') {
+      await Promise.all([
+        // Also tells the voters, so the invite popup goes away without a reload.
+        abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Start', { planningRoundsOnly: true }),
+        SprintPlanningSession.updateMany(
+          { sprint: sprintId, status: 'open' },
+          { $set: { status: 'abandoned' } }
+        ).catch((error) => {
+          console.error('[Sprint Start] Failed to close the planning session', { sprintId, error })
+        })
+      ])
+    }
 
     const updatedSprint = await Sprint.findById(sprintId)
       .populate('project', 'name')

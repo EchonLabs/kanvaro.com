@@ -49,6 +49,11 @@ export interface IOrganization extends Document {
         onTimeSubmitted: boolean
       }
     }
+    /** Cross-project resource allocation. */
+    resourceAllocation: {
+      /** A member whose total allocation would exceed this % cannot be allocated further. */
+      overAllocationThresholdPercent: number
+    }
   }
   billing: {
     plan: 'free' | 'starter' | 'professional' | 'enterprise'
@@ -82,6 +87,12 @@ export interface IOrganization extends Document {
     authSource: string
     ssl: boolean
     uri: string
+  }
+  holidayApiConfig?: {
+    provider: 'induwara'
+    /** Plaintext, same precedent as emailConfig.smtp.password. */
+    apiKey?: string
+    lastRefreshedAt?: Date
   }
   landingPageImages?: {
     heroDashboard?: string
@@ -155,6 +166,9 @@ const OrganizationSchema = new Schema<IOrganization>({
         onApprovalNeeded: { type: Boolean, default: true },
         onTimeSubmitted: { type: Boolean, default: true }
       }
+    },
+    resourceAllocation: {
+      overAllocationThresholdPercent: { type: Number, default: 100, min: 50, max: 200 }
     }
   },
   billing: {
@@ -193,6 +207,11 @@ const OrganizationSchema = new Schema<IOrganization>({
     authSource: String,
     ssl: Boolean,
     uri: String
+  },
+  holidayApiConfig: {
+    provider: { type: String, enum: ['induwara'] },
+    apiKey: String,
+    lastRefreshedAt: Date
   },
   landingPageImages: {
     heroDashboard: String,

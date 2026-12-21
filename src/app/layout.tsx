@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 // import { Inter } from 'next/font/google'
 import './globals.css'
-import 'swagger-ui-react/swagger-ui.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { PermissionProvider } from '@/lib/permissions/permission-context'
 import { ToastProviderWrapper } from '@/components/providers/ToastProviderWrapper'
@@ -9,6 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { SessionTimeoutWrapper } from '@/components/auth/SessionTimeoutWrapper'
 import { AccentThemeInitializer } from '@/components/providers/AccentThemeInitializer'
+import { AppShell } from '@/components/layout/AppShell'
 
 // Use system fonts for better reliability
 const fontClass = "font-sans"
@@ -32,26 +32,12 @@ export const viewport: Viewport = {
   interactiveWidget: 'overlays-content',
 }
 
-export default async function RootLayout({
+// Permissions are fetched and cached client-side in PermissionProvider (server fetch has no cookies).
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  // Server-side fetch to hydrate permissions early
-  let initialPermissions: any = null
-  try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_APP_URL ?? ''}/api/auth/permissions`, {
-      // Ensure we don't cache user-scoped permissions
-      cache: 'no-store',
-      // Next.js server fetch will forward cookies automatically for same-origin URLs
-    })
-    if (res.ok) {
-      initialPermissions = await res.json()
-    }
-  } catch (_) {
-    // Silently ignore; client will fall back to fetching
-  }
-
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${fontClass} antialiased overflow-y-hidden`} suppressHydrationWarning>
@@ -65,9 +51,9 @@ export default async function RootLayout({
           <ToastProviderWrapper>
             <TooltipProvider>
               <AuthProvider>
-                <PermissionProvider initialPermissions={initialPermissions}>
+                <PermissionProvider>
                   <SessionTimeoutWrapper>
-                    {children}
+                    <AppShell>{children}</AppShell>
                   </SessionTimeoutWrapper>
                 </PermissionProvider>
               </AuthProvider>

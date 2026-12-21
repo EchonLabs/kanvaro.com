@@ -67,7 +67,7 @@ export async function GET(
 
     // Get execution progress by test case
     const testCaseExecutions = await TestExecution.aggregate([
-      { $match: { testPlan: testPlanId } },
+      { $match: { testPlan: testPlan._id } },
       {
         $group: {
           _id: '$testCase',
@@ -80,7 +80,7 @@ export async function GET(
 
     // Get execution trends
     const executionTrends = await TestExecution.aggregate([
-      { $match: { testPlan: testPlanId } },
+      { $match: { testPlan: testPlan._id } },
       {
         $group: {
           _id: {
@@ -95,7 +95,7 @@ export async function GET(
 
     // Get tester productivity
     const testerProductivity = await TestExecution.aggregate([
-      { $match: { testPlan: testPlanId } },
+      { $match: { testPlan: testPlan._id } },
       {
         $group: {
           _id: '$executedBy',

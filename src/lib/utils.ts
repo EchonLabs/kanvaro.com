@@ -156,3 +156,24 @@ export function truncateText(text?: string, maxLength: number = 30): { truncated
   
   return { truncated: `${text.slice(0, adjustedMaxLength)}...`, isTruncated: true }
 }
+
+/** Normalizes an ID, ObjectId, or populated `_id` document to a string (or `''`). */
+export function toIdString(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean') {
+    return String(value)
+  }
+  if (typeof value === 'object') {
+    const record = value as { _doc?: { _id?: unknown }; _id?: unknown; toString?: () => string }
+    const nestedId = record._doc?._id ?? record._id
+    if (nestedId !== undefined && nestedId !== value) {
+      return toIdString(nestedId)
+    }
+    // Only stringify objects that override Object.prototype.toString (e.g. ObjectId)
+    if (typeof record.toString === 'function' && record.toString !== Object.prototype.toString) {
+      return record.toString()
+    }
+  }
+  return ''
+}

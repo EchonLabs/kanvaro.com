@@ -12,7 +12,8 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url)
-    const organizationId = searchParams.get('organizationId')
+    // Organization comes from the session, never from the query string
+    const organizationId = authResult.user.organization
     const category = searchParams.get('category')
     const isPublic = searchParams.get('isPublic')
     const search = searchParams.get('search')
@@ -39,11 +40,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (search) {
-      query.$or = [
+      // $and keeps the organization filter above; overwriting $or dropped it
+      query.$and = [{ $or: [
         { name: { $regex: search, $options: 'i' } },
         { description: { $regex: search, $options: 'i' } },
         { tags: { $in: [new RegExp(search, 'i')] } }
-      ]
+      ] }]
     }
 
     const templates = await TaskTemplate.find(query)
@@ -65,7 +67,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
-    const { name, description, organizationId, isPublic, category, tags, template } = body
+    const { name, description, isPublic, category, tags, template } = body
+    // Organization comes from the session, never from the request body
+    const organizationId = authResult.user.organization
 
     if (!name || !organizationId || !category || !template) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })

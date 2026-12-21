@@ -2,7 +2,8 @@ import { Permission, Role, ProjectRole, PermissionScope, getPermissionScope } fr
 import { User } from '@/models/User';
 import { Project } from '@/models/Project';
 import { CustomRole } from '@/models/CustomRole';
-import mongoose from 'mongoose';
+import { isProjectTeamMember } from './project-team-membership';
+import { getCachedPermissions } from './permission-cache';
 
 export interface UserPermissions {
   globalPermissions: Permission[];
@@ -17,8 +18,17 @@ export interface UserPermissions {
 }
 
 export class PermissionService {
-  static async getUserPermissions(userId: string): Promise<UserPermissions> {
-    const user = await User.findById(userId).populate('customRole');
+  /** Cached per user (read-only; do not mutate the returned object). */
+  static getUserPermissions(userId: string): Promise<UserPermissions> {
+    const id = String(userId);
+    return getCachedPermissions(id, () => this.loadUserPermissions(id));
+  }
+
+  private static async loadUserPermissions(userId: string): Promise<UserPermissions> {
+    const user: any = await User.findById(userId)
+      .select('_id role customRole')
+      .populate('customRole', '_id name permissions')
+      .lean();
 
     if (!user) {
       throw new Error('User not found');
@@ -40,12 +50,19 @@ export class PermissionService {
     // Find all projects where user is a team member
     const projects = await Project.find({
       $or: [
-        { teamMembers: user._id },
+        // `teamMembers` is an array of subdocuments ({ memberId, hourlyRate }),
+        // so the member id lives one level down. Matching the array itself never
+        // hit, which meant a project the user is ONLY a team member of was never
+        // loaded here and they ended up with no project permissions at all.
+        { 'teamMembers.memberId': user._id },
         { createdBy: user._id },
         { client: user._id },
         { 'projectRoles.user': user._id }
       ]
-    });
+    })
+      // Only fetch fields needed by getUserProjectRole / isProjectTeamMember.
+      .select('_id createdBy client teamMembers.memberId projectRoles')
+      .lean<any[]>();
 
     for (const project of projects) {
       const projectRole = this.getUserProjectRole(user, project);
@@ -74,6 +91,20 @@ export class PermissionService {
     projectId?: string
   ): Promise<boolean> {
     const userPermissions = await this.getUserPermissions(userId);
+    return this.hasPermissionIn(userPermissions, permission, projectId);
+  }
+
+  /**
+   * Same check as `hasPermission`, against permissions already loaded with
+   * `getUserPermissions`. Each `hasPermission` call re-reads the user and all
+   * their projects, so a route needing several checks should load once and
+   * use this.
+   */
+  static hasPermissionIn(
+    userPermissions: UserPermissions,
+    permission: Permission,
+    projectId?: string
+  ): boolean {
     const scope = getPermissionScope(permission);
 
     switch (scope) {
@@ -158,6 +189,17 @@ export class PermissionService {
     return userPermissions.projectPermissions.has(projectId);
   }
 
+  /**
+   * `canAccessProject` against permissions already loaded, for a project the
+   * caller has already fetched. The caller must check the project belongs to
+   * the user's organisation; this only answers "may this user see it".
+   */
+  static canAccessProjectIn(userPermissions: UserPermissions, projectId: string): boolean {
+    if (userPermissions.globalPermissions.includes(Permission.PROJECT_VIEW_ALL)) return true;
+    if (userPermissions.userRole === Role.ADMIN || userPermissions.userRole === Role.SUPER_ADMIN) return true;
+    return userPermissions.projectPermissions.has(projectId);
+  }
+
   static async canManageProject(userId: string, projectId: string): Promise<boolean> {
     return this.hasPermission(userId, Permission.PROJECT_UPDATE, projectId);
   }
@@ -231,9 +273,16 @@ export class PermissionService {
     }
 
     // Check if user is a team member
-    const isTeamMember = project.teamMembers.some(
-      (memberId: mongoose.Types.ObjectId) => memberId.toString() === user._id.toString()
-    );
+    // `teamMembers` holds subdocuments ({ memberId, hourlyRate }), not bare
+    // ObjectIds. Comparing the subdocument itself never matched, so every team
+    // member fell through to PROJECT_VIEWER and lost their project-scoped
+    // stand-up permissions.
+    //
+    // `isProjectTeamMember` is the only place that knows the shape, so this
+    // keeps working if the Project.find above ever starts populating
+    // `teamMembers.memberId` - an inline comparison would quietly drop every
+    // member back to PROJECT_VIEWER the day that happens.
+    const isTeamMember = isProjectTeamMember(project, user._id);
 
     if (isTeamMember) {
       // Default to project member, but could be enhanced with specific project roles

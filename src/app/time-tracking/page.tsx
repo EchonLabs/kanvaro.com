@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { useAuthContext } from '@/contexts/AuthContext'
 import { cn } from '@/lib/utils'
+import { detectClientTimezone } from '@/lib/timezone'
+import { fetchActiveTimer } from '@/lib/timer-client'
 import {
   Clock,
   Play,
@@ -56,11 +58,9 @@ export default function TimeTrackingPage() {
   const loadActiveTimer = async (currentUser: any) => {
     if (!currentUser?.id || !currentUser?.organization) return
     try {
-      const response = await fetch(
-        `/api/time-tracking/timer?userId=${currentUser.id}&organizationId=${currentUser.organization}`
-      )
-      if (response.ok) {
-        const data = await response.json()
+      const tz = detectClientTimezone()
+      const { ok, data } = await fetchActiveTimer(currentUser.id, currentUser.organization, tz)
+      if (ok) {
         setActiveTimer(data.activeTimer ?? null)
       }
     } catch (err) {
@@ -72,6 +72,10 @@ export default function TimeTrackingPage() {
     if (!authLoading && isAuthenticated && user) {
       setIsLoading(false)
       loadActiveTimer(user)
+      const syncInterval = setInterval(() => {
+        loadActiveTimer(user)
+      }, 30000)
+      return () => clearInterval(syncInterval)
     } else if (!authLoading && !isAuthenticated) {
       router.push('/login')
     }

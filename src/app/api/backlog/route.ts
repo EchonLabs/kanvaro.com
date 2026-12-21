@@ -328,8 +328,15 @@ export async function GET(request: NextRequest) {
     const createdBy = searchParams.get('createdBy') || ''
     const createdAtFrom = searchParams.get('createdAtFrom') || ''
     const createdAtTo = searchParams.get('createdAtTo') || ''
+    // The backlog screen has always sent these three. Nothing read them, so the
+    // due-date range and the "assigned by" picker narrowed the UI and changed
+    // nothing about the results.
+    const assignedBy = searchParams.get('assignedBy') || ''
+    const dueDateFrom = searchParams.get('dueDateFrom') || ''
+    const dueDateTo = searchParams.get('dueDateTo') || ''
     const sortBy = searchParams.get('sortBy') || 'created'
     const sortOrder = searchParams.get('sortOrder') === 'asc' ? 'asc' : 'desc'
+    const category = searchParams.get('category') || ''
 
     const searchFilter = search
       ? {
@@ -352,8 +359,11 @@ export async function GET(request: NextRequest) {
       : {}
 
     const includeTasks = !type || type === 'task'
-    const includeStories = !type || type === 'story'
-    const includeEpics = !type || type === 'epic'
+    // Only tasks carry `assignedBy`. Filtering by it and still listing stories
+    // and epics would quietly return rows the filter cannot apply to — which is
+    // the same silent-pass-through this filter suffered from in the first place.
+    const includeStories = (!type || type === 'story') && !assignedBy
+    const includeEpics = (!type || type === 'epic') && !assignedBy
 
     const projectDocs = await Project.find({ organization: organizationId }).select('_id')
     const projectIds = projectDocs.map(doc => doc._id)
@@ -369,7 +379,8 @@ export async function GET(request: NextRequest) {
       ...taskSearchFilter,
       organization: organizationId,
       project: project ? project : { $in: projectIds },
-      archived: false
+      archived: false,
+      sprint: null
     }
 
     // Apply task visibility permissions (same as tasks API)
@@ -391,6 +402,10 @@ export async function GET(request: NextRequest) {
       if (createdBy) taskFilter.createdBy = createdBy
     }
 
+    if (assignedBy && assignedBy !== 'all') {
+      taskFilter.assignedBy = assignedBy
+    }
+
     const storyFilter: Record<string, unknown> = {
       ...searchFilter,
       project: project ? project : { $in: projectIds },
@@ -407,6 +422,10 @@ export async function GET(request: NextRequest) {
       taskFilter.priority = priority
       storyFilter.priority = priority
       epicFilter.priority = priority
+    }
+
+    if (category && category !== 'all') {
+      taskFilter.category = category
     }
 
     if (assignedTo && assignedTo !== 'all') {
@@ -459,6 +478,30 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    if (dueDateFrom || dueDateTo) {
+      const dueFilter: Record<string, Date> = {}
+      if (dueDateFrom) {
+        const fromDate = new Date(dueDateFrom)
+        if (!isNaN(fromDate.getTime())) {
+          dueFilter.$gte = fromDate
+        }
+      }
+      if (dueDateTo) {
+        const toDate = new Date(dueDateTo)
+        if (!isNaN(toDate.getTime())) {
+          dueFilter.$lte = toDate
+        }
+      }
+
+      // Tasks, stories and epics all carry `dueDate`, so the range means the
+      // same thing on all three.
+      if (Object.keys(dueFilter).length > 0) {
+        taskFilter.dueDate = dueFilter
+        storyFilter.dueDate = dueFilter
+        epicFilter.dueDate = dueFilter
+      }
+    }
+
     if (status) {
       const normalizedStatus = normalizeStatusKey(status)
       const statusConfig = STATUS_FILTER_MAP[normalizedStatus]
@@ -501,6 +544,7 @@ export async function GET(request: NextRequest) {
             .populate('createdBy', 'firstName lastName email')
             .populate('story', 'title')
             .populate('sprint', 'name status')
+            .lean()
         : Promise.resolve([]),
 
       includeStories
@@ -509,6 +553,7 @@ export async function GET(request: NextRequest) {
             .populate('createdBy', 'firstName lastName email')
             .populate('epic', 'title')
             .populate('sprint', 'name status')
+            .lean()
         : Promise.resolve([]),
 
       includeEpics
@@ -516,39 +561,28 @@ export async function GET(request: NextRequest) {
             .populate('project', 'name')
             .populate('assignedTo', 'firstName lastName email')
             .populate('createdBy', 'firstName lastName email')
+            .lean()
         : Promise.resolve([])
     ])
 
     const allItems = [
-      ...tasks.map(task => {
-        const taskObj = task.toObject()
-        // assignedTo is already an array of populated user objects
-        return {
-          ...taskObj,
-          taskType: taskObj.type,
-          type: 'task'
-        }
-      }),
-      ...stories.map(story => {
-        const storyObj = story.toObject()
+      ...tasks.map(task => ({
+        ...task,
+        taskType: (task as any).type,
+        type: 'task'
+      })),
+      ...stories.map(story => ({
+        ...story,
         // Normalize assignedTo for stories: convert single user to array
-        const normalizedAssignedTo = storyObj.assignedTo ? [storyObj.assignedTo] : []
-        return {
-          ...storyObj,
-          assignedTo: normalizedAssignedTo,
-          type: 'story'
-        }
-      }),
-      ...epics.map(epic => {
-        const epicObj = epic.toObject()
+        assignedTo: (story as any).assignedTo ? [(story as any).assignedTo] : [],
+        type: 'story'
+      })),
+      ...epics.map(epic => ({
+        ...epic,
         // Normalize assignedTo for epics: convert single user to array
-        const normalizedAssignedTo = epicObj.assignedTo ? [epicObj.assignedTo] : []
-        return {
-          ...epicObj,
-          assignedTo: normalizedAssignedTo,
-          type: 'epic'
-        }
-      })
+        assignedTo: (epic as any).assignedTo ? [(epic as any).assignedTo] : [],
+        type: 'epic'
+      }))
     ]
 
     const compareItems = (a: any, b: any) => {

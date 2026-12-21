@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Types } from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { TimeEntry } from '@/models/TimeEntry'
 import { Task } from '@/models/Task'
@@ -19,6 +20,10 @@ export async function GET(request: NextRequest) {
     const { user } = authResult
     const userId = user.id
     const organizationId = user.organization
+    // aggregate() does not cast strings to ObjectIds the way find() does, so
+    // the $match stages below need real ObjectIds or they match nothing.
+    const userObjectId = new Types.ObjectId(String(userId))
+    const organizationObjectId = new Types.ObjectId(String(organizationId))
 
     const now = new Date()
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -29,8 +34,8 @@ export async function GET(request: NextRequest) {
     const todayStats = await TimeEntry.aggregate([
       {
         $match: {
-          user: userId,
-          organization: organizationId,
+          user: userObjectId,
+          organization: organizationObjectId,
           status: 'completed',
           startTime: { $gte: startOfDay, $lte: now }
         }
@@ -57,8 +62,8 @@ export async function GET(request: NextRequest) {
     const weekStats = await TimeEntry.aggregate([
       {
         $match: {
-          user: userId,
-          organization: organizationId,
+          user: userObjectId,
+          organization: organizationObjectId,
           status: 'completed',
           startTime: { $gte: startOfWeek, $lte: now }
         }

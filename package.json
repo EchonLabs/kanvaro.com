@@ -1,6 +1,6 @@
 {
   "name": "kanvaro",
-  "version": "1.42.0",
+  "version": "1.56.2",
   "description": "Kanvaro - Self-hosted project management solution",
   "private": true,
   "scripts": {
@@ -9,11 +9,17 @@
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
     "db:migrate": "node scripts/migrate.js",
     "db:seed": "node scripts/seed.js",
+    "standup:rebuild-debt-summaries": "node scripts/rebuild-debt-summaries.js",
+    "standup:migrate-estimation-unit": "node scripts/migrate-estimation-unit.js",
     "docker:dev": "docker-compose -f docker-compose.dev.yml up -d",
     "docker:prod": "docker-compose up -d",
-    "docker:down": "docker-compose down"
+    "docker:down": "docker-compose down",
+    "seed:holidays": "node scripts/seed-holidays.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -59,11 +65,13 @@
     "joi": "^17.11.0",
     "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.294.0",
+    "mammoth": "^1.12.2",
     "mongoose": "^8.0.0",
     "multer": "^1.4.5-lts.1",
     "next": "^14.0.0",
     "next-auth": "^4.24.11",
     "next-themes": "^0.4.6",
+    "node-cron": "^4.6.0",
     "nodemailer": "^7.0.7",
     "postcss": "^8.4.31",
     "react": "^18.2.0",
@@ -115,6 +123,7 @@
     "eslint": "^8.0.0",
     "eslint-config-next": "^14.0.0",
     "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
     "mongodb-memory-server": "^9.1.1",
     "prettier": "^3.0.0",
     "prettier-plugin-tailwindcss": "^0.5.7"

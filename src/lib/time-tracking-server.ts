@@ -6,6 +6,7 @@ import { Organization } from '@/models/Organization'
 import { applyRoundingRules } from '@/lib/utils'
 import { logActivity } from '@/lib/activity-logger'
 import mongoose from 'mongoose'
+import { zonedTimeToUtc } from 'date-fns-tz'
 
 const MINUTES_PER_HOUR = 60
 
@@ -83,11 +84,26 @@ export async function getEffectiveTimeTrackingSettings(
   return organization?.settings?.timeTracking ?? null
 }
 
-export async function getDailyHoursLogged(userId: string, organizationId: string): Promise<number> {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
+async function getHoursLoggedForTimezone(userId: string, organizationId: string, tz: string): Promise<number> {
+  let todayStr: string
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    })
+    todayStr = formatter.format(new Date())
+  } catch {
+    tz = 'UTC'
+    todayStr = new Date().toISOString().slice(0, 10)
+  }
+
+  const [year, month, day] = todayStr.split('-').map(Number)
+  const nextDayStr = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10)
+
+  const today = zonedTimeToUtc(`${todayStr} 00:00:00`, tz)
+  const tomorrow = zonedTimeToUtc(`${nextDayStr} 00:00:00`, tz)
 
   const result = await TimeEntry.aggregate([
     {
@@ -109,6 +125,161 @@ export async function getDailyHoursLogged(userId: string, organizationId: string
   return totalMinutes / MINUTES_PER_HOUR
 }
 
+/**
+ * Marks a time entry that the PM typed into the stand-up "yesterday" panel
+ * rather than one captured by a timer. Spec E74 / NFR-I1: when a project does
+ * not use the timer, actuals are still stored as real time entries so every
+ * variance calculation downstream is unchanged.
+ */
+export const STANDUP_MANUAL_TIME_ENTRY_CATEGORY = 'standup_manual'
+
+/**
+ * Half-open interval of UTC instants: `from` inclusive, `to` exclusive.
+ *
+ * Callers own the timezone conversion. A stand-up "day" is a project-local
+ * calendar date (spec CAL-5), so the calendar engine resolves that date into
+ * these two instants before calling in — this layer stays timezone-agnostic so
+ * there is exactly one place that reasons about project timezones.
+ */
+export interface LoggedMinutesRange {
+  from: Date
+  to: Date
+}
+
+/** Time entries that represent abandoned work and must never count as logged. */
+const EXCLUDED_TIME_ENTRY_STATUSES = ['cancelled']
+
+const toObjectId = (value: string, label: string): mongoose.Types.ObjectId => {
+  if (!mongoose.Types.ObjectId.isValid(value)) {
+    throw new Error(`getLoggedMinutes: invalid ${label} "${value}"`)
+  }
+  return new mongoose.Types.ObjectId(value)
+}
+
+/**
+ * Minutes a specific member logged against a specific task within a date range.
+ *
+ * This is the contract the stand-up variance engine is built on (spec §18.2):
+ * it supplies `A` (actual logged hours) in every V1–V12 outcome classification.
+ * Returns an integer — all stand-up arithmetic is in whole minutes (DAT-2,
+ * NFR-P1/P2) so repeated sums cannot drift.
+ */
+export async function getLoggedMinutes(
+  taskId: string,
+  memberId: string,
+  range: LoggedMinutesRange
+): Promise<number> {
+  const result = await TimeEntry.aggregate([
+    {
+      $match: {
+        task: toObjectId(taskId, 'taskId'),
+        user: toObjectId(memberId, 'memberId'),
+        status: { $nin: EXCLUDED_TIME_ENTRY_STATUSES },
+        startTime: { $gte: range.from, $lt: range.to }
+      }
+    },
+    { $group: { _id: null, totalDuration: { $sum: '$duration' } } }
+  ])
+
+  return Math.round(result.length > 0 ? result[0].totalDuration : 0)
+}
+
+/** Key used by {@link getLoggedMinutesBulk} to identify a task/member pair. */
+export const loggedMinutesKey = (taskId: string, memberId: string) => `${taskId}:${memberId}`
+
+/**
+ * Batched form of {@link getLoggedMinutes} for a whole stand-up.
+ *
+ * The run screen resolves logged minutes for every allocation at once, so doing
+ * this per allocation would be ~50 round trips and blow the NFR-1/NFR-3
+ * budgets. Returns a map keyed by {@link loggedMinutesKey}; pairs with no time
+ * logged are present with a value of 0, so callers never have to distinguish
+ * "absent" from "zero".
+ */
+export async function getLoggedMinutesBulk(
+  pairs: Array<{ taskId: string; memberId: string }>,
+  range: LoggedMinutesRange
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>()
+  if (pairs.length === 0) return totals
+
+  for (const { taskId, memberId } of pairs) {
+    totals.set(loggedMinutesKey(taskId, memberId), 0)
+  }
+
+  const results = await TimeEntry.aggregate([
+    {
+      $match: {
+        task: { $in: pairs.map(p => toObjectId(p.taskId, 'taskId')) },
+        user: { $in: pairs.map(p => toObjectId(p.memberId, 'memberId')) },
+        status: { $nin: EXCLUDED_TIME_ENTRY_STATUSES },
+        startTime: { $gte: range.from, $lt: range.to }
+      }
+    },
+    {
+      $group: {
+        _id: { task: '$task', user: '$user' },
+        totalDuration: { $sum: '$duration' }
+      }
+    }
+  ])
+
+  for (const row of results) {
+    const key = loggedMinutesKey(row._id.task.toString(), row._id.user.toString())
+    // The $in/$in match is a cross product, so it can return pairs that were
+    // never asked for. Only keep the ones actually requested.
+    if (totals.has(key)) {
+      totals.set(key, Math.round(row.totalDuration))
+    }
+  }
+
+  return totals
+}
+
+/**
+ * Total minutes logged against a task by anyone, over its whole life.
+ *
+ * Drives the second of the two variance scopes (spec §12.1): task variance is
+ * `totalLoggedMinutesOnTask - originalEstimateMinutes`, which answers "has this
+ * task cost more than we estimated overall" as opposed to the per-day question.
+ */
+export async function getTotalLoggedMinutesForTask(taskId: string): Promise<number> {
+  const result = await TimeEntry.aggregate([
+    {
+      $match: {
+        task: toObjectId(taskId, 'taskId'),
+        status: { $nin: EXCLUDED_TIME_ENTRY_STATUSES }
+      }
+    },
+    { $group: { _id: null, totalDuration: { $sum: '$duration' } } }
+  ])
+
+  return Math.round(result.length > 0 ? result[0].totalDuration : 0)
+}
+
+export async function getDailyHoursLogged(
+  userId: string,
+  organizationId: string,
+  deviceTimezone?: string
+): Promise<number> {
+  const org = await Organization.findById(organizationId).select('timezone').lean()
+  const orgTz = (org as any)?.timezone || 'UTC'
+
+  const orgHours = await getHoursLoggedForTimezone(userId, organizationId, orgTz)
+
+  if (deviceTimezone && deviceTimezone !== orgTz) {
+    try {
+      Intl.DateTimeFormat('en-US', { timeZone: deviceTimezone }).format()
+      const deviceHours = await getHoursLoggedForTimezone(userId, organizationId, deviceTimezone)
+      return Math.min(orgHours, deviceHours)
+    } catch {
+      return orgHours
+    }
+  }
+
+  return orgHours
+}
+
 export interface StopTimerOptions {
   description?: string
   category?: string
@@ -116,12 +287,13 @@ export interface StopTimerOptions {
   reason?: StopTimerReason
   stopSettings?: EffectiveTimeTrackingSettings
   now?: Date
+  deviceTimezone?: string
 }
 
 export async function stopTimerInternal(
   activeTimer: IActiveTimer,
   options: StopTimerOptions = {}
-): Promise<{ success: boolean; timeEntry?: any; duration?: number; error?: string; alreadyStopped?: boolean; autoStopped?: boolean; reason?: string }> {
+): Promise<{ success: boolean; timeEntry?: any; duration?: number; error?: string; alreadyStopped?: boolean; autoStopped?: boolean; reason?: string; hasTimeLogged?: boolean }> {
   const organizationId = getIdString(activeTimer.organization)
   const projectId = getIdString(activeTimer.project)
 
@@ -148,15 +320,16 @@ export async function stopTimerInternal(
   
   const isAutoStop = options.reason === 'auto_max_session' || options.reason === 'auto_max_daily'
   let effectiveLimitMinutes: number | null = null
+
+  // Calculate session limit - use timer's stored limit or settings
+  const sessionLimitHours = activeTimer.maxSessionHours || stopSettings.maxSessionHours
+  const sessionLimitMinutes = sessionLimitHours
+    ? sessionLimitHours * MINUTES_PER_HOUR
+    : null
   
   if (isAutoStop) {
     const isSessionStop = options.reason === 'auto_max_session'
     const isDailyStop = options.reason === 'auto_max_daily'
-
-    // Calculate session limit - always enforceable if it was the reason for stop
-    const sessionLimitMinutes = stopSettings.maxSessionHours
-      ? stopSettings.maxSessionHours * MINUTES_PER_HOUR
-      : null
 
     // Calculate daily remaining limit - only enforceable if allowOvertime is false
     let dailyRemainingMinutes: number | null = null
@@ -164,7 +337,7 @@ export async function stopTimerInternal(
       const uId = getIdString(activeTimer.user)
       const oId = getIdString(activeTimer.organization)
       if (uId && oId) {
-        const dailyHoursLogged = await getDailyHoursLogged(uId, oId)
+        const dailyHoursLogged = await getDailyHoursLogged(uId, oId, options.deviceTimezone)
         const remainingHours = Math.max(0, stopSettings.maxDailyHours - dailyHoursLogged)
         dailyRemainingMinutes = remainingHours * MINUTES_PER_HOUR
       }
@@ -182,11 +355,18 @@ export async function stopTimerInternal(
       const totalPausedMs = (activeTimer.totalPausedDuration || 0) * 60 * 1000
       endTime = new Date(activeTimer.startTime.getTime() + maxDurationMs + totalPausedMs)
     }
+  } else if (sessionLimitMinutes) {
+    // Safety net: Even for manual stops, never allow recording more than the session limit
+    if (calculateCurrentDurationMinutes(activeTimer, endTime) > sessionLimitMinutes) {
+      effectiveLimitMinutes = sessionLimitMinutes
+      const totalPausedMs = (activeTimer.totalPausedDuration || 0) * 60 * 1000
+      endTime = new Date(activeTimer.startTime.getTime() + sessionLimitMinutes * 60 * 1000 + totalPausedMs)
+    }
   }
 
   let totalDuration = calculateCurrentDurationMinutes(activeTimer, endTime)
   
-  if (isAutoStop && effectiveLimitMinutes !== null && totalDuration > effectiveLimitMinutes) {
+  if (effectiveLimitMinutes !== null && totalDuration > effectiveLimitMinutes) {
     totalDuration = effectiveLimitMinutes
   }
   
@@ -202,11 +382,12 @@ export async function stopTimerInternal(
   if (finalDuration <= 0) {
     const deletedTimer = await ActiveTimer.findOneAndDelete({ _id: activeTimer._id })
     if (!deletedTimer) {
-      return { success: true, alreadyStopped: true, duration: 0 }
+      return { success: true, alreadyStopped: true, duration: 0, hasTimeLogged: false }
     }
     return {
       success: true,
       duration: 0,
+      hasTimeLogged: false,
       autoStopped: isAutoStop,
       reason: options.reason ?? 'manual'
     }
@@ -251,7 +432,7 @@ export async function stopTimerInternal(
     // the ActiveTimer if it's still there and report this as already stopped
     // rather than surfacing a raw error and losing the session.
     await ActiveTimer.findOneAndDelete({ _id: activeTimer._id })
-    return { success: true, alreadyStopped: true, duration: 0 }
+    return { success: true, alreadyStopped: true, duration: 0, hasTimeLogged: false }
   }
 
   const deletedTimer = await ActiveTimer.findOneAndDelete({ _id: activeTimer._id })
@@ -262,6 +443,7 @@ export async function stopTimerInternal(
       success: true,
       timeEntry: timeEntry.toObject(),
       duration: finalDuration,
+      hasTimeLogged: true,
       autoStopped: isAutoStop,
       reason: options.reason ?? 'manual'
     }
@@ -291,13 +473,15 @@ export async function stopTimerInternal(
     success: true,
     timeEntry: timeEntry.toObject(),
     duration: finalDuration,
+    hasTimeLogged: true,
     autoStopped: isAutoStop,
     reason: options.reason ?? 'manual'
   }
 }
 
 export async function enforceTimerLimitsInternal(
-  activeTimer: IActiveTimer
+  activeTimer: IActiveTimer,
+  deviceTimezone?: string
 ): Promise<{ success: boolean; result?: any } | null> {
   const organizationId = getIdString(activeTimer.organization)
   if (!organizationId) return null
@@ -310,13 +494,16 @@ export async function enforceTimerLimitsInternal(
   const currentDuration = calculateCurrentDurationMinutes(activeTimer, now)
 
   // Check max session hours limit - ALWAYS enforce if set
-  if (stopSettings.maxSessionHours) {
-    const sessionLimitMinutes = stopSettings.maxSessionHours * MINUTES_PER_HOUR
+  const sessionLimitHours = activeTimer.maxSessionHours || stopSettings.maxSessionHours
+
+  if (sessionLimitHours) {
+    const sessionLimitMinutes = sessionLimitHours * MINUTES_PER_HOUR
     if (currentDuration >= sessionLimitMinutes) {
       const result = await stopTimerInternal(activeTimer, {
         stopSettings,
         now,
-        reason: 'auto_max_session'
+        reason: 'auto_max_session',
+        deviceTimezone
       })
       return { success: true, result }
     }
@@ -326,7 +513,7 @@ export async function enforceTimerLimitsInternal(
   if (stopSettings.maxDailyHours && stopSettings.allowOvertime === false) {
     const userId = getIdString(activeTimer.user)
     if (userId) {
-      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId)
+      const dailyHoursLogged = await getDailyHoursLogged(userId, organizationId, deviceTimezone)
       const currentSessionHours = currentDuration / MINUTES_PER_HOUR
       const totalDailyHours = dailyHoursLogged + currentSessionHours
 
@@ -334,7 +521,8 @@ export async function enforceTimerLimitsInternal(
         const result = await stopTimerInternal(activeTimer, {
           stopSettings,
           now,
-          reason: 'auto_max_daily'
+          reason: 'auto_max_daily',
+          deviceTimezone
         })
         return { success: true, result }
       }
