@@ -9,6 +9,7 @@ import { Permission, Role, ROLE_PERMISSIONS } from '@/lib/permissions/permission
 import { Types } from 'mongoose'
 import { User } from '@/models/User'
 import { logActivity } from '@/lib/activity-logger'
+import { resolveProjectCreator } from '@/lib/projects/creator'
 
 export async function GET(
   request: NextRequest,
@@ -58,7 +59,7 @@ export async function GET(
 
     const hasAccess = roleHasProjectViewAll ||
                      project.teamMembers.some((member: any) => member.memberId?._id?.toString() === userId.toString()) ||
-                     project.createdBy._id.toString() === userId.toString() ||
+                     project.createdBy?._id?.toString() === userId.toString() ||
                      hasProjectRoleAccess
 
     if (!hasAccess) {
@@ -187,6 +188,11 @@ export async function GET(
     }
 
     const projectData = project.toObject()
+    // The creator may have been removed; never return a null creator
+    projectData.createdBy = resolveProjectCreator(
+      projectData.createdBy,
+      project.populated('createdBy')
+    ) as any
     // Cross-reference teamMembers with User collection for isActive === true
     if (Array.isArray(projectData.teamMembers) && projectData.teamMembers.length > 0) {
       const memberIds = projectData.teamMembers.map((tm: any) => tm.memberId?._id || tm.memberId).filter(Boolean)
