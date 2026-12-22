@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Story } from '@/models/Story'
@@ -141,9 +142,12 @@ export async function GET(request: NextRequest) {
 
     const total = await Story.countDocuments(filters)
 
+    // The creator may have been removed: never return a null creator
+    const storyData = normalizeDeletedUsers(stories.map((story) => story.toObject()), ['createdBy'])
+
     return NextResponse.json({
       success: true,
-      data: stories,
+      data: storyData,
       pagination: {
         page,
         limit: PAGE_SIZE,

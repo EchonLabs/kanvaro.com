@@ -53,6 +53,7 @@ interface ProjectTeamTabProps {
       firstName: string
       lastName: string
       email: string
+      deleted?: boolean
     }
     client?: {
       firstName: string
@@ -527,18 +528,24 @@ export function ProjectTeamTab({ projectId, project, onUpdate }: ProjectTeamTabP
             <div className="flex items-center space-x-4 p-4 border rounded-lg bg-card hover:bg-accent/5 transition-colors">
               <GravatarAvatar
                 user={{
-                  firstName: project.createdBy.firstName,
-                  lastName: project.createdBy.lastName,
-                  email: project.createdBy.email
+                  firstName: project.createdBy?.firstName ?? '',
+                  lastName: project.createdBy?.lastName ?? '',
+                  email: project.createdBy?.email ?? ''
                 }}
                 size={48}
                 className="h-12 w-12"
               />
               <div className="flex-1">
                 <p className="font-medium text-foreground">
-                  {project.createdBy.firstName} {project.createdBy.lastName}
+                  {project.createdBy?.deleted
+                    ? 'Deleted user'
+                    : `${project.createdBy?.firstName ?? ''} ${project.createdBy?.lastName ?? ''}`.trim() || 'Unknown'}
                 </p>
-                <p className="text-sm text-muted-foreground">{project.createdBy.email}</p>
+                {project.createdBy?.deleted ? (
+                  <p className="text-sm text-muted-foreground">This user was removed from the team</p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">{project.createdBy?.email}</p>
+                )}
               </div>
               <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 border-none">
                 Creator

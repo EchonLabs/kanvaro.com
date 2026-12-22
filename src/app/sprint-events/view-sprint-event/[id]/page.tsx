@@ -17,6 +17,7 @@ import { useDateTime } from '@/components/providers/DateTimeProvider'
 import { EditSprintEventModal } from '@/components/sprint-events/EditSprintEventModal'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu'
 import { formatToTitleCase } from '@/lib/utils'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface SprintEvent {
   _id: string
@@ -282,14 +283,14 @@ export default function SprintEventDetailsPage() {
     )
   }
 
-  const canEdit = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator._id)
+  const canEdit = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator?._id)
 
   const hasOutcomes =
     (event.outcomes?.decisions?.some(d => d.trim())) ||
     (event.outcomes?.actionItems?.some(i => i.description.trim())) ||
     (event.outcomes?.notes?.trim())
 
-  const otherAttendees = event.attendees.filter(a => a._id !== event.facilitator._id)
+  const otherAttendees = event.attendees.filter(a => a._id !== event.facilitator?._id)
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -625,15 +626,15 @@ export default function SprintEventDetailsPage() {
                   <p className="text-[11px] font-semibold tracking-[0.06em] uppercase text-[var(--apple-tertiary-label)] mb-2.5">Facilitator</p>
                   <div className="flex items-center gap-2.5">
                     <UserAvatar
-                      firstName={event.facilitator.firstName}
-                      lastName={event.facilitator.lastName}
-                      avatar={event.facilitator.avatar}
+                      firstName={event.facilitator?.firstName ?? ''}
+                      lastName={event.facilitator?.lastName ?? ''}
+                      avatar={event.facilitator?.avatar}
                     />
                     <div className="min-w-0">
                       <p className="text-[13px] font-semibold text-[var(--apple-label)] truncate">
-                        {event.facilitator.firstName} {event.facilitator.lastName}
+                        {getDisplayName(event.facilitator)}
                       </p>
-                      <p className="text-[11px] text-[var(--apple-secondary-label)] truncate">{event.facilitator.email}</p>
+                      <p className="text-[11px] text-[var(--apple-secondary-label)] truncate">{event.facilitator?.email}</p>
                     </div>
                   </div>
                 </div>
@@ -674,7 +675,7 @@ export default function SprintEventDetailsPage() {
               <div className="px-5 py-1 divide-y divide-[var(--apple-separator)]">
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Facilitated by</span>
-                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{event.facilitator.firstName} {event.facilitator.lastName}</span>
+                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{getDisplayName(event.facilitator)}</span>
                 </div>
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created</span>

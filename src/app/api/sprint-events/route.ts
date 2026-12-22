@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import { connectDB } from '@/lib/db-config'
 import { SprintEvent } from '@/models/SprintEvent'
 import { Sprint } from '@/models/Sprint'
@@ -346,7 +347,13 @@ export async function GET(req: NextRequest) {
     const totalCount = sprintEvents.length
     console.log(`Sprint population summary: ${populatedCount}/${totalCount} events have sprint names`)
 
-    return NextResponse.json(sprintEvents)
+    // The facilitator may have been removed: never return a null facilitator
+    const sprintEventData = normalizeDeletedUsers(
+      sprintEvents.map((event) => event.toJSON()),
+      ['facilitator']
+    )
+
+    return NextResponse.json(sprintEventData)
   } catch (error) {
     console.error('Error fetching sprint events:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

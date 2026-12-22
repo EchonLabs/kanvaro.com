@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -527,6 +528,7 @@ export async function GET(
 
     const taskData = task.toObject()
     taskData.blockingTasks = blockingTasks || []
+    normalizeDeletedUsers(taskData, ['createdBy', 'assignedTo.user'])
 
     return NextResponse.json({
       success: true,

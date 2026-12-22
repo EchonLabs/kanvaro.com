@@ -22,6 +22,7 @@ import {
   Loader2
 } from 'lucide-react'
 import { GravatarAvatar } from '@/components/ui/GravatarAvatar'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface ActivityUser {
   _id: string
@@ -29,12 +30,13 @@ interface ActivityUser {
   lastName?: string
   email?: string
   avatar?: string
+  deleted?: boolean
 }
 
 interface Activity {
   _id: string
   task: string
-  user: ActivityUser
+  user: ActivityUser | null
   action: string
   field?: string
   oldValue?: string
@@ -43,13 +45,15 @@ interface Activity {
   createdAt: string
 }
 
-function getInitials(user: ActivityUser): string {
+function getInitials(user: ActivityUser | null): string {
+  if (!user || user.deleted) return '?'
   const first = user.firstName?.charAt(0) || ''
   const last = user.lastName?.charAt(0) || ''
   return (first + last).toUpperCase() || user.email?.charAt(0)?.toUpperCase() || '?'
 }
 
-function getUserName(user: ActivityUser): string {
+function getUserName(user: ActivityUser | null): string {
+  if (!user || user.deleted) return getDisplayName(user)
   if (user.firstName || user.lastName) {
     return `${user.firstName || ''} ${user.lastName || ''}`.trim()
   }
@@ -332,10 +336,10 @@ export default function TaskActivityLog({ taskId }: TaskActivityLogProps) {
             <div className="relative z-10 flex-shrink-0">
               <GravatarAvatar
                 user={{
-                  avatar: activity.user.avatar,
-                  firstName: activity.user.firstName,
-                  lastName: activity.user.lastName,
-                  email: activity.user.email
+                  avatar: activity.user?.avatar,
+                  firstName: activity.user?.firstName ?? '',
+                  lastName: activity.user?.lastName ?? '',
+                  email: activity.user?.email ?? ''
                 }}
                 size={36}
                 className="border-2 border-background"

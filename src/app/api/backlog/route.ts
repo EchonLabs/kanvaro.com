@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import { Task } from '@/models/Task'
 import { Story } from '@/models/Story'
@@ -584,6 +585,9 @@ export async function GET(request: NextRequest) {
         type: 'epic'
       }))
     ]
+
+    // Creators/assignees may have been removed: never return a null user
+    normalizeDeletedUsers(allItems, ['createdBy', 'assignedTo.user'])
 
     const compareItems = (a: any, b: any) => {
       switch (sortBy) {
