@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -607,6 +608,8 @@ export async function GET(request: NextRequest) {
     console.log('[Tasks GET] Filtering results');
     // Exclude tasks whose project no longer exists (or is outside scope)
     const filteredItems = items.filter((t: any) => !!t.project)
+    // Creators/assignees may have been removed: never return a null user
+    normalizeDeletedUsers(filteredItems, ['createdBy', 'assignedTo.user'])
     console.log(`[Tasks GET] Filtered ${items.length - filteredItems.length} items without projects`);
 
     const totalTime = Date.now() - startTime;
