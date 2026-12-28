@@ -10,7 +10,7 @@ import { formatToTitleCase } from '@/lib/utils'
 import { useDateTime } from '@/components/providers/DateTimeProvider'
 import { useNotify } from '@/lib/notify'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -60,6 +60,7 @@ import { DeleteConfirmDialog } from '@/components/test-management/DeleteConfirmD
 import { TestSuiteDetailDialog } from '@/components/test-management/TestSuiteDetailDialog'
 import { ProjectTeamTab } from '@/components/projects/ProjectTeamTab'
 import { ProjectViewHeader } from '@/components/projects/ProjectViewHeader'
+import { ProjectTabNav } from '@/components/projects/ProjectTabNav'
 import { ProjectBudgetConsumptionCard } from '@/components/projects/ProjectBudgetConsumptionCard'
 import { ProjectInsightsTab } from '@/components/projects/ProjectInsightsTab'
 import { ProjectLearningsTab } from '@/components/projects/ProjectLearningsTab'
@@ -293,39 +294,26 @@ export default function ProjectDetailPage() {
   const canManageExpense = canManageFinancials
 
   const tabs = [
-    { id: 'overview', label: 'Overview', order: 1 },
-    { id: 'team', label: 'Team', order: 2 },
-    { id: 'attachments', label: 'Attachments', order: 3 },
-    { id: 'budget', label: 'Budget', order: 4 },
-    { id: 'tasks', label: 'Tasks', order: 5 },
-    { id: 'kanban', label: 'Kanban', order: 6 },
-    ...(canViewStandups ? [{ id: 'standups', label: 'Standups', order: 7 }] : []),
-    { id: 'backlog', label: 'Backlog', order: 8 },
+    { id: 'overview', label: 'Overview' },
+    { id: 'team', label: 'Team' },
+    { id: 'attachments', label: 'Attachments' },
+    { id: 'budget', label: 'Budget' },
+    { id: 'tasks', label: 'Tasks' },
+    { id: 'kanban', label: 'Kanban' },
+    ...(canViewStandups ? [{ id: 'standups', label: 'Standups' }] : []),
+    { id: 'backlog', label: 'Backlog' },
     ...(canManageTests ? [{ id: 'testing', label: 'Testing' }] : []),
     { id: 'reports', label: 'Reports' },
     { id: 'insights', label: 'Insights' },
     { id: 'learnings', label: 'Learnings' },
     { id: 'settings', label: 'Settings' },
-  ].map((tab, idx) => ({ ...tab, order: idx + 1 }))
+  ]
 
-  const currentTabIndex = tabs.findIndex(tab => tab.id === activeTab)
-  const prevTab = currentTabIndex > 0 ? tabs[currentTabIndex - 1] : null
-  const nextTab = currentTabIndex < tabs.length - 1 ? tabs[currentTabIndex + 1] : null
-
-  const handlePrevTab = () => {
-    if (prevTab) {
-      const newSearchParams = new URLSearchParams(searchParams.toString())
-      newSearchParams.set('tab', prevTab.id)
-      router.push(`/projects/${projectId}?${newSearchParams.toString()}`)
-    }
-  }
-
-  const handleNextTab = () => {
-    if (nextTab) {
-      const newSearchParams = new URLSearchParams(searchParams.toString())
-      newSearchParams.set('tab', nextTab.id)
-      router.push(`/projects/${projectId}?${newSearchParams.toString()}`)
-    }
+  // Keep the scroll position, so the chosen section does not open off screen
+  const changeTab = (tabId: string) => {
+    const newSearchParams = new URLSearchParams(searchParams.toString())
+    newSearchParams.set('tab', tabId)
+    router.push(`/projects/${projectId}?${newSearchParams.toString()}`, { scroll: false })
   }
 
   const [project, setProject] = useState<Project | null>(null)
@@ -341,6 +329,8 @@ export default function ProjectDetailPage() {
   const [tasks, setTasks] = useState<ProjectTask[]>([])
   const [suiteDialogOpen, setSuiteDialogOpen] = useState(false)
   const [suiteSaving, setSuiteSaving] = useState(false)
+  const [suiteToDelete, setSuiteToDelete] = useState<{ id: string; name: string } | null>(null)
+  const [suiteDeleting, setSuiteDeleting] = useState(false)
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [showAddExpenseDialog, setShowAddExpenseDialog] = useState(false)
   const [expensesLoading, setExpensesLoading] = useState(false)
@@ -493,6 +483,34 @@ export default function ProjectDetailPage() {
     }
   }
 
+
+  const handleConfirmDeleteSuite = async () => {
+    if (!suiteToDelete) return
+
+    setSuiteDeleting(true)
+    try {
+      const res = await fetch(`/api/test-suites/${suiteToDelete.id}`, { method: 'DELETE' })
+      if (res.ok) {
+        notifySuccess({ title: 'Test Suite deleted successfully.' })
+        setSuitesRefreshCounter((c) => c + 1)
+        // If currently viewing details for this suite, close it.
+        if (detailSuiteId === suiteToDelete.id) {
+          setSuiteDetailDialogOpen(false)
+          setDetailSuiteId(null)
+        }
+      } else {
+        const data = await res.json().catch(() => ({}))
+        console.error('Failed to delete test suite', data)
+        notifyError({ title: 'Failed to delete test suite.', message: data.error })
+      }
+    } catch (e) {
+      console.error('Error deleting test suite:', e)
+      notifyError({ title: 'Failed to delete test suite.' })
+    } finally {
+      setSuiteDeleting(false)
+      setSuiteToDelete(null)
+    }
+  }
 
   const totalExpenses = useMemo(
     () => expenses.reduce((sum, exp) => sum + (exp.fullAmount || 0), 0),
@@ -907,79 +925,8 @@ export default function ProjectDetailPage() {
             formatCurrency={formatCurrency}
           />
 
-          <Tabs value={activeTab} onValueChange={(value) => {
-            const newSearchParams = new URLSearchParams(searchParams.toString())
-            newSearchParams.set('tab', value)
-            router.push(`/projects/${projectId}?${newSearchParams.toString()}`)
-          }} className="space-y-8">
-            <div className="mt-2 sm:hidden">
-              <div className="rounded-2xl border border-border/60 bg-gradient-to-br from-background via-background to-muted/30 p-3 shadow-sm ring-1 ring-black/5">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                    Tab {currentTabIndex + 1} of {tabs.length}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleNextTab}
-                    disabled={!nextTab}
-                    className="h-7 w-7"
-                  >
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-
-                <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-                  <div className="min-w-0 rounded-xl bg-primary/8 px-3 py-2 ring-1 ring-primary/10">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground shadow-sm">
-                        {currentTabIndex + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] font-medium uppercase tracking-wide text-primary/70">
-                          Current
-                        </p>
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {tabs.find(tab => tab.id === activeTab)?.label || activeTab}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-center text-muted-foreground">
-                    <ArrowRight className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 rounded-xl border border-border/70 bg-muted/40 px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-background text-[11px] font-semibold text-foreground ring-1 ring-border/70">
-                        {nextTab ? nextTab.order : '✓'}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                          {nextTab ? 'Next' : 'Done'}
-                        </p>
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {nextTab ? nextTab.label : 'All tabs viewed'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <TabsList
-              className="mt-2 hidden h-auto w-full gap-1 rounded-2xl border border-border/60 bg-muted/40 p-1 shadow-sm sm:grid"
-              style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
-            >
-              {tabs.map((tab) => (
-                <TabsTrigger key={tab.id} value={tab.id} className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                    {tab.order}
-                  </span>
-                  <span>{tab.label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+          <Tabs value={activeTab} onValueChange={changeTab} className="space-y-8">
+            <ProjectTabNav tabs={tabs} activeTab={activeTab} onChange={changeTab} />
 
             <TabsContent value="overview" className="space-y-8">
               <div className="grid gap-8 lg:grid-cols-3">
@@ -1527,9 +1474,20 @@ export default function ProjectDetailPage() {
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                       <div className="space-y-2">
                         <p className="text-sm font-medium text-muted-foreground">Total Budget</p>
-                        <p className="text-2xl font-bold text-foreground">
-                          {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total)}
-                        </p>
+                        {typeof project.budget.total === 'number' ? (
+                          <p className="text-2xl font-bold text-foreground">
+                            {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total)}
+                          </p>
+                        ) : (
+                          <>
+                            <p className="text-2xl font-bold text-muted-foreground">No budget set</p>
+                            {canUpdateProject && (
+                              <Button variant="outline" size="sm" onClick={() => router.push(`/projects/create?edit=${projectId}`)}>
+                                Set a budget
+                              </Button>
+                            )}
+                          </>
+                        )}
                       </div>
                       <div className="space-y-2">
                         <p className="text-sm font-medium text-muted-foreground">Spent</p>
@@ -1539,9 +1497,13 @@ export default function ProjectDetailPage() {
                       </div>
                       <div className="space-y-2">
                         <p className="text-sm font-medium text-muted-foreground">Remaining</p>
-                        <p className="text-2xl font-bold text-green-600">
-                          {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total - (project.budget.spent || 0))}
-                        </p>
+                        {typeof project.budget.total === 'number' ? (
+                          <p className="text-2xl font-bold text-green-600">
+                            {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total - (project.budget.spent || 0))}
+                          </p>
+                        ) : (
+                          <p className="text-2xl font-bold text-muted-foreground">—</p>
+                        )}
                       </div>
                     </div>
 
@@ -2004,25 +1966,7 @@ export default function ProjectDetailPage() {
                           setParentSuiteIdForCreate(undefined)
                           setSuiteDialogOpen(true)
                         }}
-                        onSuiteDelete={async (suiteId) => {
-                          try {
-                            const res = await fetch(`/api/test-suites/${suiteId}`, { method: 'DELETE' })
-                            if (res.ok) {
-                              notifySuccess({ title: 'Test Suite deleted successfully.' })
-                              setSuitesRefreshCounter((c) => c + 1)
-                              // If currently viewing details for this suite, close it.
-                              if (detailSuiteId === suiteId) {
-                                setSuiteDetailDialogOpen(false)
-                                setDetailSuiteId(null)
-                              }
-                            } else {
-                              const data = await res.json().catch(() => ({}))
-                              console.error('Failed to delete test suite', data)
-                            }
-                          } catch (e) {
-                            console.error('Error deleting test suite:', e)
-                          }
-                        }}
+                        onSuiteDelete={(suiteId, suiteName) => setSuiteToDelete({ id: suiteId, name: suiteName })}
                       />
                     </div>
                     <div className="lg:col-span-2">
@@ -2562,6 +2506,18 @@ export default function ProjectDetailPage() {
             itemName={testCaseDeleteItem?.name || 'this test case'}
             itemType="Test Case"
             loading={testCaseDeleting}
+          />
+
+          <ConfirmationModal
+            isOpen={!!suiteToDelete}
+            onClose={() => setSuiteToDelete(null)}
+            onConfirm={handleConfirmDeleteSuite}
+            title="Delete Test Suite"
+            description={`Are you sure you want to delete "${suiteToDelete?.name}"? This action cannot be undone.`}
+            confirmText="Delete"
+            cancelText="Cancel"
+            variant="destructive"
+            isLoading={suiteDeleting}
           />
 
           <TestSuiteDetailDialog
