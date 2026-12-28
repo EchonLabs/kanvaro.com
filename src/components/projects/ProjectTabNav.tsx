@@ -1,8 +1,47 @@
 'use client'
 
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  BarChart3,
+  BookOpen,
+  CalendarClock,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  FlaskConical,
+  Kanban,
+  LayoutDashboard,
+  Lightbulb,
+  ListTodo,
+  Paperclip,
+  Settings,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+
+const ICONS: Record<string, LucideIcon> = {
+  overview: LayoutDashboard,
+  team: Users,
+  attachments: Paperclip,
+  budget: Wallet,
+  tasks: CheckSquare,
+  kanban: Kanban,
+  standups: CalendarClock,
+  backlog: ListTodo,
+  testing: FlaskConical,
+  reports: BarChart3,
+  insights: Lightbulb,
+  learnings: BookOpen,
+  settings: Settings,
+}
+
+const TRIGGER_CLASS =
+  'h-9 rounded-xl px-2 text-sm text-muted-foreground transition-colors data-[state=active]:ring-1 data-[state=active]:ring-border/60'
 
 interface ProjectTabNavProps {
   tabs: { id: string; label: string }[]
@@ -12,13 +51,34 @@ interface ProjectTabNavProps {
 
 /**
  * Section navigation for a project. Must be rendered inside `<Tabs>`.
- * Wide screens show every tab, wrapping onto more rows rather than squeezing;
- * narrow screens get a picker with previous and next.
+ * The tabs always sit on one row: named when the names fit, otherwise icons with
+ * a tooltip. Phones get a picker with previous and next.
  */
 export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps) {
   const current = tabs.findIndex((tab) => tab.id === activeTab)
   const previous = tabs[current - 1]
   const next = tabs[current + 1]
+
+  // Measured rather than tied to screen widths: the room also depends on the
+  // sidebar, and the number of tabs on the user's role
+  const rowRef = useRef<HTMLDivElement>(null)
+  const namesRef = useRef<HTMLDivElement>(null)
+  const [iconsOnly, setIconsOnly] = useState(false)
+
+  useEffect(() => {
+    const row = rowRef.current
+    const names = namesRef.current
+    if (!row || !names) return
+
+    const fit = () => setIconsOnly(names.scrollWidth > row.clientWidth)
+    fit()
+
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(fit)
+    observer.observe(row)
+    observer.observe(names)
+    return () => observer.disconnect()
+  }, [tabs.length])
 
   return (
     <>
@@ -59,17 +119,47 @@ export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps)
         </Button>
       </div>
 
-      <TabsList className="mt-2 hidden h-auto w-full flex-wrap justify-start gap-1 rounded-2xl border border-border/60 bg-muted/40 p-1 shadow-sm sm:flex">
-        {tabs.map((tab) => (
-          <TabsTrigger
-            key={tab.id}
-            value={tab.id}
-            className="rounded-xl px-3 py-2 text-sm text-muted-foreground data-[state=active]:ring-1 data-[state=active]:ring-border/60"
-          >
-            {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      <div ref={rowRef} className="mt-2 hidden sm:block">
+        {/* Never shown: tells how wide the row would be with every name written out */}
+        <div className="h-0 overflow-hidden" aria-hidden="true">
+          <div ref={namesRef} className="flex w-max gap-1 border p-1">
+            {tabs.map((tab) => (
+              <span key={tab.id} className="whitespace-nowrap px-2 text-sm font-medium">
+                {tab.label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <TooltipProvider delayDuration={200}>
+          <TabsList className="flex h-auto w-full flex-nowrap gap-1 rounded-2xl border border-border/60 bg-muted/40 p-1 shadow-sm">
+            {tabs.map((tab) => {
+              if (!iconsOnly) {
+                return (
+                  <TabsTrigger key={tab.id} value={tab.id} className={`${TRIGGER_CLASS} flex-auto`}>
+                    {tab.label}
+                  </TabsTrigger>
+                )
+              }
+
+              const Icon = ICONS[tab.id] ?? Circle
+              return (
+                <Tooltip key={tab.id}>
+                  {/* The span carries the tooltip, so its state does not overwrite the tab's */}
+                  <TooltipTrigger asChild>
+                    <span className="flex min-w-0 flex-1">
+                      <TabsTrigger value={tab.id} aria-label={tab.label} className={`${TRIGGER_CLASS} w-full`}>
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </TabsTrigger>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{tab.label}</TooltipContent>
+                </Tooltip>
+              )
+            })}
+          </TabsList>
+        </TooltipProvider>
+      </div>
     </>
   )
 }
