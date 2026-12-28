@@ -6,7 +6,7 @@ import { render, screen } from '@testing-library/react'
 import CreateProjectPage from '../create/page'
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() }
-const mockSearchParams = new URLSearchParams({ edit: 'p1' })
+let mockSearchParams = new URLSearchParams({ edit: 'p1' })
 const mockAuth = { user: { id: 'u1', role: 'admin' }, isAuthenticated: true, isLoading: false }
 const mockNotify = { success: jest.fn(), error: jest.fn() }
 const mockOrganization = { organization: null }
@@ -49,4 +49,11 @@ it('opens a project that has no total budget', async () => {
   render(<CreateProjectPage />)
 
   expect(await screen.findByDisplayValue('Apollo')).toBeTruthy()
+})
+
+it('opens on the step named in the link', async () => {
+  mockSearchParams = new URLSearchParams({ edit: 'p1', step: '5' })
+  render(<CreateProjectPage />)
+
+  expect(await screen.findByText('5 of 7 steps')).toBeTruthy()
 })

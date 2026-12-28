@@ -29,7 +29,6 @@ import {
   Plus,
   BarChart3,
   Target,
-  Download,
   Edit,
   MoreVertical,
   Save,
@@ -261,6 +260,17 @@ type ExpenseToDelete = {
   name: string
 }
 
+function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-2 py-4 text-sm">
+      <p className="text-destructive">Couldn&apos;t load {what}.</p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  )
+}
+
 export default function ProjectDetailPage() {
   const router = useRouter()
   const params = useParams()
@@ -309,11 +319,12 @@ export default function ProjectDetailPage() {
     { id: 'settings', label: 'Settings' },
   ]
 
-  // Keep the scroll position, so the chosen section does not open off screen
+  // Sections replace the history entry, so Back leaves the project; keeping the
+  // scroll position stops the chosen section opening off screen
   const changeTab = (tabId: string) => {
     const newSearchParams = new URLSearchParams(searchParams.toString())
     newSearchParams.set('tab', tabId)
-    router.push(`/projects/${projectId}?${newSearchParams.toString()}`, { scroll: false })
+    router.replace(`/projects/${projectId}?${newSearchParams.toString()}`, { scroll: false })
   }
 
   const [project, setProject] = useState<Project | null>(null)
@@ -336,6 +347,8 @@ export default function ProjectDetailPage() {
   const [expensesLoading, setExpensesLoading] = useState(false)
   const [incomes, setIncomes] = useState<Income[]>([])
   const [incomesLoading, setIncomesLoading] = useState(false)
+  const [expensesFailed, setExpensesFailed] = useState(false)
+  const [incomesFailed, setIncomesFailed] = useState(false)
   const [editingSuite, setEditingSuite] = useState<TestSuite | null>(null)
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null)
   const [showDeleteExpenseConfirmModal, setShowDeleteExpenseConfirmModal] = useState(false)
@@ -534,6 +547,9 @@ export default function ProjectDetailPage() {
   const documentationShowingStart = documentationLinks.length ? docSliceStart + 1 : 0
   const documentationShowingEnd = documentationLinks.length ? Math.min(docSliceStart + linkPaginationSize, documentationLinks.length) : 0
 
+  const hasAttachments = !!(project?.attachments?.length || figmaLinks.length || documentationLinks.length)
+  const openAttachmentsStep = () => router.push(`/projects/create?edit=${projectId}&step=5`)
+
   const fetchProject = useCallback(async (showLoadingSpinner = true) => {
     try {
       if (showLoadingSpinner) {
@@ -544,17 +560,25 @@ export default function ProjectDetailPage() {
 
       if (data.success) {
         setProject(data.data)
-      } else {
+        setError('')
+      } else if (showLoadingSpinner) {
         setError(data.error || 'Failed to fetch project')
+      } else {
+        // A background refresh keeps the page that is already on screen
+        notifyError({ title: 'Could not refresh the project.' })
       }
     } catch {
-      setError('Failed to fetch project')
+      if (showLoadingSpinner) {
+        setError('Failed to fetch project')
+      } else {
+        notifyError({ title: 'Could not refresh the project.' })
+      }
     } finally {
       if (showLoadingSpinner) {
         setLoading(false)
       }
     }
-  }, [projectId])
+  }, [projectId, notifyError])
 
   const fetchTasks = useCallback(async () => {
     try {
@@ -626,14 +650,18 @@ export default function ProjectDetailPage() {
 
     try {
       setExpensesLoading(true)
+      setExpensesFailed(false)
       const response = await fetch(`/api/projects/${projectId}/expenses`)
       const data = await response.json()
 
       if (data.success) {
         setExpenses(data.data || [])
+      } else {
+        setExpensesFailed(true)
       }
     } catch (error) {
       console.error('Error fetching expenses:', error)
+      setExpensesFailed(true)
     } finally {
       setExpensesLoading(false)
     }
@@ -644,6 +672,7 @@ export default function ProjectDetailPage() {
 
     try {
       setIncomesLoading(true)
+      setIncomesFailed(false)
       const response = await fetch(`/api/projects/${projectId}/income`)
       const data = await response.json()
 
@@ -651,10 +680,12 @@ export default function ProjectDetailPage() {
         setIncomes(Array.isArray(data.data) ? data.data : [])
       } else {
         setIncomes([])
+        setIncomesFailed(true)
       }
     } catch (error) {
       console.error('Error fetching incomes:', error)
       setIncomes([])
+      setIncomesFailed(true)
     } finally {
       setIncomesLoading(false)
     }
@@ -866,7 +897,10 @@ export default function ProjectDetailPage() {
           <div className="text-center">
             <AlertTriangle className="h-8 w-8 mx-auto mb-4 text-destructive" />
             <p className="text-destructive mb-4">{error}</p>
-            <Button onClick={() => router.push('/projects')}>
+            <Button className="mr-2" onClick={() => { setError(''); void fetchProject() }}>
+              Try again
+            </Button>
+            <Button variant="outline" onClick={() => router.push('/projects')}>
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Projects
             </Button>
@@ -892,47 +926,41 @@ export default function ProjectDetailPage() {
     )
   }
 
+  // One figure for money spent, wherever the page shows it
+  const spent = project.stats?.budget?.actualSpend ?? project.stats?.budget?.spent ?? project.budget?.spent ?? 0
+
   return (
     <TooltipProvider>
       <MainLayout breadcrumbItems={[{ label: 'Projects', href: '/projects' }, { label: 'View Project' }]}>
-        <div className="space-y-6 mt-4">
+        <div className="space-y-4 mt-4">
           {/* Project Header and Info Card */}
           <ProjectViewHeader
             project={project}
             canUpdateProject={canUpdateProject}
             canCreateTask={canCreateTask}
-            onBack={() => router.back()}
+            onBack={() => router.push('/projects')}
             onAddTask={() => setShowCreateTaskModal(true)}
             onBulkUpload={() => setShowBulkUploadDialog(true)}
             onEditProject={() => router.push(`/projects/create?edit=${projectId}`)}
-            onGoToTeam={() => {
-              const newSearchParams = new URLSearchParams(searchParams.toString())
-              newSearchParams.set('tab', 'team')
-              router.push(`/projects/${projectId}?${newSearchParams.toString()}`)
-            }}
-            onGoToReports={() => {
-              const newSearchParams = new URLSearchParams(searchParams.toString())
-              newSearchParams.set('tab', 'reports')
-              router.push(`/projects/${projectId}?${newSearchParams.toString()}`)
-            }}
+            onGoToTeam={() => changeTab('team')}
+            onGoToReports={() => changeTab('reports')}
             formatCurrency={formatCurrency}
           />
 
-          {/* Project Budget Consumption Card */}
-          <ProjectBudgetConsumptionCard
-            totalBudget={project.stats?.budget?.total ?? project.budget?.total ?? 0}
-            actualSpend={project.stats?.budget?.actualSpend ?? project.stats?.budget?.spent ?? project.budget?.spent ?? 0}
-            formatCurrency={formatCurrency}
-          />
-
-          <Tabs value={activeTab} onValueChange={changeTab} className="space-y-8">
+          <Tabs value={activeTab} onValueChange={changeTab} className="space-y-4">
             <ProjectTabNav tabs={tabs} activeTab={activeTab} onChange={changeTab} />
 
-            <TabsContent value="overview" className="space-y-8">
-              <div className="grid gap-8 lg:grid-cols-3">
-                <div className="lg:col-span-2 space-y-8">
+            <TabsContent value="overview" className="space-y-4">
+              <ProjectBudgetConsumptionCard
+                totalBudget={project.stats?.budget?.total ?? project.budget?.total ?? 0}
+                actualSpend={spent}
+                formatCurrency={formatCurrency}
+              />
+
+              <div className="grid gap-4 lg:grid-cols-3">
+                <div className="lg:col-span-2 space-y-4">
                   {/* Project Details */}
-                  <Card className="mt-2">
+                  <Card>
                     <CardHeader>
                       <CardTitle>Project Details</CardTitle>
                     </CardHeader>
@@ -987,26 +1015,6 @@ export default function ProjectDetailPage() {
                         <CardTitle>Budget Breakdown</CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-4">
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">Total Budget</span>
-                            <span className="text-sm font-semibold text-foreground">
-                              {formatCurrency(project.budget.total, orgCurrency)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">Spent</span>
-                            <span className="text-sm text-foreground">
-                              {formatCurrency(project.budget.spent, orgCurrency)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium text-muted-foreground">Remaining</span>
-                            <span className="text-sm text-foreground">
-                              {formatCurrency(project.budget.total - project.budget.spent, orgCurrency)}
-                            </span>
-                          </div>
-                        </div>
                         <div className="space-y-2">
                           <div className="text-sm font-medium text-muted-foreground">Categories</div>
                           <div className="space-y-2">
@@ -1027,7 +1035,7 @@ export default function ProjectDetailPage() {
                             <div className="flex items-center justify-between">
                               <span className="text-sm font-medium text-muted-foreground">Expenses</span>
                               <span className="text-sm font-semibold">
-                                {formatCurrency(totalExpenses || 0, orgCurrency)}
+                                {expensesFailed ? '—' : formatCurrency(totalExpenses || 0, orgCurrency)}
                               </span>
                             </div>
                             <div className="mt-2 space-y-2">
@@ -1042,7 +1050,9 @@ export default function ProjectDetailPage() {
                                   <span>{formatCurrency(expense.fullAmount || 0, orgCurrency)}</span>
                                 </div>
                               ))}
-                              {(!expenses || expenses.length === 0) && (
+                              {expensesFailed ? (
+                                <LoadFailed what="expenses" onRetry={fetchExpenses} />
+                              ) : (!expenses || expenses.length === 0) && (
                                 <div className="text-sm text-muted-foreground">No expenses added yet</div>
                               )}
                               {expenses && expenses.length > 3 && (
@@ -1058,7 +1068,7 @@ export default function ProjectDetailPage() {
                   )}
                 </div>
 
-                <div className="space-y-8 mt-8 lg:mt-0 pt-2">
+                <div className="space-y-4">
                   {/* Team Members */}
                   <Card>
                     <CardHeader>
@@ -1119,7 +1129,7 @@ export default function ProjectDetailPage() {
                           variant="outline"
                           size="sm"
                           className="w-full justify-start"
-                          onClick={() => router.push(`/projects/${projectId}?tab=team`)}
+                          onClick={() => changeTab('team')}
                         >
                           <Users className="mr-2 h-4 w-4" />
                           Manage Team
@@ -1133,7 +1143,7 @@ export default function ProjectDetailPage() {
                           variant="outline"
                           size="sm"
                           className="w-full justify-start"
-                          onClick={() => router.push(`/projects/${projectId}?tab=reports`)}
+                          onClick={() => changeTab('reports')}
                         >
                           <BarChart3 className="mr-2 h-4 w-4" />
                           View Reports
@@ -1146,22 +1156,30 @@ export default function ProjectDetailPage() {
             </TabsContent>
 
             <TabsContent value="team" className="space-y-8">
-              <ProjectTeamTab projectId={projectId} project={project} onUpdate={fetchProject} />
+              <ProjectTeamTab projectId={projectId} project={project} onUpdate={() => fetchProject(false)} />
             </TabsContent>
 
             <TabsContent value="attachments" className="space-y-8">
               {/* Combined Attachments Card */}
               <Card className="mt-4">
-                <CardHeader className="p-4 sm:p-6">
-                  <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
-                    <Paperclip className="h-5 w-5 sm:h-6 sm:w-6" />
-                    Attachments & Links
-                  </CardTitle>
-                  <CardDescription className="text-xs sm:text-sm">
-                    Uploaded files, Figma designs, and documentation links
-                  </CardDescription>
+                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 p-4 sm:p-6">
+                  <div className="space-y-1.5">
+                    <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
+                      <Paperclip className="h-5 w-5 sm:h-6 sm:w-6" />
+                      Attachments & Links
+                    </CardTitle>
+                    <CardDescription className="text-xs sm:text-sm">
+                      Uploaded files, Figma designs, and documentation links
+                    </CardDescription>
+                  </div>
+                  {hasAttachments && canUpdateProject && (
+                    <Button variant="outline" size="sm" onClick={openAttachmentsStep}>
+                      Manage files and links
+                    </Button>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-6 p-4 sm:p-6">
+                  {hasAttachments && (<>
                   {/* File Attachments */}
                   <div className="space-y-2 sm:space-y-3">
                     <div className="flex items-center justify-between">
@@ -1449,16 +1467,20 @@ export default function ProjectDetailPage() {
                     )}
                   </div>
 
-                  {/* Empty State - Show only if all sections are empty */}
-                  {(!project.attachments || project.attachments.length === 0) &&
-                    (!project.externalLinks?.figma || project.externalLinks.figma.length === 0) &&
-                    (!project.externalLinks?.documentation || project.externalLinks.documentation.length === 0) && (
-                      <div className="border-2 border-dashed border-muted rounded-lg p-6 sm:p-8 text-center">
-                        <Paperclip className="h-8 w-8 sm:h-10 sm:w-10 mx-auto mb-3 text-muted-foreground" />
-                        <p className="text-sm sm:text-base text-muted-foreground mb-1">No attachments or links added yet</p>
-                        <p className="text-xs sm:text-sm text-muted-foreground">Upload files or add external links to get started</p>
-                      </div>
-                    )}
+                  </>)}
+
+                  {/* One empty state when there is nothing at all */}
+                  {!hasAttachments && (
+                    <div className="border-2 border-dashed border-muted rounded-lg p-6 sm:p-8 text-center">
+                      <Paperclip className="h-8 w-8 sm:h-10 sm:w-10 mx-auto mb-3 text-muted-foreground" />
+                      <p className="text-sm sm:text-base text-muted-foreground">No attachments or links added yet</p>
+                      {canUpdateProject && (
+                        <Button size="sm" className="mt-3" onClick={openAttachmentsStep}>
+                          Add files or links
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </TabsContent>
@@ -1482,7 +1504,7 @@ export default function ProjectDetailPage() {
                           <>
                             <p className="text-2xl font-bold text-muted-foreground">No budget set</p>
                             {canUpdateProject && (
-                              <Button variant="outline" size="sm" onClick={() => router.push(`/projects/create?edit=${projectId}`)}>
+                              <Button variant="outline" size="sm" onClick={() => router.push(`/projects/create?edit=${projectId}&step=3`)}>
                                 Set a budget
                               </Button>
                             )}
@@ -1492,14 +1514,14 @@ export default function ProjectDetailPage() {
                       <div className="space-y-2">
                         <p className="text-sm font-medium text-muted-foreground">Spent</p>
                         <p className="text-2xl font-bold text-red-600">
-                          {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.spent || 0)}
+                          {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(spent)}
                         </p>
                       </div>
                       <div className="space-y-2">
                         <p className="text-sm font-medium text-muted-foreground">Remaining</p>
                         {typeof project.budget.total === 'number' ? (
                           <p className="text-2xl font-bold text-green-600">
-                            {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total - (project.budget.spent || 0))}
+                            {new Intl.NumberFormat('en-US', { style: 'currency', currency: orgCurrency }).format(project.budget.total - spent)}
                           </p>
                         ) : (
                           <p className="text-2xl font-bold text-muted-foreground">—</p>
@@ -1554,6 +1576,8 @@ export default function ProjectDetailPage() {
                       <div className="flex items-center justify-center py-8">
                         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                       </div>
+                    ) : incomesFailed ? (
+                      <LoadFailed what="income" onRetry={fetchIncomes} />
                     ) : incomes.length === 0 ? (
                       <div className="text-center py-8 text-muted-foreground">
                         <DollarSign className="h-12 w-12 mx-auto mb-2 opacity-50" />
@@ -1598,6 +1622,7 @@ export default function ProjectDetailPage() {
                                         variant="ghost"
                                         size="sm"
                                         className="h-7 w-7 p-0 flex-shrink-0"
+                                        aria-label={`Actions for income ${income.invoiceNumber ?? ''}`.trim()}
                                         onClick={(e) => e.stopPropagation()}
                                       >
                                         <MoreVertical className="h-4 w-4" />
@@ -1729,6 +1754,8 @@ export default function ProjectDetailPage() {
                       <div className="flex items-center justify-center py-8">
                         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                       </div>
+                    ) : expensesFailed ? (
+                      <LoadFailed what="expenses" onRetry={fetchExpenses} />
                     ) : expenses.length === 0 ? (
                       <div className="text-center py-8 text-muted-foreground">
                         <DollarSign className="h-12 w-12 mx-auto mb-2 opacity-50" />
@@ -1761,6 +1788,7 @@ export default function ProjectDetailPage() {
                                         variant="ghost"
                                         size="sm"
                                         className="h-7 w-7 p-0 flex-shrink-0"
+                                        aria-label={`Actions for expense ${expense.name}`}
                                         onClick={(e) => e.stopPropagation()}
                                       >
                                         <MoreVertical className="h-4 w-4" />
@@ -2012,16 +2040,6 @@ export default function ProjectDetailPage() {
                       View detailed reports and analytics for this project
                     </p>
                   </div>
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-                    <Button variant="outline" size="sm" className="w-full sm:w-auto">
-                      <Download className="h-4 w-4 mr-2" />
-                      Export
-                    </Button>
-                    <Button variant="outline" size="sm" className="w-full sm:w-auto">
-                      <Calendar className="h-4 w-4 mr-2" />
-                      Schedule Report
-                    </Button>
-                  </div>
                 </div>
 
                 {/* ── Stat cards ── */}
@@ -2057,7 +2075,7 @@ export default function ProjectDetailPage() {
                           {utilizationRate}%
                         </p>
                         <p className="text-[12px] text-[var(--apple-secondary-label)] mt-2">
-                          {formatCurrency(project?.stats?.budget?.spent ?? 0)} of {formatCurrency(project?.stats?.budget?.total ?? 0)}
+                          {formatCurrency(spent)} of {formatCurrency(project?.stats?.budget?.total ?? 0)}
                         </p>
                       </div>
                     )
@@ -2130,19 +2148,19 @@ export default function ProjectDetailPage() {
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-[13px] font-medium text-[var(--apple-label)] truncate">{user?.firstName} {user?.lastName}</p>
-                              {user?.role && <p className="text-[11px] text-[var(--apple-tertiary-label)] truncate">{formatToTitleCase(user.role.replace(/_/g, ' '))}</p>}
+                              {user?.role && <p className="text-[11px] text-[var(--apple-secondary-label)] truncate">{formatToTitleCase(user.role.replace(/_/g, ' '))}</p>}
                             </div>
                             {member.hourlyRate && (
-                              <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)] flex-shrink-0">{formatCurrency(member.hourlyRate)}/hr</span>
+                              <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)] flex-shrink-0">{formatCurrency(member.hourlyRate)}/hr</span>
                             )}
                           </div>
                         )
                       })}
                       {project.teamMembers.length > 4 && (
-                        <p className="text-[12px] text-[var(--apple-tertiary-label)] pt-1">+{project.teamMembers.length - 4} more</p>
+                        <p className="text-[12px] text-[var(--apple-secondary-label)] pt-1">+{project.teamMembers.length - 4} more</p>
                       )}
                       {project.teamMembers.length === 0 && (
-                        <p className="text-[13px] text-[var(--apple-tertiary-label)]">No team members assigned</p>
+                        <p className="text-[13px] text-[var(--apple-secondary-label)]">No team members assigned</p>
                       )}
                     </div>
                   </div>
@@ -2476,9 +2494,11 @@ export default function ProjectDetailPage() {
                   } else {
                     const data = await res.json().catch(() => ({}))
                     console.error('Failed to save test suite', data)
+                    notifyError({ title: 'Failed to save test suite.', message: data.error })
                   }
                 } catch (e) {
                   console.error('Error saving test suite:', e)
+                  notifyError({ title: 'Failed to save test suite.' })
                 } finally {
                   setSuiteSaving(false)
                 }
@@ -2567,7 +2587,7 @@ export default function ProjectDetailPage() {
             projectName={project?.name}
             onComplete={() => {
               setShowBulkUploadDialog(false)
-              fetchProject()
+              fetchProject(false)
               fetchTasks()
             }}
           />
@@ -2653,14 +2673,16 @@ export default function ProjectDetailPage() {
                     setShowDeleteConfirmModal(false)
                     setSelectedTask(null)
                     // Refresh project data to update task counts
-                    fetchProject()
+                    fetchProject(false)
                     // Refresh tasks list
                     fetchTasks()
                   } else {
-                    console.error('Failed to delete task')
+                    const data = await response.json().catch(() => ({}))
+                    notifyError({ title: 'Failed to delete task.', message: data.error })
                   }
                 } catch (error) {
                   console.error('Error deleting task:', error)
+                  notifyError({ title: 'Failed to delete task.' })
                 }
               }
             }}
@@ -2678,7 +2700,7 @@ export default function ProjectDetailPage() {
             onSuccess={() => {
               showExpenseSuccess('Expense added successfully')
               fetchExpenses()
-              fetchProject() // Refresh project to update budget
+              fetchProject(false) // Refresh project to update budget
             }}
           />
 
@@ -2730,7 +2752,7 @@ export default function ProjectDetailPage() {
             onSuccess={() => {
               notifySuccess({ title: 'Expense Updated', message: 'Expense has been updated successfully' })
               fetchExpenses()
-              fetchProject() // Refresh project to update budget
+              fetchProject(false) // Refresh project to update budget
             }}
           />
 

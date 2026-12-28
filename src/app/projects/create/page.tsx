@@ -123,7 +123,14 @@ export default function CreateProjectPage() {
   // Debug organization time tracking settings
   const { formatDate } = useDateTime()
   const orgCurrency = organization?.currency || 'USD'
-  const [currentStep, setCurrentStep] = useState(1)
+  const searchParams = useSearchParams()
+  const editProjectId = searchParams.get('edit')
+  const isEditMode = !!editProjectId
+  // Links into an existing project can name the step to open
+  const [currentStep, setCurrentStep] = useState(() => {
+    const step = Number(searchParams.get('step'))
+    return isEditMode && Number.isInteger(step) && step >= 1 && step <= 7 ? step : 1
+  })
   const [loading, setLoading] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -158,9 +165,6 @@ export default function CreateProjectPage() {
   const [globalTimeTrackingSettings, setGlobalTimeTrackingSettings] = useState<any>(null)
 
   // Edit mode state
-  const searchParams = useSearchParams()
-  const editProjectId = searchParams.get('edit')
-  const isEditMode = !!editProjectId
 
   const [formData, setFormData] = useState<ProjectFormData>({
     name: '',
