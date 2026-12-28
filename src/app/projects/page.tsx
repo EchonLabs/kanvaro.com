@@ -2,6 +2,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { MainLayout } from '@/components/layout/MainLayout'
 import { Button } from '@/components/ui/Button'
@@ -39,6 +40,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckSquare,
+  AlertTriangle,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -114,6 +116,12 @@ const PRIORITY_CONFIG: Record<string, { bg: string; text: string; border: string
   high:     { bg: 'bg-orange-50 dark:bg-orange-950/30',  text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-200 dark:border-orange-800' },
   critical: { bg: 'bg-red-50 dark:bg-red-950/30',        text: 'text-red-600 dark:text-red-400',       border: 'border-red-200 dark:border-red-800' },
 }
+
+// The name link's ::after covers the whole card or row, so it stays clickable
+// without wrapping the options menu in a second interactive element.
+const STRETCHED_LINK =
+  'focus-visible:outline-none after:absolute after:inset-0 after:z-[1] after:content-[\'\'] ' +
+  'focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[var(--apple-system-blue)]'
 
 // ─── Atoms ────────────────────────────────────────────────────────────────────
 
@@ -313,6 +321,27 @@ function EmptyState({
   )
 }
 
+// ─── Load Error ───────────────────────────────────────────────────────────────
+
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center justify-center py-24 gap-5 text-center">
+      <AlertTriangle aria-hidden className="h-10 w-10 text-[var(--apple-system-red)]" />
+      <div className="space-y-1.5">
+        <p className="text-[17px] font-semibold text-[var(--apple-label)]">
+          Couldn&apos;t load projects
+        </p>
+        <p className="text-[15px] text-[var(--apple-secondary-label)] max-w-[320px]">
+          Something went wrong on the way. Check your connection and try again.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onRetry} className="apple-transition">
+        Try again
+      </Button>
+    </div>
+  )
+}
+
 // ─── Context Menu ─────────────────────────────────────────────────────────────
 
 function ProjectContextMenu({
@@ -332,7 +361,7 @@ function ProjectContextMenu({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 w-7 p-0 flex-shrink-0 text-[var(--apple-tertiary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
+          className="relative z-[2] h-7 w-7 p-0 flex-shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] text-[var(--apple-tertiary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontal className="h-4 w-4" />
@@ -416,17 +445,12 @@ function ProjectGridCard({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onNavigate(`/projects/${project._id}`)}
-      onKeyDown={(e) => e.key === 'Enter' && onNavigate(`/projects/${project._id}`)}
       className={cn(
-        'card-fade-in group rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card',
+        'card-fade-in group relative rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card',
         'shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none',
-        'apple-transition cursor-pointer overflow-hidden flex flex-col',
+        'apple-transition overflow-hidden flex flex-col',
         'hover:shadow-[0_8px_28px_rgba(0,0,0,0.11)] dark:hover:shadow-[0_8px_28px_rgba(0,0,0,0.40)]',
         'hover:-translate-y-0.5',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] focus-visible:ring-offset-2',
       )}
     >
       {/* Gradient accent bar */}
@@ -442,7 +466,12 @@ function ProjectGridCard({
                 className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
                 title={project.name}
               >
-                {project.name}
+                <Link
+                  href={`/projects/${project._id}`}
+                  className={cn(STRETCHED_LINK, 'after:rounded-[var(--apple-radius-lg)]')}
+                >
+                  {project.name}
+                </Link>
               </h3>
               <div className="flex items-center gap-1 flex-shrink-0">
                 {typeof project.projectNumber !== 'undefined' && (
@@ -557,16 +586,12 @@ function ProjectListRow({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onNavigate(`/projects/${project._id}`)}
-      onKeyDown={(e) => e.key === 'Enter' && onNavigate(`/projects/${project._id}`)}
       className={cn(
-        'group grid gap-x-4 items-center px-5 py-3.5',
+        'group relative grid gap-x-4 items-center px-5 py-3.5',
         'border-b border-[var(--apple-separator)] last:border-0',
-        'cursor-pointer apple-transition',
+        'apple-transition',
         'hover:bg-[var(--apple-quaternary-fill)]',
-        'focus-visible:outline-none focus-visible:bg-[var(--apple-quaternary-fill)]',
+        'focus-within:bg-[var(--apple-quaternary-fill)]',
         LIST_COLS,
       )}
     >
@@ -580,7 +605,9 @@ function ProjectListRow({
             className="text-[15px] font-semibold text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
             title={project.name}
           >
-            {project.name}
+            <Link href={`/projects/${project._id}`} className={STRETCHED_LINK}>
+              {project.name}
+            </Link>
           </span>
           {typeof project.projectNumber !== 'undefined' && (
             <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)] flex-shrink-0">
@@ -656,6 +683,9 @@ export default function ProjectsPage() {
   const [totalCount, setTotalCount] = useState(0)
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const [loadError, setLoadError] = useState(false)
+  // The query behind the list on screen, so a failed refresh of it can keep it.
+  const shownQueryRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -684,14 +714,21 @@ export default function ProjectsPage() {
   }, [debouncedSearchQuery, statusFilter, priorityFilter, currentPage, pageSize])
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300)
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery)
+      setCurrentPage(1)
+    }, 300)
     return () => clearTimeout(timer)
   }, [searchQuery])
 
+  // The listeners below outlive the render that added them, so they call through
+  // a ref to get the current search, filters and page.
+  const fetchProjectsRef = useRef<() => void>(() => {})
+
   useEffect(() => {
-    const handleFocus = () => { if (!loading) fetchProjects() }
+    const handleFocus = () => { if (!loading) fetchProjectsRef.current() }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && !loading) fetchProjects()
+      if (document.visibilityState === 'visible' && !loading) fetchProjectsRef.current()
     }
     window.addEventListener('focus', handleFocus)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -712,7 +749,21 @@ export default function ProjectsPage() {
     return () => window.removeEventListener('resize', syncViewMode)
   }, [])
 
+  const showLoadFailure = (query: string, message: string) => {
+    if (query === shownQueryRef.current) {
+      notifyError({ title: 'Error', message })
+      return
+    }
+    // What is on screen answers a different query (or nothing was ever loaded),
+    // so replace it with the error rather than an empty or outdated list.
+    shownQueryRef.current = null
+    setProjects([])
+    setTotalCount(0)
+    setLoadError(true)
+  }
+
   const fetchProjects = async () => {
+    let query = ''
     try {
       if (isInitialLoad) setLoading(true)
       else setSearching(true)
@@ -722,16 +773,19 @@ export default function ProjectsPage() {
       if (priorityFilter !== 'all') params.set('priority', priorityFilter)
       params.set('page', currentPage.toString())
       params.set('limit', pageSize.toString())
-      const response = await fetch(`/api/projects?${params.toString()}`)
+      query = params.toString()
+      const response = await fetch(`/api/projects?${query}`)
       const data = await response.json()
       if (data.success) {
         setProjects(data.data)
         setTotalCount(data.pagination?.total || data.data.length)
+        shownQueryRef.current = query
+        setLoadError(false)
       } else {
-        notifyError({ title: 'Error', message: data.error || 'Failed to fetch projects' })
+        showLoadFailure(query, data.error || 'Failed to fetch projects')
       }
     } catch {
-      notifyError({ title: 'Error', message: 'Failed to fetch projects' })
+      showLoadFailure(query, 'Failed to fetch projects')
     } finally {
       if (isInitialLoad) {
         setLoading(false)
@@ -741,6 +795,8 @@ export default function ProjectsPage() {
       }
     }
   }
+
+  fetchProjectsRef.current = fetchProjects
 
   const handleDeleteClick = (projectId: string) => {
     setProjectToDelete(projectId)
@@ -970,6 +1026,8 @@ export default function ProjectsPage() {
                 ))}
               </div>
             )
+          ) : loadError ? (
+            <LoadError onRetry={fetchProjects} />
           ) : projects.length === 0 ? (
             <EmptyState
               hasFilters={hasFilters}
