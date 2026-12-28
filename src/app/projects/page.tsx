@@ -29,7 +29,6 @@ import {
   MoreHorizontal,
   Calendar,
   Users,
-  DollarSign,
   Settings,
   Edit,
   Trash2,
@@ -122,6 +121,8 @@ const PRIORITY_CONFIG: Record<string, { bg: string; text: string; border: string
 const STRETCHED_LINK =
   'focus-visible:outline-none after:absolute after:inset-0 after:z-[1] after:content-[\'\'] ' +
   'focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[var(--apple-system-blue)]'
+
+const memberLabel = (count: number) => (count === 1 ? 'member' : 'members')
 
 // ─── Atoms ────────────────────────────────────────────────────────────────────
 
@@ -221,7 +222,7 @@ function GradientProgress({
         </div>
       </div>
       <span className="text-xs font-apple-mono font-semibold text-[var(--apple-secondary-label)] w-9 text-right flex-shrink-0 tabular-nums">
-        {pct}%
+        {pct}%<span className="sr-only"> complete</span>
       </span>
     </div>
   )
@@ -512,22 +513,26 @@ function ProjectGridCard({
               <span className="font-apple-mono tabular-nums">
                 {project.progress.tasksCompleted}/{project.progress.totalTasks}
               </span>
+              {' '}tasks
             </span>
           )}
           <span className="flex items-center gap-1">
             <Users className="h-3 w-3 flex-shrink-0" />
             <span className="font-apple-mono tabular-nums">{project.teamMembers.length}</span>
+            {' '}{memberLabel(project.teamMembers.length)}
           </span>
           {project.budget && (
-            <span className="flex items-center gap-0.5 font-apple-mono tabular-nums">
-              <DollarSign className="h-3 w-3 flex-shrink-0" />
-              {formatCurrency(project.budget.total, project.budget.currency || orgCurrency)}
+            <span className="flex items-center gap-1">
+              Budget{' '}
+              <span className="font-apple-mono tabular-nums">
+                {formatCurrency(project.budget.total, project.budget.currency || orgCurrency)}
+              </span>
             </span>
           )}
           {project.endDate && (
             <span className="flex items-center gap-1 ml-auto text-[var(--apple-secondary-label)] flex-shrink-0">
               <Calendar className="h-3 w-3 flex-shrink-0" />
-              <span className="whitespace-nowrap">{formatDate(project.endDate)}</span>
+              <span className="whitespace-nowrap">Ends {formatDate(project.endDate)}</span>
             </span>
           )}
         </div>
@@ -645,6 +650,7 @@ function ProjectListRow({
       <div className="flex items-center gap-1 text-[13px] text-[var(--apple-secondary-label)] flex-shrink-0">
         <Users className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="font-apple-mono tabular-nums">{project.teamMembers.length}</span>
+        <span className="sr-only"> {memberLabel(project.teamMembers.length)}</span>
       </div>
 
       {/* 7 — Context menu */}
@@ -896,13 +902,13 @@ export default function ProjectsPage() {
                 <h1 className="text-[28px] sm:text-[30px] font-bold tracking-tight leading-tight text-[var(--apple-label)]">
                   Projects
                 </h1>
-                <p className="text-[15px] text-[var(--apple-secondary-label)] mt-0.5">
+                <p role="status" className="text-[15px] text-[var(--apple-secondary-label)] mt-0.5">
                   {searching ? (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--apple-system-blue)] animate-pulse" />
                       Searching...
                     </span>
-                  ) : totalCount > 0 ? (
+                  ) : totalCount > 0 || (hasFilters && !loadError) ? (
                     `${totalCount} project${totalCount !== 1 ? 's' : ''}`
                   ) : (
                     'Manage and track your projects'
@@ -927,7 +933,11 @@ export default function ProjectsPage() {
             {/* Search */}
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-secondary-label)] pointer-events-none" />
+              <label htmlFor="project-search" className="sr-only">
+                Search projects
+              </label>
               <input
+                id="project-search"
                 ref={searchInputRef}
                 placeholder="Search projects..."
                 value={searchQuery}
@@ -950,7 +960,7 @@ export default function ProjectsPage() {
                 setCurrentPage(1)
               }}
             >
-              <SelectTrigger className="w-full sm:w-[140px] h-10 text-sm">
+              <SelectTrigger aria-label="Filter by status" className="w-full sm:w-[140px] h-10 text-sm">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -972,7 +982,7 @@ export default function ProjectsPage() {
                 setCurrentPage(1)
               }}
             >
-              <SelectTrigger className="w-full sm:w-[140px] h-10 text-sm">
+              <SelectTrigger aria-label="Filter by priority" className="w-full sm:w-[140px] h-10 text-sm">
                 <SelectValue placeholder="Priority" />
               </SelectTrigger>
               <SelectContent>
@@ -1086,7 +1096,7 @@ export default function ProjectsPage() {
                     setCurrentPage(1)
                   }}
                 >
-                  <SelectTrigger className="w-16 h-7 text-xs">
+                  <SelectTrigger aria-label="Projects per page" className="w-16 h-7 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

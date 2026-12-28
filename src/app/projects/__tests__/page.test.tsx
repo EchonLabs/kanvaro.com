@@ -169,3 +169,68 @@ describe('when loading fails', () => {
     expect(mockNotify.error).toHaveBeenCalled()
   })
 })
+
+describe('counts and dates say what they are', () => {
+  const detailed = {
+    ...project,
+    teamMembers: [{}],
+    progress: { completionPercentage: 30, tasksCompleted: 1, totalTasks: 3 },
+    endDate: '2027-01-01',
+    budget: { total: 500, spent: 0, currency: 'USD' },
+  }
+
+  beforeEach(async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      json: async () => ({ success: true, data: [detailed], pagination: { total: 1 } }),
+    })
+    await renderPage()
+  })
+
+  const card = () => screen.getByRole('link', { name: 'Apollo' }).closest('.group')!.textContent
+
+  it('labels every value on a grid card', () => {
+    for (const label of ['30% complete', '1/3 tasks', '1 member', 'Budget 500', 'Ends 2027-01-01']) {
+      expect(card()).toContain(label)
+    }
+    expect(card()).not.toContain('1 members')
+  })
+
+  it('labels progress and team size in a list row', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }))
+
+    expect(card()).toContain('30% complete')
+    expect(card()).toContain('1 member')
+  })
+})
+
+describe('search box', () => {
+  it('has a label of its own, not only a placeholder', async () => {
+    await renderPage()
+
+    expect(screen.getByLabelText('Search projects')).toBe(
+      screen.getByPlaceholderText('Search projects...'),
+    )
+  })
+
+  it('announces the number of results, including none', async () => {
+    await renderPage()
+    const status = screen.getByRole('status')
+    expect(status.textContent).toBe('13 projects')
+
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      json: async () => ({ success: true, data: [], pagination: { total: 0 } }),
+    })
+    search('zzz')
+    await settle()
+
+    expect(status.textContent).toBe('0 projects')
+  })
+})
+
+it('names every dropdown', async () => {
+  await renderPage()
+
+  for (const name of ['Filter by status', 'Filter by priority', 'Projects per page']) {
+    expect(screen.getByRole('combobox', { name })).toBeTruthy()
+  }
+})
