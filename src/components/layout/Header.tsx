@@ -13,6 +13,7 @@ import { useNotifications } from '@/hooks/useNotifications'
 import { GravatarAvatar } from '@/components/ui/GravatarAvatar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuthContext } from '@/contexts/AuthContext'
+import { requestLeave } from '@/lib/leave-guard'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -268,7 +269,7 @@ export function Header({ onMobileMenuToggle }: HeaderProps) {
               {user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email : 'User'}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => router.push('/profile')}>
+            <DropdownMenuItem onClick={() => requestLeave(() => router.push('/profile'))}>
               <UserCircle className="mr-2 h-4 w-4" />
               Profile
             </DropdownMenuItem>

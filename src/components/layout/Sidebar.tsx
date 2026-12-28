@@ -53,6 +53,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { usePermissions } from '@/lib/permissions/permission-context'
 import { isNavPathActive, isTopLevelNavActive } from '@/lib/nav-active'
 import packageJson from '../../../package.json'
+import { requestLeave } from '@/lib/leave-guard'
 
 interface SidebarProps {
   collapsed: boolean
@@ -677,9 +678,9 @@ function NavigationItem({ item, collapsed, pathname, expandedItems, onToggleExpa
                 setExpandedItems(prev => [...prev, item.id])
               }
             } else {
-              startTransition(() => {
+              requestLeave(() => startTransition(() => {
                 router.push(item.path)
-              })
+              }))
             }
           }}
         >

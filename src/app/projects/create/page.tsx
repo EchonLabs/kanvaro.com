@@ -18,6 +18,8 @@ import { useOrganization } from '@/hooks/useOrganization'
 import { useNotify } from '@/lib/notify'
 import { formatToTitleCase, toIdString } from '@/lib/utils'
 import { shouldTickWizardStep } from '@/lib/project-wizard-steps'
+import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
+import { useLeaveGuard } from '@/hooks/useLeaveGuard'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuthContext } from '@/contexts/AuthContext'
 import {
@@ -206,6 +208,22 @@ export default function CreateProjectPage() {
     }
   })
   const [budgetTotalInput, setBudgetTotalInput] = useState('0')
+  // A live project must never be turned back into a draft from here
+  const [isDraftProject, setIsDraftProject] = useState(false)
+  const canSaveDraft = !isEditMode || isDraftProject
+
+  // What is on screen is compared with what was loaded or last saved
+  const snapshot = JSON.stringify([formData, memberHourlyRates, newFigmaLink, newDocLink])
+  const [formReady, setFormReady] = useState(!isEditMode)
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
+  useEffect(() => {
+    if (formReady) setSavedSnapshot(current => current ?? snapshot)
+    // Only the moment the form becomes ready matters, not later edits
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formReady])
+  const { asking, confirmLeave, cancelLeave, goBack } = useLeaveGuard(
+    savedSnapshot !== null && snapshot !== savedSnapshot
+  )
   const figmaLinks = formData.externalLinks?.figma ?? []
   const documentationLinks = formData.externalLinks?.documentation ?? []
   const figmaTotalPages = Math.max(1, Math.ceil(figmaLinks.length / linkPaginationSize))
@@ -389,6 +407,7 @@ export default function CreateProjectPage() {
       }
     }
 
+    let saved = false
     try {
       setIsSubmitting(true)
       setLoading(true)
@@ -454,6 +473,10 @@ export default function CreateProjectPage() {
       const data = await response.json()
 
       if (data.success) {
+        // Saved: nothing left to warn about. The buttons stay disabled until
+        // the page moves on, so the project cannot be sent twice.
+        saved = true
+        setSavedSnapshot(snapshot)
         if (isEditMode) {
           if (isDraft) {
             notifySuccess({ title: '', message: 'Project has been updated and saved as draft. You can continue editing later.' })
@@ -475,7 +498,7 @@ export default function CreateProjectPage() {
     } catch (err) {
       notifyError({ title: 'Error', message: isEditMode ? 'Failed to update project' : 'Failed to create project' })
     } finally {
-      setIsSubmitting(false)
+      if (!saved) setIsSubmitting(false)
       setLoading(false)
     }
   }
@@ -955,6 +978,8 @@ export default function CreateProjectPage() {
             documentation: []
           }
         })
+        setIsDraftProject(!!project.isDraft || project.status === 'draft')
+        setFormReady(true)
         setBudgetTotalInput(
           typeof project.budget?.total === 'number' && !Number.isNaN(project.budget.total)
             ? project.budget.total.toString()
@@ -1002,7 +1027,7 @@ export default function CreateProjectPage() {
                 </p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => router.back()} className="flex-shrink-0 w-full sm:w-auto">
+            <Button variant="outline" size="sm" onClick={goBack} className="flex-shrink-0 w-full sm:w-auto">
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back
             </Button>
@@ -1205,7 +1230,7 @@ export default function CreateProjectPage() {
                   <div className="space-y-2">
                     <Label htmlFor="status">Status</Label>
                     <Select value={formData.status} onValueChange={(value: any) => setFormData(prev => ({ ...prev, status: value }))}>
-                      <SelectTrigger>
+                      <SelectTrigger id="status">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1226,7 +1251,7 @@ export default function CreateProjectPage() {
                   <div className="space-y-2">
                     <Label htmlFor="priority">Priority</Label>
                     <Select value={formData.priority} onValueChange={(value: any) => setFormData(prev => ({ ...prev, priority: value }))}>
-                      <SelectTrigger>
+                      <SelectTrigger id="priority">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1560,6 +1585,7 @@ export default function CreateProjectPage() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => removeTeamMember(member.memberId)}
+                                  aria-label={`Remove ${memberData.firstName} ${memberData.lastName}`}
                                 >
                                   <X className="h-4 w-4" />
                                 </Button>
@@ -1574,6 +1600,7 @@ export default function CreateProjectPage() {
                                     step="0.01"
                                     min="0"
                                     value={memberHourlyRates[member.memberId] || ''}
+                                    aria-label={`Hourly rate for ${memberData.firstName} ${memberData.lastName}`}
                                     onChange={(e) => setMemberHourlyRates(prev => ({
                                       ...prev,
                                       [member.memberId]: e.target.value
@@ -1622,6 +1649,7 @@ export default function CreateProjectPage() {
                               type="button"
                               variant="ghost"
                               size="sm"
+                              aria-label="Close member search"
                               onClick={() => {
                                 setShowMemberSearch(false)
                                 setMemberSearchQuery('')
@@ -1634,7 +1662,7 @@ export default function CreateProjectPage() {
                         </CardHeader>
                         <CardContent className="space-y-4">
                           <div className="space-y-2">
-                            <label className="text-sm font-medium">Select Member</label>
+                            <label htmlFor="selectMember" className="text-sm font-medium">Select Member</label>
                             <div className="flex items-center gap-2">
                               <Select
                                 value=""
@@ -1644,7 +1672,7 @@ export default function CreateProjectPage() {
                                   if (member) addTeamMember(member)
                                 }}
                               >
-                                <SelectTrigger className="h-12 flex-1">
+                                <SelectTrigger id="selectMember" className="h-12 flex-1">
                                   <SelectValue placeholder="Choose a team member" />
                                 </SelectTrigger>
                                 <SelectContent className="z-[10050] p-0">
@@ -1653,6 +1681,7 @@ export default function CreateProjectPage() {
                                       value={memberSearchQuery}
                                       onChange={(e) => setMemberSearchQuery(e.target.value)}
                                       placeholder="Type to search team members"
+                                      aria-label="Search team members"
                                       className="mb-2 h-10"
                                       onKeyDown={(e) => e.stopPropagation()}
                                     />
@@ -1775,6 +1804,7 @@ export default function CreateProjectPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => removeClient(clientId)}
+                                aria-label={`Remove client ${client.firstName} ${client.lastName}`}
                               >
                                 <X className="h-4 w-4" />
                               </Button>
@@ -1797,6 +1827,7 @@ export default function CreateProjectPage() {
                         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
                           placeholder="Search for client..."
+                          aria-label="Search for client"
                           value={clientSearchQuery}
                           onChange={(e) => setClientSearchQuery(e.target.value)}
                           className="pl-10"
@@ -1807,9 +1838,10 @@ export default function CreateProjectPage() {
                         {filteredClients.length > 0 ? (
                           <div className="space-y-1 p-2">
                             {filteredClients.map((member) => (
-                              <div
+                              <button
+                                type="button"
                                 key={toIdString(member._id)}
-                                className="flex items-center justify-between p-2 hover:bg-muted rounded cursor-pointer transition-colors"
+                                className="flex w-full items-center justify-between p-2 text-left hover:bg-muted rounded cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 onClick={() => addClient(member)}
                               >
                                 <div className="flex items-center space-x-3">
@@ -1827,7 +1859,7 @@ export default function CreateProjectPage() {
                                   </Badge>
                                 </div>
                                 <Plus className="h-4 w-4 text-muted-foreground" />
-                              </div>
+                              </button>
                             ))}
                           </div>
                         ) : (
@@ -2169,6 +2201,7 @@ export default function CreateProjectPage() {
                                       >
                                         <a
                                           href={attachment.url}
+                                          aria-label={`Open ${attachment.name}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           onClick={(e) => e.stopPropagation()}
@@ -2192,6 +2225,7 @@ export default function CreateProjectPage() {
                                       >
                                         <a
                                           href={downloadUrl}
+                                          aria-label={`Download ${attachment.name}`}
                                           download={attachment.name}
                                           onClick={(e) => e.stopPropagation()}
                                         >
@@ -2210,6 +2244,7 @@ export default function CreateProjectPage() {
                                         type="button"
                                         variant="ghost"
                                         size="sm"
+                                        aria-label={`Delete ${attachment.name}`}
                                         onClick={() => {
                                           setFormData(prev => {
                                             const newAttachments = prev.attachments.filter((_, i) => i !== actualIndex);
@@ -2255,12 +2290,13 @@ export default function CreateProjectPage() {
 
                   {/* Figma Links */}
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium flex items-center gap-2">
+                    <Label htmlFor="figmaLink" className="text-sm font-medium flex items-center gap-2">
                       <LinkIcon className="h-4 w-4" />
                       Figma Links
                     </Label>
                     <div className="flex gap-2">
                       <Input
+                        id="figmaLink"
                         placeholder="https://www.figma.com/file/..."
                         value={newFigmaLink}
                         onChange={(e) => setNewFigmaLink(e.target.value)}
@@ -2305,6 +2341,7 @@ export default function CreateProjectPage() {
                           }
                         }}
                         disabled={!newFigmaLink.trim()}
+                        aria-label="Add Figma link"
                       >
                         <Plus className="h-4 w-4" />
                       </Button>
@@ -2364,6 +2401,7 @@ export default function CreateProjectPage() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleRemoveFigmaLink(actualIndex)}
+                                  aria-label={`Remove link ${link}`}
                                 >
                                   <X className="h-4 w-4" />
                                 </Button>
@@ -2377,12 +2415,13 @@ export default function CreateProjectPage() {
 
                   {/* Documentation Links */}
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium flex items-center gap-2">
+                    <Label htmlFor="docLink" className="text-sm font-medium flex items-center gap-2">
                       <LinkIcon className="h-4 w-4" />
                       Documentation URLs
                     </Label>
                     <div className="flex gap-2">
                       <Input
+                        id="docLink"
                         placeholder="https://docs.example.com/..."
                         value={newDocLink}
                         onChange={(e) => setNewDocLink(e.target.value)}
@@ -2427,6 +2466,7 @@ export default function CreateProjectPage() {
                           }
                         }}
                         disabled={!newDocLink.trim()}
+                        aria-label="Add documentation URL"
                       >
                         <Plus className="h-4 w-4" />
                       </Button>
@@ -2486,6 +2526,7 @@ export default function CreateProjectPage() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleRemoveDocumentationLink(actualIndex)}
+                                  aria-label={`Remove link ${link}`}
                                 >
                                   <X className="h-4 w-4" />
                                 </Button>
@@ -2514,10 +2555,11 @@ export default function CreateProjectPage() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <Label>Billable Project</Label>
+                      <Label htmlFor="billable">Billable Project</Label>
                       <p className="text-sm text-muted-foreground">New tasks will default to billable; you can override per task.</p>
                     </div>
                     <input
+                      id="billable"
                       type="checkbox"
                       checked={formData.isBillableByDefault}
                       onChange={(e) => setFormData(prev => ({
@@ -2529,10 +2571,11 @@ export default function CreateProjectPage() {
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <Label>Allow Time Tracking</Label>
+                      <Label htmlFor="allowTimeTracking">Allow Time Tracking</Label>
                       <p className="text-sm text-muted-foreground">Enable time tracking for this project</p>
                     </div>
                     <input
+                      id="allowTimeTracking"
                       type="checkbox"
                       checked={formData.settings.allowTimeTracking}
                       onChange={(e) => setFormData(prev => ({
@@ -2546,7 +2589,7 @@ export default function CreateProjectPage() {
                     <div className="ml-6 pl-4 border-l-2 border-muted">
                       <div className="flex items-center justify-between">
                         <div className="flex-1">
-                          <Label>Allow Manual Time Submission</Label>
+                          <Label htmlFor="allowManualTime">Allow Manual Time Submission</Label>
                            <p className="text-sm text-muted-foreground">
                             Allow team members to submit time entries manually after completing tasks
                             {globalTimeTrackingSettings && !globalTimeTrackingSettings.allowManualTimeSubmission && (
@@ -2557,6 +2600,7 @@ export default function CreateProjectPage() {
                           </p>
                         </div>
                         <input
+                          id="allowManualTime"
                           type="checkbox"
                           checked={formData.settings.allowManualTimeSubmission && (globalTimeTrackingSettings?.allowManualTimeSubmission ?? true)}
                           disabled={globalTimeTrackingSettings && !globalTimeTrackingSettings.allowManualTimeSubmission}
@@ -2571,10 +2615,11 @@ export default function CreateProjectPage() {
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <Label>Allow Expense Tracking</Label>
+                      <Label htmlFor="allowExpenseTracking">Allow Expense Tracking</Label>
                       <p className="text-sm text-muted-foreground">Enable expense tracking for this project</p>
                     </div>
                     <input
+                      id="allowExpenseTracking"
                       type="checkbox"
                       checked={formData.settings.allowExpenseTracking}
                       onChange={(e) => setFormData(prev => ({
@@ -2586,7 +2631,7 @@ export default function CreateProjectPage() {
 
                   <div className="flex items-center justify-between">
                     <div className="flex-1">
-                      <Label>Require Approval</Label>
+                      <Label htmlFor="requireApproval">Require Approval</Label>
                       <p className="text-sm text-muted-foreground">
                         Require approval for time entries and expenses
                         {globalTimeTrackingSettings?.requireApproval === false && (
@@ -2597,6 +2642,7 @@ export default function CreateProjectPage() {
                       </p>
                     </div>
                     <input
+                      id="requireApproval"
                       type="checkbox"
                       checked={(() => {
                         const isChecked = globalTimeTrackingSettings?.requireApproval === false ? false : formData.settings.requireApproval
@@ -2887,7 +2933,7 @@ export default function CreateProjectPage() {
                         )}
                       </Button>
 
-                      <Button
+                      {canSaveDraft && <Button
                         variant="outline"
                         onClick={() => handleSubmit(true)}
                         disabled={isSubmitting}
@@ -2904,7 +2950,7 @@ export default function CreateProjectPage() {
                             {isEditMode ? 'Update Draft' : 'Save as Draft'}
                           </>
                         )}
-                      </Button>
+                      </Button>}
                     </div>
 
                     <div className="pt-4 border-t">
@@ -2981,12 +3027,40 @@ export default function CreateProjectPage() {
           </Button>
 
           {currentStep < steps.length && (
-            <Button onClick={handleNext} className="w-full sm:w-auto">
-              Next
-              <ArrowRight className="h-4 w-4 ml-2" />
-            </Button>
+            <div className="flex flex-col sm:flex-row gap-3">
+              {canSaveDraft && (
+                <Button
+                  variant="outline"
+                  onClick={() => handleSubmit(true)}
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4 mr-2" />
+                  )}
+                  {isSubmitting ? 'Saving...' : isEditMode ? 'Update Draft' : 'Save as Draft'}
+                </Button>
+              )}
+              <Button onClick={handleNext} className="w-full sm:w-auto">
+                Next
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </Button>
+            </div>
           )}
         </div>
+
+        <ConfirmationModal
+          isOpen={asking}
+          onClose={cancelLeave}
+          onConfirm={confirmLeave}
+          title="Leave without saving?"
+          description="Your changes to this project will be lost."
+          confirmText="Leave"
+          cancelText="Keep editing"
+          variant="destructive"
+        />
       </div>
     </MainLayout>
     </TooltipProvider>
