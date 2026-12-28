@@ -102,19 +102,19 @@ const PROJECT_PALETTE = [
 ]
 
 const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: string; border: string }> = {
-  draft:     { bg: 'bg-orange-50 dark:bg-orange-950/30',   text: 'text-orange-600 dark:text-orange-400',   dot: 'bg-orange-500',   border: 'border-orange-200 dark:border-orange-800' },
-  planning:  { bg: 'bg-blue-50 dark:bg-blue-950/30',       text: 'text-blue-600 dark:text-blue-400',       dot: 'bg-blue-500',     border: 'border-blue-200 dark:border-blue-800' },
-  active:    { bg: 'bg-emerald-50 dark:bg-emerald-950/30', text: 'text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500',  border: 'border-emerald-200 dark:border-emerald-800' },
-  on_hold:   { bg: 'bg-amber-50 dark:bg-amber-950/30',     text: 'text-amber-600 dark:text-amber-400',     dot: 'bg-amber-500',    border: 'border-amber-200 dark:border-amber-800' },
-  completed: { bg: 'bg-gray-50 dark:bg-gray-900/40',       text: 'text-gray-500 dark:text-gray-400',       dot: 'bg-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
-  cancelled: { bg: 'bg-red-50 dark:bg-red-950/30',         text: 'text-red-600 dark:text-red-400',         dot: 'bg-red-500',      border: 'border-red-200 dark:border-red-800' },
+  draft:     { bg: 'bg-orange-50 dark:bg-orange-950/30',   text: 'text-orange-700 dark:text-orange-400',   dot: 'bg-orange-500',   border: 'border-orange-200 dark:border-orange-800' },
+  planning:  { bg: 'bg-blue-50 dark:bg-blue-950/30',       text: 'text-blue-700 dark:text-blue-400',       dot: 'bg-blue-500',     border: 'border-blue-200 dark:border-blue-800' },
+  active:    { bg: 'bg-emerald-50 dark:bg-emerald-950/30', text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500',  border: 'border-emerald-200 dark:border-emerald-800' },
+  on_hold:   { bg: 'bg-amber-50 dark:bg-amber-950/30',     text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    border: 'border-amber-200 dark:border-amber-800' },
+  completed: { bg: 'bg-gray-50 dark:bg-gray-900/40',       text: 'text-gray-600 dark:text-gray-400',       dot: 'bg-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
+  cancelled: { bg: 'bg-red-50 dark:bg-red-950/30',         text: 'text-red-700 dark:text-red-400',         dot: 'bg-red-500',      border: 'border-red-200 dark:border-red-800' },
 }
 
 const PRIORITY_CONFIG: Record<string, { bg: string; text: string; border: string }> = {
-  low:      { bg: 'bg-gray-50 dark:bg-gray-900/40',      text: 'text-gray-500 dark:text-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
-  medium:   { bg: 'bg-blue-50 dark:bg-blue-950/30',      text: 'text-blue-600 dark:text-blue-400',     border: 'border-blue-200 dark:border-blue-800' },
-  high:     { bg: 'bg-orange-50 dark:bg-orange-950/30',  text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-200 dark:border-orange-800' },
-  critical: { bg: 'bg-red-50 dark:bg-red-950/30',        text: 'text-red-600 dark:text-red-400',       border: 'border-red-200 dark:border-red-800' },
+  low:      { bg: 'bg-gray-50 dark:bg-gray-900/40',      text: 'text-gray-600 dark:text-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
+  medium:   { bg: 'bg-blue-50 dark:bg-blue-950/30',      text: 'text-blue-700 dark:text-blue-400',     border: 'border-blue-200 dark:border-blue-800' },
+  high:     { bg: 'bg-orange-50 dark:bg-orange-950/30',  text: 'text-orange-700 dark:text-orange-400', border: 'border-orange-200 dark:border-orange-800' },
+  critical: { bg: 'bg-red-50 dark:bg-red-950/30',        text: 'text-red-700 dark:text-red-400',       border: 'border-red-200 dark:border-red-800' },
 }
 
 // The name link's ::after covers the whole card or row, so it stays clickable
@@ -197,15 +197,17 @@ function GradientProgress({
   value,
   gradient,
   glow,
+  barClassName,
 }: {
   value: number
   gradient: string
   glow: string
+  barClassName?: string
 }) {
   const pct = Math.min(Math.max(value, 0), 100)
   return (
-    <div className="flex items-center gap-2 w-full">
-      <div className="relative flex-1 h-[6px] rounded-full bg-[var(--apple-tertiary-fill)] overflow-hidden">
+    <div className="flex items-center justify-end gap-2 w-full">
+      <div className={cn('relative flex-1 h-[6px] rounded-full bg-[var(--apple-tertiary-fill)] overflow-hidden', barClassName)}>
         <div
           className="absolute inset-y-0 left-0 rounded-full overflow-hidden progress-bar-animated"
           style={{
@@ -361,7 +363,7 @@ function ProjectContextMenu({
         <Button
           variant="ghost"
           size="sm"
-          className="relative z-[2] h-7 w-7 p-0 flex-shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] text-[var(--apple-tertiary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
+          className="relative z-[2] h-7 w-7 p-0 flex-shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontal className="h-4 w-4" />
@@ -475,7 +477,7 @@ function ProjectGridCard({
               </h3>
               <div className="flex items-center gap-1 flex-shrink-0">
                 {typeof project.projectNumber !== 'undefined' && (
-                  <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)]">
+                  <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)]">
                     #{project.projectNumber}
                   </span>
                 )}
@@ -523,7 +525,7 @@ function ProjectGridCard({
             </span>
           )}
           {project.endDate && (
-            <span className="flex items-center gap-1 ml-auto text-[var(--apple-tertiary-label)] flex-shrink-0">
+            <span className="flex items-center gap-1 ml-auto text-[var(--apple-secondary-label)] flex-shrink-0">
               <Calendar className="h-3 w-3 flex-shrink-0" />
               <span className="whitespace-nowrap">{formatDate(project.endDate)}</span>
             </span>
@@ -536,14 +538,15 @@ function ProjectGridCard({
 
 // ─── List Header + Row ────────────────────────────────────────────────────────
 //
-// Both use the same 7-column grid template so every data cell sits directly
-// below its heading with zero extra layout work:
+// Header and rows are separate grids, so every column but the name has a fixed
+// width to keep them aligned. The name takes all the remaining space; the
+// progress bar only appears where there is room to spare for it (xl).
 //
-//   40px   |  1fr        |  160px    |  auto   |  auto    |  auto  |  32px
-//   avatar |  name       |  progress |  status |  priority|  team  |  menu
+//   40px   |  name  |  progress   |  status | priority | team | menu
 //
-
-const LIST_COLS = 'grid-cols-[auto_1fr_3fr_1fr_1fr_auto_32px]'
+const LIST_COLS =
+  'grid-cols-[40px_minmax(0,1fr)_40px_104px_72px_44px_32px] ' +
+  'xl:grid-cols-[40px_minmax(0,1fr)_220px_104px_72px_44px_32px]'
 
 function ListHeader() {
   return (
@@ -557,11 +560,14 @@ function ListHeader() {
     >
       {/* spacer — avatar column */}
       <div />
-      <span className="apple-section-label">Project</span>
-      <span className="apple-section-label">Progress</span>
-      <span className="apple-section-label">Status</span>
-      <span className="apple-section-label">Priority</span>
-      <span className="apple-section-label">Team</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Project</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">
+        <span className="xl:hidden">Done</span>
+        <span className="hidden xl:inline">Progress</span>
+      </span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Status</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Priority</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Team</span>
       {/* spacer — menu column */}
       <div />
     </div>
@@ -602,7 +608,7 @@ function ProjectListRow({
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span
-            className="text-[15px] font-semibold text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
+            className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition line-clamp-2 break-words"
             title={project.name}
           >
             <Link href={`/projects/${project._id}`} className={STRETCHED_LINK}>
@@ -610,7 +616,7 @@ function ProjectListRow({
             </Link>
           </span>
           {typeof project.projectNumber !== 'undefined' && (
-            <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)] flex-shrink-0">
+            <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)] flex-shrink-0">
               #{project.projectNumber}
             </span>
           )}
@@ -623,7 +629,7 @@ function ProjectListRow({
       </div>
 
       {/* 3 — Progress */}
-      <GradientProgress value={pct} gradient={palette.gradient} glow={palette.glow} />
+      <GradientProgress value={pct} gradient={palette.gradient} glow={palette.glow} barClassName="hidden xl:block" />
 
       {/* 4 — Status */}
       <div className="flex-shrink-0">
@@ -920,7 +926,7 @@ export default function ProjectsPage() {
           <div className="flex flex-col sm:flex-row gap-2.5">
             {/* Search */}
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-tertiary-label)] pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-secondary-label)] pointer-events-none" />
               <input
                 ref={searchInputRef}
                 placeholder="Search projects..."
@@ -929,7 +935,7 @@ export default function ProjectsPage() {
                 className={cn(
                   'w-full pl-9 pr-4 h-10 rounded-[var(--apple-radius-md)]',
                   'bg-[var(--apple-tertiary-fill)] border border-transparent',
-                  'text-[15px] text-[var(--apple-label)] placeholder:text-[var(--apple-tertiary-label)]',
+                  'text-[15px] text-[var(--apple-label)] placeholder:text-[var(--apple-secondary-label)]',
                   'focus:outline-none focus:ring-2 focus:ring-[var(--apple-system-blue)] focus:ring-offset-0 focus:border-transparent',
                   'apple-transition',
                 )}
@@ -986,7 +992,7 @@ export default function ProjectsPage() {
                   'flex items-center justify-center h-10 w-10 apple-transition',
                   viewMode === 'grid'
                     ? 'bg-card text-[var(--apple-label)] shadow-sm'
-                    : 'text-[var(--apple-tertiary-label)] hover:text-[var(--apple-secondary-label)]',
+                    : 'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)]',
                 )}
                 aria-label="Grid view"
                 aria-pressed={viewMode === 'grid'}
@@ -999,7 +1005,7 @@ export default function ProjectsPage() {
                   'flex items-center justify-center h-10 w-10 apple-transition',
                   viewMode === 'list'
                     ? 'bg-card text-[var(--apple-label)] shadow-sm'
-                    : 'text-[var(--apple-tertiary-label)] hover:text-[var(--apple-secondary-label)]',
+                    : 'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)]',
                 )}
                 aria-label="List view"
                 aria-pressed={viewMode === 'list'}
@@ -1090,7 +1096,7 @@ export default function ProjectsPage() {
                     <SelectItem value="100">100</SelectItem>
                   </SelectContent>
                 </Select>
-                <span className="text-[var(--apple-tertiary-label)] tabular-nums font-apple-mono text-xs">
+                <span className="text-[var(--apple-secondary-label)] tabular-nums font-apple-mono text-xs">
                   {totalCount === 0
                     ? '0'
                     : `${((currentPage - 1) * pageSize) + 1}–${Math.min(currentPage * pageSize, totalCount)}`}{' '}
