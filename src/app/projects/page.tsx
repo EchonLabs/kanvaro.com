@@ -698,6 +698,10 @@ export default function ProjectsPage() {
   const [loadError, setLoadError] = useState(false)
   // The query behind the list on screen, so a failed refresh of it can keep it.
   const shownQueryRef = useRef<string | null>(null)
+  // Whether the list on screen was filtered, which can lag behind the controls.
+  const [resultsFiltered, setResultsFiltered] = useState(false)
+  // Responses can arrive out of order; only the newest request may update the page.
+  const latestRequestRef = useRef(0)
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -775,11 +779,12 @@ export default function ProjectsPage() {
   }
 
   const fetchProjects = async () => {
+    const requestId = ++latestRequestRef.current
     let query = ''
+    const params = new URLSearchParams()
     try {
       if (isInitialLoad) setLoading(true)
       else setSearching(true)
-      const params = new URLSearchParams()
       if (debouncedSearchQuery) params.set('search', debouncedSearchQuery)
       if (statusFilter !== 'all') params.set('status', statusFilter)
       if (priorityFilter !== 'all') params.set('priority', priorityFilter)
@@ -788,7 +793,9 @@ export default function ProjectsPage() {
       query = params.toString()
       const response = await fetch(`/api/projects?${query}`)
       const data = await response.json()
+      if (requestId !== latestRequestRef.current) return
       if (data.success) {
+        setResultsFiltered(['search', 'status', 'priority'].some((key) => params.has(key)))
         setProjects(data.data)
         setTotalCount(data.pagination?.total || data.data.length)
         shownQueryRef.current = query
@@ -797,12 +804,11 @@ export default function ProjectsPage() {
         showLoadFailure(query, data.error || 'Failed to fetch projects')
       }
     } catch {
-      showLoadFailure(query, 'Failed to fetch projects')
+      if (requestId === latestRequestRef.current) showLoadFailure(query, 'Failed to fetch projects')
     } finally {
-      if (isInitialLoad) {
+      if (requestId === latestRequestRef.current) {
         setLoading(false)
         setIsInitialLoad(false)
-      } else {
         setSearching(false)
       }
     }
@@ -1026,8 +1032,8 @@ export default function ProjectsPage() {
           </div>
 
           {/* ─── Content ─────────────────────────────────────────────────── */}
-          {searching ? (
-            /* Searching skeleton */
+          {searching && loadError ? (
+            /* Retrying: there is nothing to keep on screen */
             viewMode === 'grid' ? (
               <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -1044,43 +1050,51 @@ export default function ProjectsPage() {
             )
           ) : loadError ? (
             <LoadError onRetry={fetchProjects} />
-          ) : projects.length === 0 ? (
-            <EmptyState
-              hasFilters={hasFilters}
-              onClearFilters={clearFilters}
-              onCreateProject={() => router.push('/projects/create')}
-            />
-          ) : viewMode === 'grid' ? (
-            /* ─── Grid View ─── */
-            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map((project, i) => (
-                <ProjectGridCard
-                  key={project._id}
-                  project={project}
-                  index={i}
-                  isAdmin={isAdmin}
-                  onDelete={handleDeleteClick}
-                  onNavigate={navigate}
-                  formatDate={formatDate}
-                  formatCurrency={formatCurrency}
-                  orgCurrency={orgCurrency}
-                />
-              ))}
-            </div>
           ) : (
-            /* ─── List View ─── */
-            <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none">
-              <ListHeader />
-              {projects.map((project, i) => (
-                <ProjectListRow
-                  key={project._id}
-                  project={project}
-                  index={i}
-                  isAdmin={isAdmin}
-                  onDelete={handleDeleteClick}
-                  onNavigate={navigate}
+            /* Stale results stay, dimmed after a short delay so quick loads don't flicker */
+            <div
+              aria-busy={searching}
+              className={cn('transition-opacity', searching && 'opacity-60 delay-150')}
+            >
+              {projects.length === 0 ? (
+                <EmptyState
+                  hasFilters={resultsFiltered}
+                  onClearFilters={clearFilters}
+                  onCreateProject={() => router.push('/projects/create')}
                 />
-              ))}
+              ) : viewMode === 'grid' ? (
+                /* ─── Grid View ─── */
+                <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {projects.map((project, i) => (
+                    <ProjectGridCard
+                      key={project._id}
+                      project={project}
+                      index={i}
+                      isAdmin={isAdmin}
+                      onDelete={handleDeleteClick}
+                      onNavigate={navigate}
+                      formatDate={formatDate}
+                      formatCurrency={formatCurrency}
+                      orgCurrency={orgCurrency}
+                    />
+                  ))}
+                </div>
+              ) : (
+                /* ─── List View ─── */
+                <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none">
+                  <ListHeader />
+                  {projects.map((project, i) => (
+                    <ProjectListRow
+                      key={project._id}
+                      project={project}
+                      index={i}
+                      isAdmin={isAdmin}
+                      onDelete={handleDeleteClick}
+                      onNavigate={navigate}
+                    />
+                  ))}
+            </div>
+          )}
             </div>
           )}
 

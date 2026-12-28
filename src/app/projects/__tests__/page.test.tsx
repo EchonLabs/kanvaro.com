@@ -234,3 +234,87 @@ it('names every dropdown', async () => {
     expect(screen.getByRole('combobox', { name })).toBeTruthy()
   }
 })
+
+describe('while new results load', () => {
+  type Reply = { json: () => Promise<unknown> }
+  let pending: Array<(names: string[]) => Promise<void>>
+
+  // Every request from here on stays open until the test answers it.
+  const holdRequests = () => {
+    pending = []
+    ;(global.fetch as jest.Mock).mockImplementation(
+      () =>
+        new Promise<Reply>((resolve) => {
+          pending.push((names) =>
+            act(async () => {
+              resolve({
+                json: async () => ({
+                  success: true,
+                  data: names.map((name) => ({ ...project, _id: name, name })),
+                  pagination: { total: names.length },
+                }),
+              })
+            }),
+          )
+        }),
+    )
+  }
+
+  const link = (name: string) => screen.queryByRole('link', { name })
+  const results = (el: HTMLElement) => el.closest('[aria-busy]')!
+
+  it('keeps the current results, marked busy, until the new ones arrive', async () => {
+    await renderPage()
+    holdRequests()
+    search('bor')
+    await settle()
+
+    expect(results(link('Apollo')!).getAttribute('aria-busy')).toBe('true')
+
+    await pending[0](['Borealis'])
+
+    expect(link('Apollo')).toBeNull()
+    expect(results(link('Borealis')!).getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('keeps "No matching projects" on screen while the search changes', async () => {
+    await renderPage()
+    holdRequests()
+    search('zz')
+    await settle()
+    await pending[0]([])
+
+    search('zzz')
+    await settle()
+
+    expect(screen.queryByText('No matching projects')).not.toBeNull()
+  })
+
+  it('does not claim there are no projects while clearing a search', async () => {
+    await renderPage()
+    holdRequests()
+    search('zz')
+    await settle()
+    await pending[0]([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await settle()
+
+    expect(screen.queryByText('No projects yet')).toBeNull()
+  })
+
+  it('ignores a slow response that arrives after a newer one', async () => {
+    await renderPage()
+    holdRequests()
+    search('a')
+    await settle()
+    search('bor')
+    await settle()
+
+    await pending[1](['Borealis'])
+    await pending[0](['Atlas'])
+
+    expect(link('Borealis')).not.toBeNull()
+    expect(link('Atlas')).toBeNull()
+  })
+})
