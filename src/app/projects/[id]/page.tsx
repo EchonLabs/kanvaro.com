@@ -932,7 +932,7 @@ export default function ProjectDetailPage() {
   return (
     <TooltipProvider>
       <MainLayout breadcrumbItems={[{ label: 'Projects', href: '/projects' }, { label: 'View Project' }]}>
-        <div className="space-y-4 mt-4">
+        <div className="space-y-6 mt-4">
           {/* Project Header and Info Card */}
           <ProjectViewHeader
             project={project}
@@ -947,16 +947,17 @@ export default function ProjectDetailPage() {
             formatCurrency={formatCurrency}
           />
 
+          {/* Project Budget Consumption Card */}
+          <ProjectBudgetConsumptionCard
+            totalBudget={project.stats?.budget?.total ?? project.budget?.total ?? 0}
+            actualSpend={spent}
+            formatCurrency={formatCurrency}
+          />
+
           <Tabs value={activeTab} onValueChange={changeTab} className="space-y-4">
             <ProjectTabNav tabs={tabs} activeTab={activeTab} onChange={changeTab} />
 
             <TabsContent value="overview" className="space-y-4">
-              <ProjectBudgetConsumptionCard
-                totalBudget={project.stats?.budget?.total ?? project.budget?.total ?? 0}
-                actualSpend={spent}
-                formatCurrency={formatCurrency}
-              />
-
               <div className="grid gap-4 lg:grid-cols-3">
                 <div className="lg:col-span-2 space-y-4">
                   {/* Project Details */}

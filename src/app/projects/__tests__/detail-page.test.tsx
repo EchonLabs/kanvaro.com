@@ -298,12 +298,12 @@ describe('money spent', () => {
     expect(screen.queryByText('$100.00')).toBeNull()
   })
 
-  it('shows the budget card inside the overview only', async () => {
-    await renderPage()
+  it.each([undefined, 'team'])('shows the budget card once, above the tabs (%s)', async (tab) => {
+    await renderPage(tab)
 
-    const panel = screen.getByRole('tabpanel')
-    expect(within(panel).getByText('Project Budget Consumption')).toBeTruthy()
-    expect(document.body.textContent!.split('Project Budget Consumption')).toHaveLength(2)
+    const card = screen.getByText('Project Budget Consumption')
+    const tabs = screen.getByRole('tablist')
+    expect(card.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

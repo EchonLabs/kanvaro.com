@@ -305,8 +305,8 @@ export function ProjectViewHeader({
       </div>
 
       {/* Main Info Card */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-card p-4 shadow-sm">
-        <div className="flex flex-col md:flex-row justify-between items-start gap-4">
+      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-card p-6 shadow-sm">
+        <div className="flex flex-col md:flex-row justify-between items-start gap-6">
           {/* Left section: Description & 2 rows of metadata */}
           <div className="flex-1 min-w-0">
             <div>
@@ -318,44 +318,55 @@ export function ProjectViewHeader({
               </p>
             </div>
 
-            {/* Metadata: one row, wrapping when narrow */}
-            <div className="mt-3 flex items-center gap-x-4 gap-y-2 text-xs flex-wrap">
-              <div className="flex items-center gap-1.5">
-                <CalendarRange className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">
-                  Duration: <strong className="font-semibold text-slate-700 dark:text-slate-200">{getDurationText()}</strong>
-                </span>
+            {/* Metadata Stats Rows */}
+            <div className="mt-6 space-y-2">
+              {/* Row 1: Duration & Total Budget */}
+              <div className="flex items-center gap-2 text-xs flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <CalendarRange className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
+                    Duration: <strong className="font-semibold text-slate-700 dark:text-slate-200">{getDurationText()}</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
+                <div className="flex items-center gap-1.5">
+                  <Wallet className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
+                    Total Budget: <strong className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(project.budget?.total || 0)}</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <Wallet className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">
-                  Total Budget: <strong className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(project.budget?.total || 0)}</strong>
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Gauge className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">
-                  Progress: <strong className="font-semibold text-slate-700 dark:text-slate-200">{progressPercentage}%</strong>
-                  <span className="text-muted-foreground text-[11px] ml-1.5">{tasksCompleted} of {totalTasks} tasks</span>
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                <span className="text-muted-foreground">
-                  Team: <strong className="font-semibold text-slate-700 dark:text-slate-200">{teamCount} {teamCount === 1 ? 'Member' : 'Members'} Assigned</strong>
-                </span>
+
+              {/* Row 2: Progress & Team */}
+              <div className="flex items-center gap-2 text-xs flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <Gauge className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
+                    Progress: <strong className="font-semibold text-slate-700 dark:text-slate-200">{progressPercentage}%</strong>
+                    <span className="text-muted-foreground text-[11px] ml-1.5">{tasksCompleted} of {totalTasks} tasks</span>
+                  </span>
+                </div>
+                <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
+                <div className="flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
+                    Team: <strong className="font-semibold text-slate-700 dark:text-slate-200">{teamCount} {teamCount === 1 ? 'Member' : 'Members'} Assigned</strong>
+                  </span>
+                </div>
+                <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
               </div>
             </div>
           </div>
 
           {/* Right section: Project Manager & Team Members avatars */}
-          <div className="flex flex-row flex-wrap items-start gap-6 shrink-0">
+          <div className="flex flex-col items-end shrink-0 text-right self-stretch md:self-auto gap-4">
             {/* Project Manager */}
             <div>
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Project Manager
               </p>
-              <div className="flex">
+              <div className="flex justify-end">
                 <GravatarAvatar
                   user={projectManager}
                   size={32}
@@ -369,7 +380,7 @@ export function ProjectViewHeader({
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Team Members
               </p>
-              <div className="flex items-center -space-x-1.5 overflow-hidden p-0.5">
+              <div className="flex items-center justify-end -space-x-1.5 overflow-hidden py-0.5">
                 {teamMembersList.slice(0, 6).map((member, i) => (
                   <GravatarAvatar
                     key={i}
