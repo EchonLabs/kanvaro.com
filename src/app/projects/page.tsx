@@ -464,9 +464,9 @@ function ProjectGridCard({
         <div className="flex items-start gap-3">
           <ProjectAvatar name={project.name} gradient={palette.gradient} size="md" />
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <h3
-                className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
+                className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition line-clamp-2 break-words"
                 title={project.name}
               >
                 <Link
@@ -476,17 +476,7 @@ function ProjectGridCard({
                   {project.name}
                 </Link>
               </h3>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                {typeof project.projectNumber !== 'undefined' && (
-                  <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)]">
-                    #{project.projectNumber}
-                  </span>
-                )}
-                {project.isDraft && (
-                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)] font-medium">
-                    Draft
-                  </span>
-                )}
+              <div className="-mt-1 flex-shrink-0">
                 <ProjectContextMenu
                   project={project}
                   isAdmin={isAdmin}
@@ -495,9 +485,19 @@ function ProjectGridCard({
                 />
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5 mt-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               <StatusBadge status={project.status} />
               <PriorityBadge priority={project.priority} />
+              {typeof project.projectNumber !== 'undefined' && (
+                <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)]">
+                  #{project.projectNumber}
+                </span>
+              )}
+              {project.isDraft && (
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)] font-medium">
+                  Draft
+                </span>
+              )}
             </div>
           </div>
         </div>
