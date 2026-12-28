@@ -914,6 +914,13 @@ export default function CreateProjectPage() {
           endDate: project.endDate ? new Date(project.endDate).toISOString().split('T')[0] : '',
           budget: project.budget ? {
             ...project.budget,
+            // A project can be saved without a total; the summary formats these as numbers
+            total: project.budget.total ?? 0,
+            categories: {
+              ...project.budget.categories,
+              materials: project.budget.categories?.materials ?? 0,
+              overhead: project.budget.categories?.overhead ?? 0
+            },
             currency: orgCurrency // Use organization currency instead of project currency
           } : {
             total: 0,
