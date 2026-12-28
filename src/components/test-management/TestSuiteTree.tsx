@@ -213,6 +213,7 @@ export default function TestSuiteTree({
                 variant="ghost"
                 size="sm"
                 className="h-6 w-6 p-0"
+                aria-label={`Actions for ${suite.name}`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <MoreHorizontal className="h-3 w-3" />

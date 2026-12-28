@@ -517,6 +517,7 @@ export default function BacklogView({ projectId, onCreateTask, onEditTask, onDel
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-tertiary-label)]" strokeWidth={1.5} />
           <Input
             placeholder="Search backlog items..."
+            aria-label="Search backlog items"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-10 w-full rounded-full border-[var(--apple-separator)] bg-[var(--apple-quaternary-fill)] text-[15px] placeholder:text-[var(--apple-tertiary-label)] focus:border-[var(--apple-system-blue)]"
@@ -667,7 +668,7 @@ export default function BacklogView({ projectId, onCreateTask, onEditTask, onDel
                   {canManageBacklogItems && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" aria-label={`Actions for ${task.title}`}>
                           <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
                         </Button>
                       </DropdownMenuTrigger>

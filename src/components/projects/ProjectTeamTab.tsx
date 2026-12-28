@@ -684,7 +684,7 @@ export function ProjectTeamTab({ projectId, project, onUpdate }: ProjectTeamTabP
                       {canManageMembers && <PermissionGate permission={Permission.PROJECT_MANAGE_TEAM} projectId={projectId}>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0" aria-label={`Actions for ${`${firstName} ${lastName}`.trim() || email}`}>
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
