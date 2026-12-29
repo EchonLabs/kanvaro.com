@@ -269,6 +269,7 @@ const extractAssigneeObjects = (data: any): Array<{
   lastName: string
   email: string
   hourlyRate?: string
+  deleted?: boolean
 }> => {
   const assignees: Array<{
     _id: string
@@ -276,6 +277,7 @@ const extractAssigneeObjects = (data: any): Array<{
     lastName: string
     email: string
     hourlyRate?: string
+    deleted?: boolean
   }> = []
 
   if (Array.isArray(data?.assignedTo)) {
@@ -286,6 +288,7 @@ const extractAssigneeObjects = (data: any): Array<{
       let lastName: string = ''
       let email: string = ''
       let hourlyRate: string | undefined
+      const deleted = Boolean(assignee?.user?.deleted)
 
       // New format: { user: populated User object, firstName, lastName, email, hourlyRate }
       if (typeof assignee === 'object' && assignee?.user) {
@@ -320,7 +323,8 @@ const extractAssigneeObjects = (data: any): Array<{
           firstName,
           lastName,
           email,
-          hourlyRate
+          hourlyRate,
+          deleted
         })
       }
     })
@@ -600,7 +604,8 @@ export default function EditTaskPage() {
       setTask((prev) => prev ? ({ ...prev, isBillable: billableDefault }) : prev)
 
       updateAssignees((prev) => {
-        const valid = prev.filter(assignee => teamMembers.some((member) => String(member._id) === String(assignee._id)))
+        // A removed member is in no project's list; keep them until someone takes them off.
+        const valid = prev.filter(assignee => (assignee as { deleted?: boolean }).deleted || teamMembers.some((member) => String(member._id) === String(assignee._id)))
         const preserveId = preserveAssigneeId ? String(preserveAssigneeId) : undefined
         if (preserveId && teamMembers.some((member) => String(member._id) === preserveId)) {
           const preservedMember = teamMembers.find(m => String(m._id) === preserveId)
