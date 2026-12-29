@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { keepDeletedUserId, normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import { Task } from '@/models/Task'
 import { Story } from '@/models/Story'
@@ -540,7 +541,7 @@ export async function GET(request: NextRequest) {
       includeTasks
         ? Task.find(taskFilter)
             .populate('project', 'name')
-            .populate('assignedTo.user', '_id firstName lastName email')
+            .populate({ path: 'assignedTo.user', select: '_id firstName lastName email', transform: keepDeletedUserId })
             .populate('createdBy', 'firstName lastName email')
             .populate('story', 'title')
             .populate('sprint', 'name status')
@@ -584,6 +585,9 @@ export async function GET(request: NextRequest) {
         type: 'epic'
       }))
     ]
+
+    // Creators/assignees may have been removed: never return a null user
+    normalizeDeletedUsers(allItems, ['createdBy', 'assignedTo.user'])
 
     const compareItems = (a: any, b: any) => {
       switch (sortBy) {

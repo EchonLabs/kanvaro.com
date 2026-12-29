@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import { authenticateUser } from '@/lib/auth-utils'
 import { TaskActivity } from '@/models/TaskActivity'
@@ -71,6 +72,8 @@ export async function GET(
 
     const hasMore = activities.length > limit
     const results = hasMore ? activities.slice(0, limit) : activities
+    // The acting user may have been removed: never return a null user
+    normalizeDeletedUsers(results, ['user'])
 
     return NextResponse.json({
       success: true,

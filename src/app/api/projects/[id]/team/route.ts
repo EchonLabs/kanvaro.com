@@ -7,6 +7,7 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { normalizeUploadUrl } from '@/lib/file-utils'
+import { resolveProjectCreator } from '@/lib/projects/creator'
 import { notificationService, NotificationService } from '@/lib/notification-service'
 
 // GET /api/projects/[id]/team - Get project team members
@@ -146,7 +147,9 @@ export async function GET(
           ...pr,
           user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
         })),
-        createdBy: normalizeUserAvatar(project.createdBy),
+        createdBy: normalizeUserAvatar(
+          resolveProjectCreator(project.createdBy as any, project.populated('createdBy'))
+        ),
         client: normalizeUserAvatar(project.client),
         availableMembers: organizationMembers.map((member: any) => ({
           ...normalizeUserAvatar(member),

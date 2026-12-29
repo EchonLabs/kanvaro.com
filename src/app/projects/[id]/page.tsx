@@ -97,6 +97,7 @@ interface Project {
     lastName: string
     email: string
     avatar?: string
+    deleted?: boolean
   }
   projectRoles?: Array<{
     user?: {
@@ -1007,7 +1008,9 @@ export default function ProjectDetailPage() {
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium text-muted-foreground">Created By</span>
                             <span className="text-sm text-foreground">
-                              {project.createdBy.firstName} {project.createdBy.lastName}
+                              {project.createdBy?.deleted
+                                ? 'Deleted user'
+                                : `${project.createdBy?.firstName ?? ''} ${project.createdBy?.lastName ?? ''}`.trim() || 'Unknown'}
                             </span>
                           </div>
                         </div>

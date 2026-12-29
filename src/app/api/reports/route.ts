@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { resolveUserRef } from '@/lib/users/deleted-user'
 import { connectDB } from '@/lib/db-config'
 import { Project } from '@/models/Project'
 import { Sprint } from '@/models/Sprint'
@@ -283,10 +284,12 @@ async function generateTeamPerformanceReport(projectId: string, startDate?: stri
   
   // Calculate performance metrics by user
   const userPerformance = timeEntries.reduce((acc, entry) => {
-    const userId = entry.user._id.toString()
+    // The user may have been removed; keep their hours under a placeholder
+    const entryUser: any = resolveUserRef(entry.user as any, entry.populated('user'))
+    const userId = String(entryUser._id ?? 'deleted-user')
     if (!acc[userId]) {
       acc[userId] = {
-        user: entry.user,
+        user: entryUser,
         totalHours: 0,
         totalEntries: 0,
         averageSessionLength: 0

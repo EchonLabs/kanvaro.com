@@ -11,6 +11,7 @@ import { ConfirmationModal } from '@/components/ui/ConfirmationModal'
 import { usePermissions } from '@/lib/permissions/permission-context'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { useToast } from '@/components/ui/Toast'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface ActiveTimer {
   _id: string
@@ -19,7 +20,8 @@ interface ActiveTimer {
     firstName: string
     lastName: string
     email: string
-  }
+    deleted?: boolean
+  } | null
   project: {
     _id: string
     name: string
@@ -478,7 +480,7 @@ export function ActiveTimersWidget({ organizationId }: ActiveTimersWidgetProps) 
                       <div className="flex items-center gap-1.5 mb-1">
                         <User className="h-3 w-3 text-[var(--apple-tertiary-label)] flex-shrink-0" strokeWidth={1.5} />
                         <span className="text-[15px] font-medium text-[var(--apple-label)] truncate">
-                          {timer.user.firstName} {timer.user.lastName}
+                          {getDisplayName(timer.user)}
                         </span>
                         {timer.isPaused && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-[var(--apple-radius-pill)] text-xs font-medium bg-[var(--apple-system-orange)]/15 text-[var(--apple-system-orange)]">
@@ -544,7 +546,7 @@ export function ActiveTimersWidget({ organizationId }: ActiveTimersWidgetProps) 
             Are you sure you want to stop this timer?
             {timerToStop && (
               <span className="block mt-2 font-medium text-[var(--apple-label)]">
-                {timerToStop.user.firstName} {timerToStop.user.lastName} — {timerToStop.project.name}
+                {getDisplayName(timerToStop.user)} — {timerToStop.project.name}
                 {timerToStop.task && ` • ${timerToStop.task.title}`}
               </span>
             )}

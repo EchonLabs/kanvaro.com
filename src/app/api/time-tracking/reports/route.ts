@@ -238,12 +238,13 @@ async function getUserReport(query: any, format: string) {
         as: 'user'
       }
     },
-    { $unwind: '$user' },
+    // Keep rows for users that were removed (they get a placeholder name)
+    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
     {
       $project: {
         userId: '$_id',
-        userName: { $concat: ['$user.firstName', ' ', '$user.lastName'] },
-        userEmail: '$user.email',
+        userName: { $ifNull: [{ $concat: ['$user.firstName', ' ', '$user.lastName'] }, 'Deleted user'] },
+        userEmail: { $ifNull: ['$user.email', ''] },
         totalDuration: 1,
         totalCost: 1,
         billableDuration: 1,
@@ -423,13 +424,14 @@ async function getBillableReport(query: any, format: string) {
         as: 'project'
       }
     },
-    { $unwind: '$user' },
+    // Keep rows for users that were removed (they get a placeholder name)
+    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
     { $unwind: '$project' },
     {
       $project: {
         userId: '$_id.user',
-        userName: { $concat: ['$user.firstName', ' ', '$user.lastName'] },
-        userEmail: '$user.email',
+        userName: { $ifNull: [{ $concat: ['$user.firstName', ' ', '$user.lastName'] }, 'Deleted user'] },
+        userEmail: { $ifNull: ['$user.email', ''] },
         projectId: '$_id.project',
         projectName: '$project.name',
         totalDuration: 1,

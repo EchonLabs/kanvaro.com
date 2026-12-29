@@ -71,6 +71,7 @@ import { CategoryBadge } from '@/components/tasks/TasksShared'
 import { detectClientTimezone } from '@/lib/timezone'
 import { fetchActiveTimer } from '@/lib/timer-client'
 import { TaskDependencies } from '@/components/tasks/TaskDependencies'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface Task {
   _id: string
@@ -803,7 +804,8 @@ export default function TaskDetailPage() {
     }
     if (task?.assignedTo && Array.isArray(task.assignedTo)) {
       for (const a of task.assignedTo) {
-        if (a.user?._id && !map.has(a.user._id)) {
+        // A removed member stays listed as an assignee but cannot be picked.
+        if (a.user?._id && !(a.user as any).deleted && !map.has(a.user._id)) {
           map.set(a.user._id, {
             _id: a.user._id,
             firstName: a.user.firstName || a.firstName || '',
@@ -3254,7 +3256,7 @@ export default function TaskDetailPage() {
               <div className="px-5 py-1 divide-y divide-[var(--apple-separator)]">
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created by</span>
-                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{task.createdBy.firstName} {task.createdBy.lastName}</span>
+                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{getDisplayName(task.createdBy)}</span>
                 </div>
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created</span>

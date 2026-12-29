@@ -709,7 +709,7 @@ export default function SprintEventsPage() {
               <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {paginatedEvents.map((event) => {
                   const style = EVENT_ICONS[event.eventType?.toLowerCase()] ?? defaultEventStyle
-                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator._id)
+                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator?._id)
                   return (
                     <div
                       key={event._id}
@@ -818,7 +818,7 @@ export default function SprintEventsPage() {
               <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] overflow-hidden divide-y divide-[var(--apple-separator)]">
                 {paginatedEvents.map((event) => {
                   const style = EVENT_ICONS[event.eventType?.toLowerCase()] ?? defaultEventStyle
-                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator._id)
+                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator?._id)
                   return (
                     <div
                       key={event._id}

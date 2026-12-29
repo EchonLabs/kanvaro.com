@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import { connectDB } from '@/lib/db-config'
 import { SprintEvent } from '@/models/SprintEvent'
 import { Sprint } from '@/models/Sprint'
@@ -141,7 +142,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Insufficient permissions to access this project' }, { status: 403 })
     }
 
-    return NextResponse.json(sprintEvent)
+    // The facilitator may have been removed: never return a null facilitator
+    return NextResponse.json(normalizeDeletedUsers(sprintEvent.toJSON(), ['facilitator']))
   } catch (error) {
     console.error('Error fetching sprint event:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

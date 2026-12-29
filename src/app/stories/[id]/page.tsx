@@ -30,6 +30,7 @@ import { usePermissions } from '@/lib/permissions/permission-context'
 import { Permission } from '@/lib/permissions'
 import { extractUserId } from '@/lib/auth/user-utils'
 import { useNotify } from '@/lib/notify'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface Story {
   _id: string
@@ -768,7 +769,7 @@ export default function StoryDetailPage() {
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created by</span>
                   <span className="text-[13px] font-medium text-[var(--apple-label)] flex items-center gap-1.5">
                     <User className="h-3.5 w-3.5 text-[var(--apple-tertiary-label)]" />
-                    {story.createdBy.firstName} {story.createdBy.lastName}
+                    {getDisplayName(story.createdBy)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3">

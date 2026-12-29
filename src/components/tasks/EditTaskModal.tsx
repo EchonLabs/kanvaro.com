@@ -127,6 +127,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
     lastName: string
     email: string
     hourlyRate?: string
+    deleted?: boolean
   }>>([])
   const [assigneeHourlyRates, setAssigneeHourlyRates] = useState<Record<string, string>>({})
   const [assigneeQuery, setAssigneeQuery] = useState('')
@@ -186,6 +187,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
           lastName: string
           email: string
           hourlyRate?: string
+          deleted?: boolean
         }> = []
         const rates: Record<string, string> = {}
 
@@ -195,6 +197,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
           let lastName: string = ''
           let email: string = ''
           let hourlyRate: any
+          let deleted = false
 
           // New format: { user: ObjectId, firstName, lastName, email, hourlyRate }
           if (typeof a === 'object' && a?.user) {
@@ -203,6 +206,13 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
             lastName = a.lastName || ''
             email = a.email || ''
             hourlyRate = a.hourlyRate
+            // A removed member is not in the project's user list, so carry
+            // the placeholder's name for the badge below.
+            if (a.user.deleted) {
+              firstName = a.user.firstName
+              lastName = a.user.lastName
+              deleted = true
+            }
           }
           // Legacy format: direct ObjectId
           else if (typeof a === 'string') {
@@ -220,7 +230,8 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
               firstName,
               lastName,
               email,
-              hourlyRate: hourlyRate !== undefined ? String(hourlyRate) : undefined
+              hourlyRate: hourlyRate !== undefined ? String(hourlyRate) : undefined,
+              deleted
             })
             if (hourlyRate !== undefined) {
               rates[userId] = String(hourlyRate)
@@ -1211,14 +1222,14 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                       <div className="space-y-2">
                         <div className="flex flex-wrap gap-2">
                           {assignedTo.map((assignee: any) => {
-                            const u = users.find(x => x._id === assignee._id);
+                            const u = users.find(x => x._id === assignee._id) ?? (assignee.deleted ? assignee : null);
                             if (!u) return null; // Skip if user not found
                             return (
                               <Badge
                                 key={assignee._id}
                                 variant="secondary"
                                 className="flex items-center gap-1 px-3 py-1 text-xs bg-background border"
-                                title={`${u!.firstName} ${u!.lastName} (${u!.email})`}
+                                title={u.email ? `${u.firstName} ${u.lastName} (${u.email})` : `${u.firstName} ${u.lastName}`}
                               >
                                 <span className="truncate max-w-[150px]">{u!.firstName} {u!.lastName}</span>
                                 <button

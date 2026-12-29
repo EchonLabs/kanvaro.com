@@ -176,27 +176,27 @@ export default function BacklogPage() {
   const canCreateTask = hasPermission(Permission.TASK_CREATE)
   // Permission functions for backlog items
   const canEditTask = useCallback((task: BacklogItem) => {
-    return hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || task.createdBy._id === user?.id
+    return hasPermission(Permission.TASK_EDIT_ALL) || hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS) || task.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const canDeleteTask = useCallback((task: BacklogItem) => {
-    return hasPermission(Permission.TASK_DELETE_ALL) || task.createdBy._id === user?.id
+    return hasPermission(Permission.TASK_DELETE_ALL) || task.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const canEditStory = useCallback((story: BacklogItem) => {
-    return hasPermission(Permission.STORY_UPDATE, story.project?._id) || story.createdBy._id === user?.id
+    return hasPermission(Permission.STORY_UPDATE, story.project?._id) || story.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const canDeleteStory = useCallback((story: BacklogItem) => {
-    return hasPermission(Permission.STORY_DELETE, story.project?._id) || story.createdBy._id === user?.id
+    return hasPermission(Permission.STORY_DELETE, story.project?._id) || story.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const canEditEpic = useCallback((epic: BacklogItem) => {
-    return hasPermission(Permission.EPIC_EDIT) || epic.createdBy._id === user?.id
+    return hasPermission(Permission.EPIC_EDIT) || epic.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const canDeleteEpic = useCallback((epic: BacklogItem) => {
-    return hasPermission(Permission.EPIC_DELETE) || epic.createdBy._id === user?.id
+    return hasPermission(Permission.EPIC_DELETE) || epic.createdBy?._id === user?.id
   }, [hasPermission, user?.id])
 
   const [deleteError, setDeleteError] = useState('')

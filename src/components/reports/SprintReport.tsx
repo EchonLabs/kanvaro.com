@@ -333,7 +333,7 @@ export function SprintReport({ projectId }: SprintReportProps) {
                               )}
                             </p>
                             <p>
-                              Facilitator: {event.facilitator.firstName} {event.facilitator.lastName}
+                              Facilitator: {event.facilitator ? `${event.facilitator.firstName} ${event.facilitator.lastName}`.trim() : 'Deleted user'}
                             </p>
                             <p>
                               Attendees: {event.attendees.length} people

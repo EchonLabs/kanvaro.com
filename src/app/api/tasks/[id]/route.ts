@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { keepDeletedUserId, normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -485,7 +486,7 @@ export async function GET(
     const task = await Task.findOne(taskQuery)
       .populate([
         { path: 'project', select: '_id name' },
-        { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
         { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
         { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
@@ -506,7 +507,7 @@ export async function GET(
         {
           path: 'dependencies',
           select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
-          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId }
         }
       ])
 
@@ -522,11 +523,12 @@ export async function GET(
       organization: organizationId
     })
       .select('_id displayId taskNumber title status priority type project assignedTo dueDate')
-      .populate('assignedTo.user', '_id firstName lastName email avatar')
+      .populate({ path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId })
       .lean()
 
     const taskData = task.toObject()
     taskData.blockingTasks = blockingTasks || []
+    normalizeDeletedUsers(taskData, ['createdBy', 'assignedTo.user'])
 
     return NextResponse.json({
       success: true,
@@ -1147,7 +1149,7 @@ export async function PUT(
     )
       .populate([
         { path: 'project', select: '_id name' },
-        { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
         { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
         { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
@@ -1166,7 +1168,7 @@ export async function PUT(
         {
           path: 'dependencies',
           select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
-          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId }
         }
       ])
       .lean()
