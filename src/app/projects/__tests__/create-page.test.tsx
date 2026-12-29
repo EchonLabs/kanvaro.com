@@ -11,12 +11,15 @@ let mockSearch = new URLSearchParams()
 const mockAuth = { user: { id: 'u1', role: 'admin' }, isAuthenticated: true, isLoading: false }
 const mockNotify = { success: jest.fn(), error: jest.fn() }
 const mockOrganization = { organization: null }
+let mockAllowed = true
+const mockPermissions = { hasPermission: () => mockAllowed, loading: false, permissions: {} }
 
 jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
   useSearchParams: () => mockSearch,
 }))
 jest.mock('@/contexts/AuthContext', () => ({ useAuthContext: () => mockAuth }))
+jest.mock('@/lib/permissions/permission-context', () => ({ usePermissions: () => mockPermissions }))
 jest.mock('@/hooks/useOrganization', () => ({ useOrganization: () => mockOrganization }))
 jest.mock('@/lib/notify', () => ({ useNotify: () => mockNotify }))
 jest.mock('@/components/providers/DateTimeProvider', () => ({
@@ -45,6 +48,7 @@ const liveProject = {
 
 let project: Record<string, unknown> = liveProject
 let saves: Array<{ url: string; method: string; body: any }> = []
+let loadFails = false
 
 beforeEach(() => {
   // jsdom has no layout, so it does not implement scrolling
@@ -52,12 +56,17 @@ beforeEach(() => {
   mockSearch = new URLSearchParams()
   project = liveProject
   saves = []
+  loadFails = false
+  mockAllowed = true
   mockRouter.push.mockClear()
   mockRouter.back.mockClear()
   global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === 'POST' || init?.method === 'PUT') {
       saves.push({ url: String(url), method: init.method, body: JSON.parse(String(init.body)) })
-      return { ok: true, json: async () => ({ success: true }) }
+      return { ok: true, json: async () => ({ success: true, data: { _id: 'new1' } }) }
+    }
+    if (loadFails && String(url) === '/api/projects/p1') {
+      return { ok: false, json: async () => ({ success: false }) }
     }
     const data = String(url) === '/api/projects/p1'
       ? project
@@ -255,5 +264,150 @@ describe('names for controls', () => {
     await click(button('Add Members'))
     expect(button('Close member search')).toBeTruthy()
     expect(screen.getByRole('combobox', { name: 'Select Member' })).toBeTruthy()
+  })
+})
+
+const goToTab = async (name: RegExp) => {
+  await act(async () => {
+    fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+  })
+}
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+describe('step navigation', () => {
+  it('has one row of steps, with the open one selected', async () => {
+    await openEdit(3)
+
+    expect(screen.getAllByRole('tablist')).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: /Budget/ }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByText('Progress')).toBeNull()
+    expect(screen.getByText('Step 3 of 7')).toBeTruthy()
+  })
+
+  it('lets phones jump to any step', async () => {
+    await openEdit(1)
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Step' }), { target: { value: '6' } })
+    })
+
+    expect(screen.getByRole('checkbox', { name: 'Billable Project' })).toBeTruthy()
+  })
+
+  it('does not skip past a missing name, and says why', async () => {
+    await openCreate()
+    await goToTab(/Team/)
+
+    expect(screen.getByLabelText('Project Name *').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toContain(
+      'Please fill in all required fields'
+    )
+  })
+})
+
+describe('saving an existing project', () => {
+  it('can be done from any step', async () => {
+    project = { ...liveProject, startDate: '2026-01-05' }
+    await openEdit(1)
+    await click(button('Update Project'))
+
+    expect(saves).toHaveLength(1)
+    expect(saves[0]).toMatchObject({ method: 'PUT', url: '/api/projects/p1' })
+  })
+
+  it('goes to the project afterwards', async () => {
+    jest.useFakeTimers()
+    await openCreate()
+    typeName()
+    await click(button('Save as Draft'))
+    act(() => {
+      jest.advanceTimersByTime(2000)
+    })
+    jest.useRealTimers()
+
+    expect(mockRouter.push).toHaveBeenCalledWith('/projects/new1')
+  })
+
+  it('includes a link that was typed but not added', async () => {
+    await openCreate()
+    typeName()
+    await goToTab(/Timeline/)
+    type(/^Start Date/, '2026-01-05')
+    await goToTab(/Attachments/)
+    type('Figma Links', 'figma.com/new')
+    await click(button('Save as Draft'))
+
+    expect(saves[0].body.externalLinks.figma).toEqual(['https://figma.com/new'])
+  })
+})
+
+describe('loading a project to edit', () => {
+  it('offers no form, only a retry, when loading fails', async () => {
+    loadFails = true
+    await openEdit(1)
+
+    expect(screen.queryByLabelText('Project Name *')).toBeNull()
+    expect(queryButton('Next')).toBeNull()
+
+    loadFails = false
+    await click(button('Try again'))
+
+    expect((screen.getByLabelText('Project Name *') as HTMLInputElement).value).toBe('Apollo')
+  })
+
+  it('refuses people who may not edit', async () => {
+    mockAllowed = false
+    await openEdit(1)
+
+    expect(screen.getByText('You don\u2019t have permission to edit this project.')).toBeTruthy()
+    expect(screen.queryByLabelText('Project Name *')).toBeNull()
+  })
+
+  it('refuses people who may not create', async () => {
+    mockAllowed = false
+    await openCreate()
+
+    expect(screen.getByText('You don\u2019t have permission to create projects.')).toBeTruthy()
+  })
+
+  it('lists members who are no longer active, so they can be removed', async () => {
+    project = {
+      ...liveProject,
+      teamMembers: [{ memberId: { _id: 'gone', firstName: 'Alan', lastName: 'Turing', email: 'alan@x.test' } }],
+    }
+    await openEdit(4)
+
+    expect(screen.getByText('Inactive')).toBeTruthy()
+    await click(button('Remove Alan Turing'))
+    expect(queryButton('Remove Alan Turing')).toBeNull()
+  })
+})
+
+describe('review', () => {
+  it('shows the files and links', async () => {
+    await openEdit(7)
+
+    expect(screen.getByText('brief.pdf')).toBeTruthy()
+    expect(screen.getByText('https://figma.com/a')).toBeTruthy()
+    expect(screen.getByText('https://docs.test/a')).toBeTruthy()
+  })
+
+  it('speaks of updating when editing, without filler checks', async () => {
+    await openEdit(7)
+
+    expect(screen.getByText('Ready to update?')).toBeTruthy()
+    expect(screen.queryByText('Budget allocation set')).toBeNull()
+    expect(screen.queryByText('Budget Distribution')).toBeNull()
+  })
+})
+
+describe('budget', () => {
+  it('rejects a negative amount', async () => {
+    await openEdit(3)
+    type('Total Budget', '-5')
+    await click(button('Next'))
+
+    expect(screen.getByText('Budget cannot be negative')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Budget/ }).getAttribute('aria-selected')).toBe('true')
   })
 })

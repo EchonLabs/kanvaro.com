@@ -9,10 +9,14 @@ import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { ProjectTabNav } from '@/components/projects/ProjectTabNav'
+import { LoadFailed } from '@/components/ui/LoadFailed'
+import { Skeleton } from '@/components/ui/skeleton'
+import { usePermissions } from '@/lib/permissions/permission-context'
+import { Permission } from '@/lib/permissions/permission-definitions'
 import { Badge } from '@/components/ui/Badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Progress } from '@/components/ui/Progress'
 import { useDateTime } from '@/components/providers/DateTimeProvider'
 import { useOrganization } from '@/hooks/useOrganization'
 import { useNotify } from '@/lib/notify'
@@ -46,7 +50,12 @@ import {
   ExternalLink,
   Download,
   FolderOpen,
-  FolderPlus
+  FolderPlus,
+  CalendarDays,
+  Wallet,
+  ClipboardCheck,
+  FileText,
+  Lock
 } from 'lucide-react'
 
 interface ProjectFormData {
@@ -157,6 +166,10 @@ export default function CreateProjectPage() {
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const [attachmentsPage, setAttachmentsPage] = useState(1)
   const attachmentsPerPage = 10
+  // Names of people already on the project, for those no longer in the active list
+  const [savedMembers, setSavedMembers] = useState<Record<string, any>>({})
+  const [loadFailed, setLoadFailed] = useState(false)
+  const { hasPermission, loading: permissionsLoading, permissions } = usePermissions()
   const [figmaLinksPage, setFigmaLinksPage] = useState(1)
   const [docLinksPage, setDocLinksPage] = useState(1)
   const linkPaginationSize = 5
@@ -239,6 +252,10 @@ export default function CreateProjectPage() {
   const documentationShowingStart = documentationLinks.length ? docSliceStart + 1 : 0
   const documentationShowingEnd = documentationLinks.length ? Math.min(docSliceStart + linkPaginationSize, documentationLinks.length) : 0
 
+  const notAllowed = !permissionsLoading && !!permissions && !(isEditMode
+    ? hasPermission(Permission.PROJECT_UPDATE, editProjectId!)
+    : hasPermission(Permission.PROJECT_CREATE))
+
   const steps = [
     { id: 1, title: 'Basic Information', description: 'Project name and description' },
     { id: 2, title: 'Timeline', description: 'Start and end dates' },
@@ -249,8 +266,34 @@ export default function CreateProjectPage() {
     { id: 7, title: 'Review', description: 'Review and create project' }
   ]
 
-  const currentStepConfig = steps.find((step) => step.id === currentStep)
-  const nextStepConfig = steps.find((step) => step.id === currentStep + 1)
+  const stepTabs = [
+    { label: 'Basic', icon: FileText },
+    { label: 'Timeline', icon: CalendarDays },
+    { label: 'Budget', icon: Wallet },
+    { label: 'Team', icon: Users },
+    { label: 'Attachments', icon: Paperclip },
+    { label: 'Settings', icon: Settings },
+    { label: 'Review', icon: ClipboardCheck }
+  ].map((tab, index) => ({
+    ...tab,
+    id: String(index + 1),
+    done: shouldTickWizardStep(currentStep, index + 1, formData)
+  }))
+
+  const priorityStyles: Record<string, string> = {
+    low: 'bg-gray-100 text-gray-800',
+    medium: 'bg-blue-100 text-blue-800',
+    high: 'bg-orange-100 text-orange-800',
+    critical: 'bg-red-100 text-red-800'
+  }
+
+  const hasNegativeAmount = () => [
+    formData.budget.total,
+    formData.budget.categories.materials,
+    formData.budget.categories.overhead,
+    formData.budget.defaultHourlyRate ?? 0,
+    ...formData.teamMembers.map(m => Number(memberHourlyRates[m.memberId] || 0))
+  ].some(amount => amount < 0)
 
   const getStatusBadgeStyles = (status: string) => {
     switch (status) {
@@ -301,7 +344,13 @@ export default function CreateProjectPage() {
           }
         }
         break
-      // Steps 3, 4, 5 are optional - no validation needed
+      case 3: // Budget
+      case 4: // Team rates
+        if (hasNegativeAmount()) {
+          errors.budget = 'Budget cannot be negative'
+        }
+        break
+      // Everything else is optional
       default:
         break
     }
@@ -325,13 +374,8 @@ export default function CreateProjectPage() {
 
     // Clear step-specific errors if validation passes
     setValidationErrors(prev => {
-      const newErrors = { ...prev }
-      Object.keys(errors).forEach(key => {
-        if (newErrors[key as keyof typeof newErrors]) {
-          delete newErrors[key as keyof typeof newErrors]
-        }
-      })
-      return newErrors
+      const { budget, ...rest } = prev
+      return currentStep === 3 || currentStep === 4 ? rest : prev
     })
 
     // Clear error message if validation passes
@@ -351,6 +395,31 @@ export default function CreateProjectPage() {
     if (currentStep < steps.length) {
       setCurrentStep(currentStep + 1)
     }
+  }
+
+  // Forward needs a valid step; backward is always allowed
+  const goToStep = (value: string) => {
+    const target = Number.parseInt(value)
+    if (target <= currentStep || validateCurrentStep()) {
+      setCurrentStep(target)
+    }
+  }
+
+  const withProtocol = (link: string) =>
+    link.startsWith('http://') || link.startsWith('https://') ? link : `https://${link}`
+
+  const addLink = (kind: 'figma' | 'documentation') => {
+    const link = (kind === 'figma' ? newFigmaLink : newDocLink).trim()
+    if (!link) return
+    setFormData(prev => ({
+      ...prev,
+      externalLinks: {
+        ...prev.externalLinks,
+        [kind]: [...(prev.externalLinks[kind] ?? []), withProtocol(link)]
+      }
+    }))
+    if (kind === 'figma') setNewFigmaLink('')
+    else setNewDocLink('')
   }
 
   const handlePrevious = () => {
@@ -407,6 +476,14 @@ export default function CreateProjectPage() {
       }
     }
 
+    // Amounts are checked for drafts too
+    if (hasNegativeAmount()) {
+      setValidationErrors(prev => ({ ...prev, budget: 'Budget cannot be negative' }))
+      setError('Budget cannot be negative')
+      setCurrentStep(3)
+      return
+    }
+
     let saved = false
     try {
       setIsSubmitting(true)
@@ -449,17 +526,14 @@ export default function CreateProjectPage() {
         delete payload.clients
       }
 
-      // Ensure externalLinks structure is correct before sending
-      if (!payload.externalLinks) {
-        payload.externalLinks = {
-          figma: [],
-          documentation: []
-        }
-      } else {
-        payload.externalLinks = {
-          figma: Array.isArray(payload.externalLinks.figma) ? payload.externalLinks.figma : [],
-          documentation: Array.isArray(payload.externalLinks.documentation) ? payload.externalLinks.documentation : []
-        }
+      // A link typed but not yet added is meant to be saved too
+      const links = (kind: 'figma' | 'documentation', typed: string) => [
+        ...(formData.externalLinks?.[kind] ?? []),
+        ...(typed.trim() ? [withProtocol(typed.trim())] : [])
+      ]
+      payload.externalLinks = {
+        figma: links('figma', newFigmaLink),
+        documentation: links('documentation', newDocLink)
       }
 
       const response = await fetch(url, {
@@ -490,7 +564,8 @@ export default function CreateProjectPage() {
         }
 
         setTimeout(() => {
-          router.push('/projects')
+          const id = isEditMode ? editProjectId : data.data?._id
+          router.push(id ? `/projects/${id}` : '/projects')
         }, 2000)
       } else {
         notifyError({ title: 'Error', message: data.error || (isEditMode ? 'Failed to update project' : 'Failed to create project') })
@@ -900,6 +975,7 @@ export default function CreateProjectPage() {
   const fetchProjectData = async (projectId: string) => {
     try {
       setLoading(true)
+      setLoadFailed(false)
       const response = await fetch(`/api/projects/${projectId}`)
       const data = await response.json()
 
@@ -926,6 +1002,11 @@ export default function CreateProjectPage() {
           }
         })
         setMemberHourlyRates(hourlyRates)
+        setSavedMembers(Object.fromEntries(
+          (project.teamMembers ?? [])
+            .filter((member: any) => member.memberId?.firstName)
+            .map((member: any) => [toIdString(member.memberId), member.memberId])
+        ))
 
         // Extract client ID from populated object or use plain ID
         const clientId = project.client ? toIdString(project.client) : null
@@ -996,10 +1077,10 @@ export default function CreateProjectPage() {
             : '0'
         )
       } else {
-        notifyError({ title: 'Error', message: 'Failed to load project data' })
+        setLoadFailed(true)
       }
     } catch (err) {
-      notifyError({ title: 'Error', message: 'Failed to load project data' })
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -1033,150 +1114,40 @@ export default function CreateProjectPage() {
             </Button>
           </div>
 
-        {/* Progress Bar */}
-        <Card>
-          <CardContent className="pt-6">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-foreground">Progress</span>
-                <span className="text-sm text-muted-foreground">{currentStep} of {steps.length} steps</span>
-              </div>
-              <Progress value={progress} className="h-2" />
-              <div className="flex items-center justify-between gap-2 text-sm">
-                {steps.map((step) => (
-                  <div key={step.id} className="flex min-w-0 items-center space-x-2">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${currentStep >= step.id
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground'
-                      }`}>
-                      {shouldTickWizardStep(currentStep, step.id, formData) ? (
-                        <CheckCircle className="h-4 w-4" />
-                      ) : (
-                        step.id
-                      )}
-                    </div>
-                    <div className="hidden min-w-0 sm:block">
-                      <div className="max-w-[90px] truncate text-xs font-medium text-foreground md:max-w-[110px] md:text-sm lg:max-w-[140px] xl:max-w-none">
-                        {step.title}
-                      </div>
-                      <div className="hidden max-w-[160px] truncate text-xs text-muted-foreground xl:block">
-                        {step.description}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-
-        <Tabs value={currentStep.toString()} className="space-y-4" onValueChange={(value) => {
-          const targetStep = Number.parseInt(value)
-          // Only allow forward navigation if validation passes
-          if (targetStep > currentStep) {
-            if (validateCurrentStep()) {
-              setCurrentStep(targetStep)
-            }
-          } else {
-            // Allow backward navigation without validation
-            setCurrentStep(targetStep)
-          }
-        }}>
-          <div className="mt-2 sm:hidden">
-            <div className="rounded-2xl border border-border/60 bg-gradient-to-br from-background via-background to-muted/30 p-3 shadow-sm ring-1 ring-black/5">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                  Step {currentStep}
-                </div>
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  of {steps.length}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-                <div className="min-w-0 rounded-xl bg-primary/8 px-3 py-2 ring-1 ring-primary/10">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground shadow-sm">
-                      {currentStep}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-primary/70">
-                        Current
-                      </p>
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {currentStepConfig?.title}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-center text-muted-foreground">
-                  <ArrowRight className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 rounded-xl border border-border/70 bg-muted/40 px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-background text-[11px] font-semibold text-foreground ring-1 ring-border/70">
-                      {nextStepConfig?.id ?? currentStep}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                        Next
-                      </p>
-                      <p className="truncate text-sm font-semibold text-foreground">
-                        {nextStepConfig?.title ?? 'Completed'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        {notAllowed ? (
+          <Card>
+            <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+              <Lock className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+              <p className="font-medium text-foreground">
+                {isEditMode
+                  ? 'You don\u2019t have permission to edit this project.'
+                  : 'You don\u2019t have permission to create projects.'}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => router.push('/projects')}>
+                Go to projects
+              </Button>
+            </CardContent>
+          </Card>
+        ) : loadFailed ? (
+          <Card>
+            <CardContent className="py-10">
+              <LoadFailed what="this project" onRetry={() => fetchProjectData(editProjectId!)} />
+            </CardContent>
+          </Card>
+        ) : !formReady ? (
+          <div role="status" aria-label="Loading project" className="space-y-4">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-80 w-full" />
           </div>
-
-          <TabsList className="mt-2 hidden h-auto w-full grid-cols-7 gap-1 rounded-2xl border border-border/60 bg-muted/40 p-1 shadow-sm sm:grid">
-            <TabsTrigger value="1" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                1
-              </span>
-              <span>Basic</span>
-            </TabsTrigger>
-            <TabsTrigger value="2" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                2
-              </span>
-              <span>Timeline</span>
-            </TabsTrigger>
-            <TabsTrigger value="3" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                3
-              </span>
-              <span>Budget</span>
-            </TabsTrigger>
-            <TabsTrigger value="4" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                4
-              </span>
-              <span>Team</span>
-            </TabsTrigger>
-            <TabsTrigger value="5" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                5
-              </span>
-              <span>Attachments</span>
-            </TabsTrigger>
-            <TabsTrigger value="6" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                6
-              </span>
-              <span>Settings</span>
-            </TabsTrigger>
-            <TabsTrigger value="7" className="flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-medium text-muted-foreground transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-border/60 md:flex-row md:gap-2 md:px-3 md:py-2 md:text-sm">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-background/70 text-[10px] font-semibold text-foreground ring-1 ring-border/60 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-                7
-              </span>
-              <span>Review</span>
-            </TabsTrigger>
-          </TabsList>
+        ) : (<>
+        <Tabs value={currentStep.toString()} className="space-y-4" onValueChange={goToStep}>
+          <p className="text-sm text-muted-foreground">Step {currentStep} of {steps.length}</p>
+          <ProjectTabNav
+            tabs={stepTabs}
+            activeTab={currentStep.toString()}
+            onChange={goToStep}
+            pickerLabel="Step"
+          />
 
           {/* Step 1: Basic Information */}
           <TabsContent value="1" className="space-y-4">
@@ -1196,10 +1167,12 @@ export default function CreateProjectPage() {
                     onChange={(e) => handleFieldChange('name', e.target.value)}
                     placeholder="Enter project name"
                     required
-                    className={validationErrors.name ? 'border-red-500' : ''}
+                    aria-invalid={!!validationErrors.name}
+                    aria-describedby={validationErrors.name ? 'name-error' : undefined}
+                    className={validationErrors.name ? 'border-destructive' : ''}
                   />
                   {validationErrors.name && (
-                    <p className="text-sm text-red-600">{validationErrors.name}</p>
+                    <p id="name-error" className="text-sm text-destructive">{validationErrors.name}</p>
                   )}
                 </div>
 
@@ -1289,10 +1262,12 @@ export default function CreateProjectPage() {
                       onChange={(e) => handleFieldChange('startDate', e.target.value)}
                       max={formData.endDate || undefined}
                       required
+                      aria-invalid={!!validationErrors.startDate}
+                      aria-describedby={validationErrors.startDate ? 'startDate-error' : undefined}
                       className={validationErrors.startDate ? 'border-destructive' : ''}
                     />
                     {validationErrors.startDate && (
-                      <p className="text-xs text-destructive flex items-center gap-1 mt-1">
+                      <p id="startDate-error" className="text-xs text-destructive flex items-center gap-1 mt-1">
                         <AlertTriangle className="h-3 w-3 flex-shrink-0" />
                         {validationErrors.startDate}
                       </p>
@@ -1312,6 +1287,8 @@ export default function CreateProjectPage() {
                       }
                       onChange={(e) => handleFieldChange('endDate', e.target.value)}
                       disabled={!formData.startDate}
+                      aria-invalid={!!validationErrors.endDate}
+                      aria-describedby={validationErrors.endDate ? 'endDate-error' : undefined}
                       className={validationErrors.endDate ? 'border-destructive' : ''}
                     />
                     {!formData.startDate && (
@@ -1321,7 +1298,7 @@ export default function CreateProjectPage() {
                       </p>
                     )}
                     {validationErrors.endDate && (
-                      <p className="text-xs text-destructive flex items-center gap-1 mt-1">
+                      <p id="endDate-error" className="text-xs text-destructive flex items-center gap-1 mt-1">
                         <AlertTriangle className="h-3 w-3 flex-shrink-0" />
                         {validationErrors.endDate}
                       </p>
@@ -1356,7 +1333,7 @@ export default function CreateProjectPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="totalBudget">Total Budget</Label>
                     <div className="flex rounded-md shadow-sm">
@@ -1369,6 +1346,7 @@ export default function CreateProjectPage() {
                     <Input
                       id="totalBudget"
                       type="number"
+                      min="0"
                       value={budgetTotalInput}
                       onChange={(e) => {
                         const value = e.target.value
@@ -1424,7 +1402,7 @@ export default function CreateProjectPage() {
 
                 <div className="space-y-4">
                   <h4 className="font-medium">Budget Categories</h4>
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {/* <div className="space-y-2">
                     <Label htmlFor="labor">Labor</Label>
                     <Input
@@ -1454,6 +1432,7 @@ export default function CreateProjectPage() {
   <Input
     id="materials"
     type="number"
+    min="0"
     value={materialsInput}
     onChange={(e) => {
       const value = e.target.value
@@ -1494,6 +1473,7 @@ export default function CreateProjectPage() {
   <Input
     id="overhead"
     type="number"
+    min="0"
     value={overheadInput}
     onChange={(e) => {
       const value = e.target.value
@@ -1523,6 +1503,9 @@ export default function CreateProjectPage() {
 
                   </div>
                 </div>
+                {validationErrors.budget && (
+                  <p role="alert" className="text-sm text-destructive">{validationErrors.budget}</p>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -1561,7 +1544,8 @@ export default function CreateProjectPage() {
                     {formData.teamMembers.length > 0 ? (
                       <div className="grid gap-2">
                         {formData.teamMembers.map((member) => {
-                          const memberData = availableMembers.find(m => toIdString(m._id) === toIdString(member.memberId))
+                          const active = availableMembers.find(m => toIdString(m._id) === toIdString(member.memberId))
+                          const memberData = active ?? savedMembers[member.memberId]
                           if (!memberData) return null
                           return (
                             <div key={member.memberId} className="p-3 border rounded-lg bg-muted/50 space-y-3">
@@ -1577,7 +1561,7 @@ export default function CreateProjectPage() {
                                     <p className="text-sm text-muted-foreground">{memberData.email}</p>
                                   </div>
                                   <Badge variant="outline" className="text-xs">
-                                    {formatToTitleCase(memberData.role?.replace(/_/g, ' '))}
+                                    {active ? formatToTitleCase(memberData.role?.replace(/_/g, ' ')) : 'Inactive'}
                                   </Badge>
                                 </div>
                                 <Button
@@ -1750,7 +1734,7 @@ export default function CreateProjectPage() {
                                   }}
                                   className="h-12 whitespace-nowrap"
                                 >
-                                  Select All
+                                  Add all ({filteredMembers.length})
                                 </Button>
                               )}
                             </div>
@@ -1865,7 +1849,7 @@ export default function CreateProjectPage() {
                         ) : (
                           <div className="p-4 text-center text-muted-foreground">
                             <p className="text-sm">
-                              {clientSearchQuery ? 'No matching members found' : 'Client already assigned'}
+                              {clientSearchQuery ? 'No matching members found' : 'No other members to choose from'}
                             </p>
                           </div>
                         )}
@@ -2092,39 +2076,6 @@ export default function CreateProjectPage() {
                   </div>
 
 
-                  {/* Enhanced File Types Info */}
-                  <div className="border rounded-lg p-4 bg-muted/20">
-                    <div className="flex items-start gap-2 mb-3">
-                      <Info className="h-4 w-4 text-blue-500 mt-0.5 flex-shrink-0" />
-                      <div className="space-y-2">
-                        <p className="font-medium text-sm">Supported File Types & Limits</p>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                          <div>
-                            <p className="font-medium text-muted-foreground mb-1">📄 Documents & Text:</p>
-                            <p className="text-muted-foreground">PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, MD</p>
-                          </div>
-                          <div>
-                            <p className="font-medium text-muted-foreground mb-1">🖼️ Images:</p>
-                            <p className="text-muted-foreground">JPG, JPEG, PNG, GIF, SVG, WEBP</p>
-                          </div>
-                          <div>
-                            <p className="font-medium text-muted-foreground mb-1">📦 Archives:</p>
-                            <p className="text-muted-foreground">ZIP, RAR, 7Z</p>
-                          </div>
-                          <div>
-                            <p className="font-medium text-muted-foreground mb-1">📏 Size Limit:</p>
-                            <p className="text-muted-foreground">Maximum 25MB per file</p>
-                          </div>
-                        </div>
-                        <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded text-xs">
-                          <p className="text-amber-800 dark:text-amber-200">
-                            <strong>Note:</strong> Files are uploaded one by one. Large uploads may take time to complete.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
                   {/* Attachments List */}
                   {formData.attachments.length > 0 ? (
                     <div className="space-y-4">
@@ -2301,21 +2252,9 @@ export default function CreateProjectPage() {
                         value={newFigmaLink}
                         onChange={(e) => setNewFigmaLink(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' && newFigmaLink.trim()) {
+                          if (e.key === 'Enter') {
                             e.preventDefault()
-                            const link = newFigmaLink.trim()
-                            // Ensure URL has protocol to prevent relative URL navigation
-                            const formattedLink = link.startsWith('http://') || link.startsWith('https://')
-                              ? link
-                              : `https://${link}`
-                            setFormData(prev => ({
-                              ...prev,
-                              externalLinks: {
-                                ...prev.externalLinks,
-                                figma: [...prev.externalLinks.figma, formattedLink]
-                              }
-                            }))
-                            setNewFigmaLink('')
+                            addLink('figma')
                           }
                         }}
                       />
@@ -2323,23 +2262,7 @@ export default function CreateProjectPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          if (newFigmaLink.trim()) {
-                            const link = newFigmaLink.trim()
-                            // Ensure URL has protocol to prevent relative URL navigation
-                            const formattedLink = link.startsWith('http://') || link.startsWith('https://')
-                              ? link
-                              : `https://${link}`
-                            setFormData(prev => ({
-                              ...prev,
-                              externalLinks: {
-                                ...prev.externalLinks,
-                                figma: [...prev.externalLinks.figma, formattedLink]
-                              }
-                            }))
-                            setNewFigmaLink('')
-                          }
-                        }}
+                        onClick={() => addLink('figma')}
                         disabled={!newFigmaLink.trim()}
                         aria-label="Add Figma link"
                       >
@@ -2426,21 +2349,9 @@ export default function CreateProjectPage() {
                         value={newDocLink}
                         onChange={(e) => setNewDocLink(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' && newDocLink.trim()) {
+                          if (e.key === 'Enter') {
                             e.preventDefault()
-                            const link = newDocLink.trim()
-                            // Ensure URL has protocol to prevent relative URL navigation
-                            const formattedLink = link.startsWith('http://') || link.startsWith('https://')
-                              ? link
-                              : `https://${link}`
-                            setFormData(prev => ({
-                              ...prev,
-                              externalLinks: {
-                                ...prev.externalLinks,
-                                documentation: [...prev.externalLinks.documentation, formattedLink]
-                              }
-                            }))
-                            setNewDocLink('')
+                            addLink('documentation')
                           }
                         }}
                       />
@@ -2448,23 +2359,7 @@ export default function CreateProjectPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          if (newDocLink.trim()) {
-                            const link = newDocLink.trim()
-                            // Ensure URL has protocol to prevent relative URL navigation
-                            const formattedLink = link.startsWith('http://') || link.startsWith('https://')
-                              ? link
-                              : `https://${link}`
-                            setFormData(prev => ({
-                              ...prev,
-                              externalLinks: {
-                                ...prev.externalLinks,
-                                documentation: [...prev.externalLinks.documentation, formattedLink]
-                              }
-                            }))
-                            setNewDocLink('')
-                          }
-                        }}
+                        onClick={() => addLink('documentation')}
                         disabled={!newDocLink.trim()}
                         aria-label="Add documentation URL"
                       >
@@ -2674,7 +2569,7 @@ export default function CreateProjectPage() {
                       <span>Project Overview</span>
                     </CardTitle>
                     <CardDescription>
-                      Review all project details before creating
+                      Review all project details before {isEditMode ? 'updating' : 'creating'}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-6">
@@ -2702,8 +2597,8 @@ export default function CreateProjectPage() {
                           </div>
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium text-muted-foreground">Priority</span>
-                            <Badge className={formData.priority === 'high' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'}>
-                              {formData.priority}
+                            <Badge className={priorityStyles[formData.priority]}>
+                              {formatToTitleCase(formData.priority)}
                             </Badge>
                           </div>
                         </div>
@@ -2768,21 +2663,6 @@ export default function CreateProjectPage() {
                             <span className="text-sm text-foreground">{formData.budget.currency} {formData.budget.categories.overhead.toLocaleString()}</span>
                           </div>
                         </div>
-                        <div className="space-y-2">
-                          <div className="text-sm text-muted-foreground">Budget Distribution</div>
-                          <div className="space-y-2">
-                            {/* <div className="flex items-center justify-between text-xs">
-                            <span>Labor</span>
-                            <span>{formData.budget.total > 0 ? Math.round((formData.budget.categories.labor / formData.budget.total) * 100) : 0}%</span>
-                          </div> */}
-                            {/* <div className="w-full bg-gray-200 rounded-full h-2">
-                            <div 
-                              className="bg-blue-500 h-2 rounded-full"
-                              style={{ width: `${formData.budget.total > 0 ? (formData.budget.categories.labor / formData.budget.total) * 100 : 0}%` }}
-                            />
-                          </div> */}
-                          </div>
-                        </div>
                       </div>
                     </div>
 
@@ -2802,6 +2682,7 @@ export default function CreateProjectPage() {
                             <div className="space-y-1">
                               {formData.teamMembers.slice(0, 3).map((member) => {
                                 const memberData = availableMembers.find(m => toIdString(m._id) === toIdString(member.memberId))
+                                  ?? savedMembers[member.memberId]
                                 if (!memberData) return null
                                 return (
                                   <div key={member.memberId} className="flex items-center space-x-2 text-xs">
@@ -2852,6 +2733,32 @@ export default function CreateProjectPage() {
                           )}
                         </div>
                       </div>
+                    </div>
+
+                    {/* Attachments and links */}
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2">
+                        <div className="w-2 h-2 bg-pink-500 rounded-full"></div>
+                        <h4 className="font-semibold text-foreground">Attachments & Links</h4>
+                      </div>
+                      {formData.attachments.length + figmaLinks.length + documentationLinks.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No files or links added</p>
+                      ) : (
+                        <ul className="space-y-1 text-sm text-foreground">
+                          {formData.attachments.map((attachment, index) => (
+                            <li key={`file-${index}`} className="flex items-center gap-2">
+                              <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span className="min-w-0 break-all">{attachment.name}</span>
+                            </li>
+                          ))}
+                          {[...figmaLinks, ...documentationLinks].map((link, index) => (
+                            <li key={`link-${index}`} className="flex items-center gap-2">
+                              <LinkIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span className="min-w-0 break-all">{link}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
 
                     {/* Settings */}
@@ -2908,7 +2815,7 @@ export default function CreateProjectPage() {
               <div className="space-y-6">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Ready to Create?</CardTitle>
+                    <CardTitle>{isEditMode ? 'Ready to update?' : 'Ready to create?'}</CardTitle>
                     <CardDescription>
                       Review your project details and choose your next step
                     </CardDescription>
@@ -2971,14 +2878,12 @@ export default function CreateProjectPage() {
                           )}
                           <span>Start date {formData.startDate !== '' ? 'completed' : 'required'}</span>
                         </div>
-                        <div className="flex items-center space-x-2">
-                          <CheckCircle className="h-4 w-4 text-green-600" />
-                          <span>Project settings configured</span>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <CheckCircle className="h-4 w-4 text-green-600" />
-                          <span>Budget allocation set</span>
-                        </div>
+                        {validationErrors.endDate && (
+                          <div className="flex items-center space-x-2">
+                            <AlertTriangle className="h-4 w-4 text-red-600" />
+                            <span>{validationErrors.endDate}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </CardContent>
@@ -3014,6 +2919,13 @@ export default function CreateProjectPage() {
           </TabsContent>
         </Tabs>
 
+        {error && (
+          <Alert variant="destructive" role="alert">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
         {/* Navigation Buttons */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 pt-6 mt-8 border-t border-muted">
           <Button
@@ -3043,6 +2955,21 @@ export default function CreateProjectPage() {
                   {isSubmitting ? 'Saving...' : isEditMode ? 'Update Draft' : 'Save as Draft'}
                 </Button>
               )}
+              {!canSaveDraft && (
+                <Button
+                  variant="outline"
+                  onClick={() => handleSubmit(false)}
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4 mr-2" />
+                  )}
+                  {isSubmitting ? 'Updating...' : 'Update Project'}
+                </Button>
+              )}
               <Button onClick={handleNext} className="w-full sm:w-auto">
                 Next
                 <ArrowRight className="h-4 w-4 ml-2" />
@@ -3050,6 +2977,7 @@ export default function CreateProjectPage() {
             </div>
           )}
         </div>
+        </>)}
 
         <ConfirmationModal
           isOpen={asking}

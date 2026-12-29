@@ -15,6 +15,10 @@ jest.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
   useSearchParams: () => mockSearchParams,
 }))
+jest.mock('@/lib/permissions/permission-context', () => {
+  const permissions = { hasPermission: () => true, loading: false, permissions: {} }
+  return { usePermissions: () => permissions }
+})
 jest.mock('@/contexts/AuthContext', () => ({ useAuthContext: () => mockAuth }))
 jest.mock('@/hooks/useOrganization', () => ({ useOrganization: () => mockOrganization }))
 jest.mock('@/lib/notify', () => ({ useNotify: () => mockNotify }))
@@ -55,5 +59,5 @@ it('opens on the step named in the link', async () => {
   mockSearchParams = new URLSearchParams({ edit: 'p1', step: '5' })
   render(<CreateProjectPage />)
 
-  expect(await screen.findByText('5 of 7 steps')).toBeTruthy()
+  expect(await screen.findByText('Step 5 of 7')).toBeTruthy()
 })

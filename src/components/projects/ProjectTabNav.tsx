@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Check,
   Circle,
   FlaskConical,
   Kanban,
@@ -44,9 +45,11 @@ const TRIGGER_CLASS =
   'h-9 rounded-xl px-2 text-sm text-muted-foreground transition-colors data-[state=active]:ring-1 data-[state=active]:ring-border/60'
 
 interface ProjectTabNavProps {
-  tabs: { id: string; label: string }[]
+  tabs: { id: string; label: string; icon?: LucideIcon; done?: boolean }[]
   activeTab: string
   onChange: (tabId: string) => void
+  /** Names the phone picker */
+  pickerLabel?: string
 }
 
 /**
@@ -54,7 +57,12 @@ interface ProjectTabNavProps {
  * The tabs always sit on one row: named when the names fit, otherwise icons with
  * a tooltip. Phones get a picker with previous and next.
  */
-export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps) {
+export function ProjectTabNav({
+  tabs,
+  activeTab,
+  onChange,
+  pickerLabel = 'Project section',
+}: ProjectTabNavProps) {
   const current = tabs.findIndex((tab) => tab.id === activeTab)
   const previous = tabs[current - 1]
   const next = tabs[current + 1]
@@ -95,14 +103,14 @@ export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps)
           <ChevronLeft className="h-5 w-5" aria-hidden="true" />
         </Button>
         <select
-          aria-label="Project section"
+          aria-label={pickerLabel}
           value={activeTab}
           onChange={(event) => onChange(event.target.value)}
           className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {tabs.map((tab) => (
             <option key={tab.id} value={tab.id}>
-              {tab.label}
+              {tab.done ? `${tab.label} ✓` : tab.label}
             </option>
           ))}
         </select>
@@ -125,6 +133,7 @@ export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps)
           <div ref={namesRef} className="flex w-max gap-1 border p-1">
             {tabs.map((tab) => (
               <span key={tab.id} className="whitespace-nowrap px-2 text-sm font-medium">
+                {tab.done && <Check className="mr-1.5 inline h-4 w-4" />}
                 {tab.label}
               </span>
             ))}
@@ -137,23 +146,27 @@ export function ProjectTabNav({ tabs, activeTab, onChange }: ProjectTabNavProps)
               if (!iconsOnly) {
                 return (
                   <TabsTrigger key={tab.id} value={tab.id} className={`${TRIGGER_CLASS} flex-auto`}>
+                    {tab.done && <Check className="mr-1.5 h-4 w-4 shrink-0 text-green-600" aria-hidden="true" />}
                     {tab.label}
+                    {tab.done && <span className="sr-only"> (completed)</span>}
                   </TabsTrigger>
                 )
               }
 
-              const Icon = ICONS[tab.id] ?? Circle
+              const Icon = tab.icon ?? ICONS[tab.id] ?? Circle
+              const name = tab.done ? `${tab.label} (completed)` : tab.label
               return (
                 <Tooltip key={tab.id}>
                   {/* The span carries the tooltip, so its state does not overwrite the tab's */}
                   <TooltipTrigger asChild>
                     <span className="flex min-w-0 flex-1">
-                      <TabsTrigger value={tab.id} aria-label={tab.label} className={`${TRIGGER_CLASS} w-full`}>
+                      <TabsTrigger value={tab.id} aria-label={name} className={`${TRIGGER_CLASS} w-full`}>
                         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {tab.done && <Check className="h-3 w-3 shrink-0 self-start text-green-600" aria-hidden="true" />}
                       </TabsTrigger>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>{tab.label}</TooltipContent>
+                  <TooltipContent>{name}</TooltipContent>
                 </Tooltip>
               )
             })}
