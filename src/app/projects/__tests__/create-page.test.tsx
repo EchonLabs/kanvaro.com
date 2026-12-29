@@ -49,6 +49,7 @@ const liveProject = {
 let project: Record<string, unknown> = liveProject
 let saves: Array<{ url: string; method: string; body: any }> = []
 let loadFails = false
+let orgRequiresApproval = true
 
 beforeEach(() => {
   // jsdom has no layout, so it does not implement scrolling
@@ -57,6 +58,7 @@ beforeEach(() => {
   project = liveProject
   saves = []
   loadFails = false
+  orgRequiresApproval = true
   mockAllowed = true
   mockRouter.push.mockClear()
   mockRouter.back.mockClear()
@@ -67,6 +69,9 @@ beforeEach(() => {
     }
     if (loadFails && String(url) === '/api/projects/p1') {
       return { ok: false, json: async () => ({ success: false }) }
+    }
+    if (String(url) === '/api/time-tracking/settings') {
+      return { ok: true, json: async () => ({ settings: { requireApproval: orgRequiresApproval } }) }
     }
     const data = String(url) === '/api/projects/p1'
       ? project
@@ -409,5 +414,29 @@ describe('budget', () => {
 
     expect(screen.getByText('Budget cannot be negative')).toBeTruthy()
     expect(screen.getByRole('tab', { name: /Budget/ }).getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('approval when the organisation has it turned off', () => {
+  beforeEach(() => {
+    orgRequiresApproval = false
+    project = { ...liveProject, startDate: '2026-01-05', settings: { requireApproval: true, notifications: {} } }
+  })
+
+  it('shows it as off on the Review step', async () => {
+    await openEdit(7)
+
+    expect(screen.getByText('Require Approval', { selector: 'span' }).parentElement?.textContent).toContain('No')
+  })
+
+  it('saves it as off and does not ask before leaving afterwards', async () => {
+    await openEdit(1)
+    await click(button('Update Project'))
+
+    expect((saves[0].body.settings as { requireApproval: boolean }).requireApproval).toBe(false)
+    // A reload in the moment before the redirect
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false)
   })
 })

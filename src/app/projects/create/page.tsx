@@ -295,6 +295,11 @@ export default function CreateProjectPage() {
     ...formData.teamMembers.map(m => Number(memberHourlyRates[m.memberId] || 0))
   ].some(amount => amount < 0)
 
+  // Requiring approval is only possible while the organisation has it switched on
+  const requireApproval = globalTimeTrackingSettings?.requireApproval === false
+    ? false
+    : formData.settings.requireApproval
+
   const getStatusBadgeStyles = (status: string) => {
     switch (status) {
       case 'draft':
@@ -509,10 +514,8 @@ export default function CreateProjectPage() {
         isDraft
       }
 
-      // Ensure requireApproval respects global setting
-      if (globalTimeTrackingSettings?.requireApproval === false) {
-        payload.settings.requireApproval = false
-      }
+      // A copy: changing the form's own object would make it look unsaved
+      payload.settings = { ...formData.settings, requireApproval }
 
       if (isDraft) {
         payload.status = 'draft'
@@ -2539,10 +2542,7 @@ export default function CreateProjectPage() {
                     <input
                       id="requireApproval"
                       type="checkbox"
-                      checked={(() => {
-                        const isChecked = globalTimeTrackingSettings?.requireApproval === false ? false : formData.settings.requireApproval
-                        return isChecked
-                      })()}
+                      checked={requireApproval}
                       disabled={globalTimeTrackingSettings?.requireApproval === false}
                       onChange={(e) => {
                         setFormData(prev => ({
@@ -2783,8 +2783,8 @@ export default function CreateProjectPage() {
                           </div>
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium text-muted-foreground">Require Approval</span>
-                            <Badge className={formData.settings.requireApproval ? 'bg-orange-100 text-orange-800' : 'bg-gray-100 text-gray-800'}>
-                              {formData.settings.requireApproval ? 'Yes' : 'No'}
+                            <Badge className={requireApproval ? 'bg-orange-100 text-orange-800' : 'bg-gray-100 text-gray-800'}>
+                              {requireApproval ? 'Yes' : 'No'}
                             </Badge>
                           </div>
                         </div>
