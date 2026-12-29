@@ -804,7 +804,8 @@ export default function TaskDetailPage() {
     }
     if (task?.assignedTo && Array.isArray(task.assignedTo)) {
       for (const a of task.assignedTo) {
-        if (a.user?._id && !map.has(a.user._id)) {
+        // A removed member stays listed as an assignee but cannot be picked.
+        if (a.user?._id && !(a.user as any).deleted && !map.has(a.user._id)) {
           map.set(a.user._id, {
             _id: a.user._id,
             firstName: a.user.firstName || a.firstName || '',
