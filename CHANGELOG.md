@@ -1,3 +1,19 @@
+## [1.56.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.2...v1.56.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* add shared deleted user helper ([2d4730a](https://github.com/EchonLabs/kanvaro.com/commit/2d4730ab0e9196cf006a016a9ded4d368d0aa2f0))
+* guard deleted creators on backlog, task and story pages ([fc20f77](https://github.com/EchonLabs/kanvaro.com/commit/fc20f7714d8e2bddc14a55df24747fc2b520da84))
+* guard deleted users in sprint events, timers widget and activity log ([3ba2e91](https://github.com/EchonLabs/kanvaro.com/commit/3ba2e914a51bb11af9929bb8ab469d44b177f885))
+* handle deleted project creators and improve user display in project details ([5416618](https://github.com/EchonLabs/kanvaro.com/commit/54166183aa92541484c31349ed3b731e703f3bdc))
+* keep deleted assignees on the full edit page ([30f6afa](https://github.com/EchonLabs/kanvaro.com/commit/30f6afa709fe9a8ec842480b126f54bc679b7085))
+* keep deleted users in team performance and time reports ([1228e78](https://github.com/EchonLabs/kanvaro.com/commit/1228e78f449a48aefe8999910e021a9b4c329f77))
+* keep the stored id for deleted assignees in task apis ([935450c](https://github.com/EchonLabs/kanvaro.com/commit/935450c561eb2677bd0e047d0c7d57a52be98125))
+* return placeholder for deleted creators in task, story and epic apis ([14326da](https://github.com/EchonLabs/kanvaro.com/commit/14326da74f6d63164e61e56c5a36e42c5f9fec2d))
+* return placeholder for deleted facilitators, activity users and timer owners ([b0c45f5](https://github.com/EchonLabs/kanvaro.com/commit/b0c45f55bfd44b30a3a449f82f2e741ae28818c5))
+* show deleted assignees in the task edit modal and keep them out of pickers ([b5b0fbb](https://github.com/EchonLabs/kanvaro.com/commit/b5b0fbb84e305b89a4bfc74f0932a185ec95f93d))
+
 ## [1.56.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.1...v1.56.2) (2026-12-15)
 
 
