@@ -45,6 +45,15 @@ export function resolveUserRef<T extends Record<string, any>>(
   }
 }
 
+/**
+ * Mongoose `populate` transform: swap a missing user for the placeholder while
+ * the stored id is still known. Without it the id is lost and a client cannot
+ * tell removed users apart, or save the record again.
+ */
+export function keepDeletedUserId(doc: any, id: unknown) {
+  return doc ?? (id ? resolveUserRef(null, id) : doc)
+}
+
 /** Display name for a possibly missing or deleted user. */
 export function getDisplayName(
   user: { firstName?: string; lastName?: string; email?: string; deleted?: boolean } | null | undefined,

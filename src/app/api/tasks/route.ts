@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
+import { keepDeletedUserId, normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -568,7 +568,7 @@ export async function GET(request: NextRequest) {
     // Use minimal population for story detail view to improve performance
     const populatePaths = minimal ? [] : [
       { path: 'project', select: '_id name' },
-      { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+      { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
       { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
       { path: 'subtasks.story', select: '_id title' },
       { path: 'createdBy', select: 'firstName lastName email' },
