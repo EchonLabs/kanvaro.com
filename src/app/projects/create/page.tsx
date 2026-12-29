@@ -287,13 +287,30 @@ export default function CreateProjectPage() {
     critical: 'bg-red-100 text-red-800'
   }
 
-  const hasNegativeAmount = () => [
-    formData.budget.total,
-    formData.budget.categories.materials,
-    formData.budget.categories.overhead,
-    formData.budget.defaultHourlyRate ?? 0,
-    ...formData.teamMembers.map(m => Number(memberHourlyRates[m.memberId] || 0))
-  ].some(amount => amount < 0)
+  // Budget amounts are edited on step 3 and member rates on step 4, so each is
+  // reported where it can be corrected
+  const negativeBudgetField = () => ([
+    ['totalBudget', formData.budget.total],
+    ['defaultHourlyRate', formData.budget.defaultHourlyRate ?? 0],
+    ['materials', formData.budget.categories.materials],
+    ['overhead', formData.budget.categories.overhead]
+  ] as const).find(([, amount]) => amount < 0)?.[0]
+
+  const isNegativeRate = (memberId: string) => Number(memberHourlyRates[memberId] || 0) < 0
+
+  const negativeRateField = () => {
+    const member = formData.teamMembers.find(m => isNegativeRate(m.memberId))
+    return member && `hourlyRate-${member.memberId}`
+  }
+
+  // The step holding the field may only just have been opened
+  const showField = (id: string) => {
+    setTimeout(() => {
+      const element = document.getElementById(id)
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      element?.focus()
+    }, 100)
+  }
 
   // Requiring approval is only possible while the organisation has it switched on
   const requireApproval = globalTimeTrackingSettings?.requireApproval === false
@@ -321,6 +338,15 @@ export default function CreateProjectPage() {
 
   // Validate current step before proceeding
   const validateCurrentStep = () => {
+    // A negative amount is already explained beside its field
+    const negativeField = currentStep === 3 ? negativeBudgetField()
+      : currentStep === 4 ? negativeRateField()
+      : undefined
+    if (negativeField) {
+      showField(negativeField)
+      return false
+    }
+
     const errors: Record<string, string> = {}
 
     switch (currentStep) {
@@ -349,12 +375,6 @@ export default function CreateProjectPage() {
           }
         }
         break
-      case 3: // Budget
-      case 4: // Team rates
-        if (hasNegativeAmount()) {
-          errors.budget = 'Budget cannot be negative'
-        }
-        break
       // Everything else is optional
       default:
         break
@@ -376,12 +396,6 @@ export default function CreateProjectPage() {
       }, 100)
       return false
     }
-
-    // Clear step-specific errors if validation passes
-    setValidationErrors(prev => {
-      const { budget, ...rest } = prev
-      return currentStep === 3 || currentStep === 4 ? rest : prev
-    })
 
     // Clear error message if validation passes
     if (error?.includes('required fields')) {
@@ -482,10 +496,12 @@ export default function CreateProjectPage() {
     }
 
     // Amounts are checked for drafts too
-    if (hasNegativeAmount()) {
-      setValidationErrors(prev => ({ ...prev, budget: 'Budget cannot be negative' }))
-      setError('Budget cannot be negative')
-      setCurrentStep(3)
+    const budgetField = negativeBudgetField()
+    const negativeField = budgetField ?? negativeRateField()
+    if (negativeField) {
+      setError('')
+      setCurrentStep(budgetField ? 3 : 4)
+      showField(negativeField)
       return
     }
 
@@ -1348,6 +1364,8 @@ export default function CreateProjectPage() {
                       </span>
                     <Input
                       id="totalBudget"
+                      aria-invalid={formData.budget.total < 0}
+                      aria-describedby={formData.budget.total < 0 ? 'budget-error' : undefined}
                       type="number"
                       min="0"
                       value={budgetTotalInput}
@@ -1364,7 +1382,7 @@ export default function CreateProjectPage() {
                         }))
                       }}
                       placeholder="0.00"
-                        className="rounded-l-none pl-3"
+                        className={`rounded-l-none pl-3 ${formData.budget.total < 0 ? 'border-destructive' : ''}`}
                     />
                     </div>
                   </div>
@@ -1380,6 +1398,8 @@ export default function CreateProjectPage() {
                       </span>
                       <Input
                         id="defaultHourlyRate"
+                        aria-invalid={(formData.budget.defaultHourlyRate ?? 0) < 0}
+                        aria-describedby={(formData.budget.defaultHourlyRate ?? 0) < 0 ? 'budget-error' : undefined}
                         type="number"
                         min="0"
                         step="0.01"
@@ -1392,7 +1412,7 @@ export default function CreateProjectPage() {
                             defaultHourlyRate: Number.parseFloat(e.target.value) || 0
                           }
                         }))}
-                        className="rounded-l-none pl-3"
+                        className={`rounded-l-none pl-3 ${(formData.budget.defaultHourlyRate ?? 0) < 0 ? 'border-destructive' : ''}`}
                       />
                     </div>
                     <p className="text-xs text-muted-foreground">
@@ -1434,6 +1454,8 @@ export default function CreateProjectPage() {
     </span>
   <Input
     id="materials"
+    aria-invalid={formData.budget.categories.materials < 0}
+    aria-describedby={formData.budget.categories.materials < 0 ? 'budget-error' : undefined}
     type="number"
     min="0"
     value={materialsInput}
@@ -1458,7 +1480,7 @@ export default function CreateProjectPage() {
       }))
     }}
     placeholder="0.00"
-    className="rounded-l-none pl-3"
+    className={`rounded-l-none pl-3 ${formData.budget.categories.materials < 0 ? 'border-destructive' : ''}`}
   />
 </div>
 </div>
@@ -1475,6 +1497,8 @@ export default function CreateProjectPage() {
     </span>
   <Input
     id="overhead"
+    aria-invalid={formData.budget.categories.overhead < 0}
+    aria-describedby={formData.budget.categories.overhead < 0 ? 'budget-error' : undefined}
     type="number"
     min="0"
     value={overheadInput}
@@ -1499,15 +1523,15 @@ export default function CreateProjectPage() {
       }))
     }}
     placeholder="0.00"
-    className="rounded-l-none pl-3"
+    className={`rounded-l-none pl-3 ${formData.budget.categories.overhead < 0 ? 'border-destructive' : ''}`}
   />
 </div>
 </div>
 
                   </div>
                 </div>
-                {validationErrors.budget && (
-                  <p role="alert" className="text-sm text-destructive">{validationErrors.budget}</p>
+                {negativeBudgetField() && (
+                  <p id="budget-error" role="alert" className="text-sm text-destructive">Budget cannot be negative</p>
                 )}
               </CardContent>
             </Card>
@@ -1583,6 +1607,9 @@ export default function CreateProjectPage() {
                                 <div className="flex items-center gap-1">
                                   <span className="text-sm text-muted-foreground">{orgCurrency}</span>
                                   <Input
+                                    id={`hourlyRate-${member.memberId}`}
+                                    aria-invalid={isNegativeRate(member.memberId)}
+                                    aria-describedby={isNegativeRate(member.memberId) ? `hourlyRate-${member.memberId}-error` : undefined}
                                     type="number"
                                     step="0.01"
                                     min="0"
@@ -1593,7 +1620,7 @@ export default function CreateProjectPage() {
                                       [member.memberId]: e.target.value
                                     }))}
                                     placeholder={memberData.hourlyRate !== undefined && memberData.hourlyRate !== null ? `${memberData.hourlyRate}` : 'Set rate'}
-                                    className="w-24 h-8 text-xs"
+                                    className={`w-24 h-8 text-xs ${isNegativeRate(member.memberId) ? 'border-destructive' : ''}`}
                                   />
                                   <span className="text-xs text-muted-foreground">/hr</span>
                                   {memberData.hourlyRate !== undefined && memberData.hourlyRate !== null && (
@@ -1613,6 +1640,11 @@ export default function CreateProjectPage() {
                                   )}
                                 </div>
                               </div>
+                              {isNegativeRate(member.memberId) && (
+                                <p id={`hourlyRate-${member.memberId}-error`} role="alert" className="text-sm text-destructive">
+                                  Hourly rate cannot be negative
+                                </p>
+                              )}
                             </div>
                           )
                         })}

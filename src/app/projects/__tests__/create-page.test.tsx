@@ -417,6 +417,66 @@ describe('budget', () => {
   })
 })
 
+describe('negative amounts', () => {
+  const rateError = 'Hourly rate cannot be negative'
+  const budgetError = 'Budget cannot be negative'
+  const rate = () => screen.getByLabelText('Hourly rate for Grace Hopper')
+  const currentStep = () => (screen.getByRole('combobox', { name: 'Step' }) as HTMLSelectElement).value
+  const goTo = async (step: number) => {
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Step' }), { target: { value: String(step) } })
+    })
+  }
+  const openWithNegativeRate = async () => {
+    project = { ...liveProject, startDate: '2026-01-05', teamMembers: [{ memberId: 'm1' }] }
+    await openEdit(4)
+    fireEvent.change(rate(), { target: { value: '-5' } })
+  }
+
+  it('explains a negative member rate beside the field and stays on the Team step', async () => {
+    await openWithNegativeRate()
+    await click(button('Next'))
+
+    expect(currentStep()).toBe('4')
+    expect(screen.getByText(rateError)).toBeTruthy()
+    expect(rate().getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByText(budgetError)).toBeNull()
+  })
+
+  it('opens the Team step on saving when the bad value is a member rate', async () => {
+    await openWithNegativeRate()
+    await goTo(1)
+    await click(button('Update Project'))
+
+    expect(currentStep()).toBe('4')
+    expect(screen.getByText(rateError)).toBeTruthy()
+    expect(screen.queryByText(budgetError)).toBeNull()
+    expect(saves).toHaveLength(0)
+  })
+
+  it('does not hold up the Budget step because of a member rate', async () => {
+    await openWithNegativeRate()
+    await goTo(3)
+    await click(button('Next'))
+
+    expect(currentStep()).toBe('4')
+  })
+
+  it('drops the budget message as soon as the value is corrected', async () => {
+    project = { ...liveProject, startDate: '2026-01-05' }
+    await openEdit(3)
+    type('Total Budget', '-5')
+    await goTo(1)
+    await click(button('Update Project'))
+
+    expect(currentStep()).toBe('3')
+    expect(screen.getByText(budgetError)).toBeTruthy()
+
+    type('Total Budget', '5')
+    expect(screen.queryByText(budgetError)).toBeNull()
+  })
+})
+
 describe('approval when the organisation has it turned off', () => {
   beforeEach(() => {
     orgRequiresApproval = false
