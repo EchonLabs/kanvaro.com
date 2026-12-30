@@ -789,20 +789,9 @@ export default function SprintDetailPage() {
       } else {
         (current as any)[field] = value
       }
-
-      const tasks = data.data?.tasks || []
-      return tasks
-        .filter((task: any) => !['done', 'completed'].includes(task.status) && !task.movedToSprint && !task.movedToBacklog)
-        .map((task: any) => ({
-          _id: task._id,
-          title: task.title,
-          status: task.status,
-          subtasks: Array.isArray(task.subtasks) ? task.subtasks : []
-        }))
-    } catch (err) {
-      console.error('Failed to check sprint tasks:', err)
-      return []
-    }
+      list[index] = current
+      return { ...prev, nestedSubtasks: list }
+    })
   }
 
   const handleRemoveNestedSubtaskFromForm = (index: number) => {
@@ -1885,7 +1874,7 @@ export default function SprintDetailPage() {
 
       const tasks = data.data?.tasks || []
       return tasks
-        .filter((task: any) => !['done', 'completed'].includes(task.status) && !task.movedToSprint)
+        .filter((task: any) => !['done', 'completed'].includes(task.status) && !task.movedToSprint && !task.movedToBacklog)
         .map((task: any) => ({
           _id: task._id,
           title: task.title,
