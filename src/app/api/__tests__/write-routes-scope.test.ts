@@ -299,7 +299,7 @@ describe('write routes check role permission AND project access', () => {
     })
 
     it('edit: an approved entry is locked for its owner, admins can still correct it', async () => {
-      const e = await entry({ isApproved: true })
+      const e = await entry({ isApproved: true, approvedBy: new mongoose.Types.ObjectId() })
       as('team_member', { [String(mine._id)]: 'project_member' })
       expect((await updateEntry(req('PUT', { description: 'changed' }), ctx({ id: String(e._id) }))).status).toBe(400)
       as('admin')

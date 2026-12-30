@@ -89,6 +89,10 @@ import { POST as inviteMember } from '@/app/api/members/invite/route'
 import { POST as addComment } from '@/app/api/tasks/[id]/comments/route'
 import { PUT as putStandupSettings } from '@/app/api/projects/[id]/standup-settings/route'
 import { PUT as putCalendar } from '@/app/api/projects/[id]/working-calendar/route'
+import { POST as addOverride } from '@/app/api/projects/[id]/working-calendar/overrides/route'
+import { POST as createSprint } from '@/app/api/sprints/route'
+import { GET as employeeProjects } from '@/app/api/time-tracking/hr/employee-projects/route'
+import { activeProjectFilter } from '@/lib/resource-allocation/allocation-service'
 import { POST as createStory } from '@/app/api/stories/route'
 import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
 
@@ -437,8 +441,26 @@ describe('MCP findings: remaining route fixes', () => {
       expect(await ActiveTimer.exists({ user: me() })).toBeFalsy()
     })
 
-    it('the owner cannot delete an approved entry', async () => {
+    it('the owner can edit and delete an entry that was approved automatically', async () => {
+      // No approval needed: saved as approved, but nobody approved it.
       const own = await entry(me(), { isApproved: true })
+      as('team_member', { [String(mine._id)]: 'project_member' })
+      const edited = await putEntry(req('PUT', { description: 'typo fixed' }), ctx({ id: String(own._id) }))
+      expect(edited.status).toBe(200)
+      as('human_resource')
+      expect((await deleteEntry(req('DELETE'), ctx({ id: String(own._id) }))).status).toBe(200)
+    })
+
+    it('the owner cannot edit an entry someone approved', async () => {
+      const own = await entry(me(), { isApproved: true, approvedBy: oid() })
+      as('team_member', { [String(mine._id)]: 'project_member' })
+      const res = await putEntry(req('PUT', { description: 'changed' }), ctx({ id: String(own._id) }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Cannot modify approved time entry')
+    })
+
+    it('the owner cannot delete an approved entry', async () => {
+      const own = await entry(me(), { isApproved: true, approvedBy: oid() })
       as('human_resource')
       expect((await deleteEntry(req('DELETE'), ctx({ id: String(own._id) }))).status).toBe(400)
       expect(await TimeEntry.exists({ _id: own._id })).toBeTruthy()
@@ -660,6 +682,106 @@ describe('MCP findings: remaining route fixes', () => {
       const saved: any = await WorkingCalendar.findOne({ project: mine._id, scope: 'project' }).lean()
       expect(saved.standardMinutesPerDay).toBe(360)
       expect(saved.workingDaysOfWeek).toEqual([1, 2, 3, 4])
+    })
+  })
+
+  describe('PR 954 review: currency', () => {
+    const save = (body: Record<string, unknown>) => putOrganization(req('PUT', body))
+
+    it.each(['MXN', 'RUB'])('accepts %s, which the settings page offers', async (currency) => {
+      as('admin')
+      expect((await save({ currency })).status).toBe(200)
+    })
+
+    it('saves other settings when the stored currency is unchanged but not in the list', async () => {
+      await Organization.updateOne({ _id: mockOrg }, { $set: { currency: 'AWG' } })
+      as('admin')
+      expect((await save({ name: 'Renamed', currency: 'AWG' })).status).toBe(200)
+      expect((await save({ currency: 'XXX1' })).status).toBe(400)
+    })
+  })
+
+  describe('PR 954 review: deleted projects', () => {
+    const remove = () => Project.updateOne({ _id: mine._id }, { $set: { is_deleted: true } })
+
+    it('CSV import neither resolves nor creates tasks in one', async () => {
+      await remove()
+      as('admin')
+      const resolved = await (await bulkCsvTasks(req('POST', { action: 'resolve', projectNames: ['Mine'], assigneeIdentifiers: [] }))).json()
+      expect(JSON.stringify(resolved)).not.toContain(String(mine._id))
+      const res = await bulkCsvTasks(req('POST', { action: 'create', tasks: [{ title: 'CSV ghost', project: String(mine._id) }] }))
+      expect(res.status).toBe(404)
+      expect(await Task.exists({ title: 'CSV ghost' })).toBeFalsy()
+    })
+
+    it('bulk create refuses one, even for an admin', async () => {
+      await remove()
+      as('admin')
+      const res = await bulkCreateTasks(req('POST', [{ title: 'Bulk ghost', project: String(mine._id) }]))
+      expect(res.status).toBe(404)
+      expect(await Task.exists({ title: 'Bulk ghost' })).toBeFalsy()
+    })
+
+    it('no sprint is created in one', async () => {
+      await remove()
+      as('admin')
+      const res = await createSprint(req('POST', { name: 'Ghost sprint', project: String(mine._id), startDate: '2027-01-04', endDate: '2027-01-15' }))
+      expect(res.status).toBe(404)
+      expect(await Sprint.exists({ name: 'Ghost sprint' })).toBeFalsy()
+    })
+
+    it('it is not offered for manual time logging', async () => {
+      await remove()
+      const res = await employeeProjects(req('GET', undefined, `http://localhost/x?employeeId=${mockCaller.id}`))
+      const body = await res.json()
+      expect(res.status).toBe(200)
+      expect(body.projects.map((p: any) => p.name)).not.toContain('Mine')
+    })
+
+    it('it is not offered in resource allocation', async () => {
+      await Project.updateMany({}, { $set: { status: 'active' } })
+      await remove()
+      const rows = await Project.find(activeProjectFilter(String(mockOrg))).lean()
+      expect(rows.map((p: any) => p.name)).toEqual(['Not mine'])
+    })
+  })
+
+  describe('PR 954 review: the first calendar override keeps what the project inherited', () => {
+    const add = () => addOverride(req('POST', { date: '2027-03-10', name: 'Team offsite', effect: 'non_working' }), ctx({ id: String(mine._id) }))
+    const own = async () => (await WorkingCalendar.findOne({ project: mine._id, scope: 'project' }).lean()) as any
+
+    it('copies holiday sets, working days, hours and timezone', async () => {
+      const holidaySet = oid()
+      await Organization.updateOne({ _id: mockOrg }, { $set: { timezone: 'Asia/Colombo' } })
+      await WorkingCalendar.create({
+        scope: 'organization', organization: mockOrg, workingDaysOfWeek: [0, 1, 2, 3, 4],
+        standardMinutesPerDay: 420, timezone: 'UTC', subscribedHolidaySets: [holidaySet], overrides: []
+      })
+      as('admin')
+      expect((await add()).status).toBe(201)
+      const calendar = await own()
+      expect(calendar.subscribedHolidaySets.map(String)).toEqual([String(holidaySet)])
+      expect(calendar.workingDaysOfWeek).toEqual([0, 1, 2, 3, 4])
+      expect(calendar.standardMinutesPerDay).toBe(420)
+      expect(calendar.timezone).toBe('Asia/Colombo')
+      expect(calendar.overrides).toHaveLength(1)
+    })
+
+    it('leaves a calendar the project already has as it is', async () => {
+      await WorkingCalendar.create({
+        scope: 'organization', organization: mockOrg, workingDaysOfWeek: [0, 1, 2, 3, 4],
+        standardMinutesPerDay: 420, timezone: 'UTC', subscribedHolidaySets: [oid()], overrides: []
+      })
+      await WorkingCalendar.create({
+        scope: 'project', organization: mockOrg, project: mine._id, workingDaysOfWeek: [1, 2],
+        standardMinutesPerDay: 360, timezone: 'UTC', subscribedHolidaySets: [], overrides: []
+      })
+      as('admin')
+      expect((await add()).status).toBe(201)
+      const calendar = await own()
+      expect(calendar.workingDaysOfWeek).toEqual([1, 2])
+      expect(calendar.subscribedHolidaySets).toEqual([])
+      expect(calendar.overrides).toHaveLength(1)
     })
   })
 
