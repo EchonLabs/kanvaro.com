@@ -104,8 +104,8 @@ export async function POST(request: NextRequest) {
     const projectIdsArray = Array.from(projectIds)
     const projects = await Project.find(
       organizationId
-        ? { _id: { $in: projectIdsArray }, organization: organizationId }
-        : { _id: { $in: projectIdsArray } }
+        ? { _id: { $in: projectIdsArray }, organization: organizationId, is_deleted: { $ne: true } }
+        : { _id: { $in: projectIdsArray }, is_deleted: { $ne: true } }
     ).select('_id projectNumber name teamMembers projectRoles createdBy isBillableByDefault organization')
 
     if (projects.length !== projectIdsArray.length) {

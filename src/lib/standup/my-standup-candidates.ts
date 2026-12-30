@@ -44,7 +44,7 @@ export async function findOpenStandupCandidates(input: {
   if (rows.length === 0) return []
 
   const projectIds = Array.from(new Set(rows.map((row) => String(row.project))))
-  const projects = (await Project.find({ _id: { $in: projectIds } })
+  const projects = (await Project.find({ _id: { $in: projectIds }, is_deleted: { $ne: true } })
     .select('name')
     .lean()) as any[]
   const projectNameById = new Map(projects.map((project) => [String(project._id), project.name]))

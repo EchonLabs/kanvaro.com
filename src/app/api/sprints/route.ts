@@ -424,7 +424,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Ensure project exists and belongs to the user's organization
-    const projectDoc = await Project.findById(project).select('organization')
+    const projectDoc = await Project.findOne({ _id: project, is_deleted: { $ne: true } }).select('organization')
     if (!projectDoc) {
       return NextResponse.json(
         { error: 'Project not found' },

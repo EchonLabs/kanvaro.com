@@ -101,6 +101,7 @@ async function handleResolve(
   if (uniqueProjectNames.length > 0) {
     const projects = await Project.find({
       organization: organizationId,
+      is_deleted: { $ne: true },
       name: { $in: uniqueProjectNames.map(n => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')) }
     }).select('_id name projectNumber isBillableByDefault teamMembers')
 
@@ -309,8 +310,8 @@ async function handleCreate(
   const projectIdsArray = Array.from(projectIds)
   const projects = await Project.find(
     organizationId
-      ? { _id: { $in: projectIdsArray }, organization: organizationId }
-      : { _id: { $in: projectIdsArray } }
+      ? { _id: { $in: projectIdsArray }, organization: organizationId, is_deleted: { $ne: true } }
+      : { _id: { $in: projectIdsArray }, is_deleted: { $ne: true } }
   ).select('_id projectNumber name isBillableByDefault organization createdBy teamMembers projectRoles')
 
   if (projects.length !== projectIdsArray.length) {

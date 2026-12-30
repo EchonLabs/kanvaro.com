@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
     const query: any = {
       organization: orgId,
       archived: { $ne: true },
+      is_deleted: { $ne: true },
       'settings.allowTimeTracking': true,
       'teamMembers.memberId': employeeId
     }
