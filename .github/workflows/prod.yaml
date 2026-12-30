@@ -22,10 +22,13 @@ jobs:
       - name: Starting action
         run: echo "starting pipeline"
 
+  test:
+    uses: ./.github/workflows/test.yml
+
   build_prod:
     runs-on: ubuntu-latest
     environment: prod
-    needs: release
+    needs: [release, test]
     outputs:
       version: ${{ steps.image-version.outputs.version }}
     steps:

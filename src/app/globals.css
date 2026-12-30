@@ -394,6 +394,18 @@
     --apple-system-cyan: #32ADE6;
     --apple-system-teal: #30B0C7;
 
+    /* Solid fills that carry WHITE text. The brand hues above fail 4.5:1 with
+       white text (blue 4.02, red 3.55, green 2.22). Use these for any filled
+       surface with white text; keep the brand hues for tints, icons, rings. */
+    --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
+    --apple-system-red-solid: #D70015;    /* white 5.38:1 */
+    --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
+    /* Coloured TEXT on a card. The bright system hues fail 4.5:1 as text on white
+       (green 2.22, red 3.55), so light mode steps darker. Dark mode keeps the
+       system hues (green 8+, red 4.99 on #1C1C1E). */
+    --apple-system-green-text: #1F7A3A;   /* 5.38:1 on white */
+    --apple-system-red-text: #D70015;     /* 5.38:1 on white */
+
     /* ============================================================
        Chart palette (stand-up oversight dashboard)
 
@@ -443,6 +455,8 @@
     --apple-secondary-fill: rgba(120, 120, 128, 0.16);
     --apple-tertiary-fill: rgba(118, 118, 128, 0.12);
     --apple-quaternary-fill: rgba(116, 116, 128, 0.08);
+    /* Selected segment of a pill tab bar. White on the grey track; the dark value is 3.3:1 against the track so the active tab is visible. */
+    --apple-segment-selected: #FFFFFF;
 
     /* Separators */
     --apple-separator: rgba(60, 60, 67, 0.22);
@@ -474,7 +488,7 @@
     --apple-chart-gradient: #3D8EFF;
     --apple-chart-glow: rgba(61, 142, 255, 0.32);
     --apple-chart-color: #3D8EFF;
-    --apple-card-gradient: #3D8EFF;
+    --apple-card-gradient: #0071E3; /* white text 4.70:1 (was #3D8EFF, 3.23:1) */
   }
 
   .dark {
@@ -514,6 +528,15 @@
     --apple-system-cyan: #64D2FF;
     --apple-system-teal: #40C8E0;
 
+    /* Solid fills that carry WHITE text. The brand hues above fail 4.5:1 with
+       white text (blue 4.02, red 3.55, green 2.22). Use these for any filled
+       surface with white text; keep the brand hues for tints, icons, rings. */
+    --apple-system-blue-solid: #0071E3;   /* white 4.70:1 */
+    --apple-system-red-solid: #D70015;    /* white 5.38:1 */
+    --apple-system-green-solid: #1F7A3A;  /* white 5.38:1 */
+    --apple-system-green-text: #30D158;   /* on #1C1C1E */
+    --apple-system-red-text: #FF453A;     /* 4.99:1 on #1C1C1E */
+
     /* Chart palette — dark steps, selected for the #1C1C1E card and
        validated against it, not an automatic flip of the light values.
        The age ramp reverses so the chronic band stays the brightest step. */
@@ -547,6 +570,7 @@
     --apple-secondary-fill: rgba(120, 120, 128, 0.32);
     --apple-tertiary-fill: rgba(118, 118, 128, 0.24);
     --apple-quaternary-fill: rgba(118, 118, 128, 0.18);
+    --apple-segment-selected: #68686D;   /* 3.3:1 on the track, white text 5.6:1 */
 
     /* Separators — dark */
     --apple-separator: rgba(84, 84, 88, 0.55);

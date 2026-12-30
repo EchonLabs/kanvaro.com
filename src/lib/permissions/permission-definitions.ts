@@ -711,11 +711,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     Permission.USER_DEACTIVATE,
     Permission.USER_MANAGE_ROLES,
 
-    // Organization
+    // Organization: read only; editing it is for admins and HR
     Permission.ORGANIZATION_READ,
-    Permission.ORGANIZATION_UPDATE,
-    Permission.ORGANIZATION_MANAGE_SETTINGS,
-    Permission.ORGANIZATION_MANAGE_BILLING,
 
     // Projects (can see all projects)
     Permission.PROJECT_CREATE,

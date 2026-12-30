@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import { Story } from '@/models/Story'
-import { Epic } from '@/models/Epic'
 import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { Sprint } from '@/models/Sprint'
+import { Epic } from '@/models/Epic'
 import {
   pickFields,
   refId,
@@ -20,6 +21,28 @@ const STORY_EDITABLE_FIELDS = [
   'status', 'priority', 'storyPoints', 'estimatedHours', 'actualHours', 'sprint',
   'startDate', 'dueDate', 'tags', 'attachments', 'archived'
 ] as const
+import { syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { User } from '@/models/User'
+import { toIdString } from '@/lib/utils'
+import mongoose from 'mongoose'
+
+/** A newly set assignee must be in the caller's organisation. Returns an error message, or null. */
+async function validateStoryAssignee(
+  updateData: any,
+  existingStory: any,
+  organizationId: string | mongoose.Types.ObjectId
+): Promise<string | null> {
+  if (updateData.assignedTo && toIdString(updateData.assignedTo) !== toIdString(existingStory.assignedTo)) {
+    const assigneeId = toIdString(updateData.assignedTo)
+    const assigneeInOrg = mongoose.Types.ObjectId.isValid(assigneeId) &&
+      await User.exists({ _id: assigneeId, organization: organizationId })
+    if (!assigneeInOrg) {
+      return 'Assignee not found in this organization'
+    }
+  }
+
+  return null
+}
 
 export async function GET(
   request: NextRequest,
@@ -101,6 +124,9 @@ export async function GET(
         )
       }
     }
+
+    // The creator (of the story or its epic) may have been removed
+    normalizeDeletedUsers(story, ['createdBy', 'epic.createdBy'])
 
     return NextResponse.json({
       success: true,
@@ -193,6 +219,11 @@ export async function PUT(
     ])
     if (linkDenied) return linkDenied
 
+    const assigneeError = await validateStoryAssignee(updateData, existingStory, organizationId)
+    if (assigneeError) {
+      return NextResponse.json({ error: assigneeError }, { status: 400 })
+    }
+
     const story: any = await Story.findByIdAndUpdate(
       storyId,
       updateData,
@@ -227,6 +258,42 @@ export async function PUT(
       })
     }
 
+    // Sync sprint stories and assignee when sprint or assignedTo changed
+    const hasSprintUpdate = Object.prototype.hasOwnProperty.call(updateData, 'sprint')
+    const hasAssigneeUpdate = Object.prototype.hasOwnProperty.call(updateData, 'assignedTo')
+
+    if (hasSprintUpdate || hasAssigneeUpdate) {
+      const previousSprintId = toIdString(existingStory.sprint)
+      const nextSprintId = toIdString(story?.sprint)
+
+      if (hasSprintUpdate && previousSprintId !== nextSprintId && mongoose.Types.ObjectId.isValid(storyId)) {
+        const storyObjectId = new mongoose.Types.ObjectId(storyId)
+
+        if (previousSprintId && mongoose.Types.ObjectId.isValid(previousSprintId)) {
+          await Sprint.updateOne(
+            { _id: previousSprintId, organization: organizationId },
+            { $pull: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to remove story from previous sprint:', err))
+        }
+
+        if (nextSprintId && mongoose.Types.ObjectId.isValid(nextSprintId)) {
+          await Sprint.updateOne(
+            { _id: nextSprintId, organization: organizationId, status: { $nin: ['completed', 'cancelled'] } },
+            { $addToSet: { stories: storyObjectId } }
+          ).catch(err => console.error('Failed to add story to sprint:', err))
+        }
+      }
+
+      if (nextSprintId && story?.assignedTo) {
+        const assigneeId = toIdString(story.assignedTo)
+        if (assigneeId) {
+          await syncSprintTeamMembers(nextSprintId, [assigneeId], organizationId).catch(err =>
+            console.error('Failed to sync story assignee to sprint:', err)
+          )
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: 'Story updated successfully',
@@ -259,7 +326,6 @@ export async function DELETE(
 
     const { user } = authResult
     const userId = user.id
-    const organizationId = user.organization
     const storyId = params.id
 
     const story = await Story.findById(storyId)

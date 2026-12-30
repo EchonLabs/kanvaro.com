@@ -5,12 +5,13 @@ import { Task } from '@/models/Task'
 import { TimeEntry } from '@/models/TimeEntry'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { Permission, Role, ROLE_PERMISSIONS } from '@/lib/permissions/permission-definitions'
+import { Permission } from '@/lib/permissions/permission-definitions'
 import { Types } from 'mongoose'
 import { User } from '@/models/User'
 import { logActivity } from '@/lib/activity-logger'
 import { invalidateCache } from '@/lib/redis'
 import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { resolveProjectCreator } from '@/lib/projects/creator'
 
 /** Removes every hourly rate from a project (plain object), in place. */
 function stripRates(projectData: any) {
@@ -197,6 +198,11 @@ export async function GET(
     }
 
     const projectData = project.toObject()
+    // The creator may have been removed; never return a null creator
+    projectData.createdBy = resolveProjectCreator(
+      projectData.createdBy,
+      project.populated('createdBy')
+    ) as any
     // Cross-reference teamMembers with User collection for isActive === true
     if (Array.isArray(projectData.teamMembers) && projectData.teamMembers.length > 0) {
       const memberIds = projectData.teamMembers.map((tm: any) => tm.memberId?._id || tm.memberId).filter(Boolean)

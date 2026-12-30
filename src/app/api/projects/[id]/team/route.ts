@@ -8,6 +8,7 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { normalizeUploadUrl } from '@/lib/file-utils'
+import { resolveProjectCreator } from '@/lib/projects/creator'
 import { notificationService, NotificationService } from '@/lib/notification-service'
 import { resolveBaseUrl } from '@/lib/request-base-url'
 
@@ -176,7 +177,9 @@ export async function GET(
             user: pr.user ? normalizeUserAvatar(pr.user) : pr.user
           }
         }),
-        createdBy: normalizeUserAvatar(project.createdBy),
+        createdBy: normalizeUserAvatar(
+          resolveProjectCreator(project.createdBy as any, project.populated('createdBy'))
+        ),
         client: normalizeUserAvatar(project.client),
         // Rates only with budget:handling, as for team members above; this
         // list used to send every organisation member's rate to everyone.

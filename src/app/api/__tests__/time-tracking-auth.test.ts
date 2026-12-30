@@ -124,33 +124,41 @@ describe('GET /api/time-tracking/reports', () => {
   const firstQuery = (aggregate: jest.Mock, find: jest.Mock) =>
     aggregate.mock.calls[0]?.[0]?.[0]?.$match ?? find.mock.calls[0]?.[0]
 
+  // The reports route validates ids and casts them to ObjectId for aggregate(),
+  // so these tests use real 24-hex ids and compare them as strings.
+  const ORG = '64b000000000000000000001'
+  const VIEWER = '64b000000000000000000002'
+  const OTHER_USER = '64b000000000000000000003'
+  const REPORT1 = '64b000000000000000000004'
+  const viewer = (role: Role) => ({ user: { id: VIEWER, organization: ORG, email: 'x@y.z', role } })
+
   it('returns 401 when signed out', async () => {
     const { route } = load(SIGNED_OUT, undefined)
-    expect((await route.GET(get('http://localhost/x?organizationId=org1'))).status).toBe(401)
+    expect((await route.GET(get(`http://localhost/x?organizationId=${ORG}`))).status).toBe(401)
   })
 
   it('returns 403 without time_tracking:report_access', async () => {
-    const { route } = load(me(Role.TEAM_MEMBER), perms(Role.TEAM_MEMBER))
+    const { route } = load(viewer(Role.TEAM_MEMBER), perms(Role.TEAM_MEMBER))
     expect((await route.GET(get('http://localhost/x'))).status).toBe(403)
   })
 
   it('uses the signed-in organisation, ignoring ?organizationId=', async () => {
-    const { route, aggregate, find } = load(me(Role.ADMIN), perms(Role.ADMIN))
+    const { route, aggregate, find } = load(viewer(Role.ADMIN), perms(Role.ADMIN))
     await route.GET(get('http://localhost/x?organizationId=other-org'))
-    expect(firstQuery(aggregate, find).organization).toBe('org1')
+    expect(String(firstQuery(aggregate, find).organization)).toBe(ORG)
   })
 
   it('limits a viewer without view_all to themselves', async () => {
     const limited = { ...perms(Role.TEAM_MEMBER), globalPermissions: [Permission.TIME_LOG_REPORT_ACCESS] }
-    const { route, aggregate, find } = load(me(Role.TEAM_MEMBER), limited)
+    const { route, aggregate, find } = load(viewer(Role.TEAM_MEMBER), limited)
     await route.GET(get('http://localhost/x'))
-    expect(firstQuery(aggregate, find).user).toEqual({ $in: ['u1'] })
+    expect(firstQuery(aggregate, find).user.$in.map(String)).toEqual([VIEWER])
   })
 
   it('refuses a specific user the viewer may not see', async () => {
     const limited = { ...perms(Role.TEAM_MEMBER), globalPermissions: [Permission.TIME_LOG_REPORT_ACCESS] }
-    const { route } = load(me(Role.TEAM_MEMBER), limited)
-    expect((await route.GET(get('http://localhost/x?userId=someone-else'))).status).toBe(403)
+    const { route } = load(viewer(Role.TEAM_MEMBER), limited)
+    expect((await route.GET(get(`http://localhost/x?userId=${OTHER_USER}`))).status).toBe(403)
   })
 
   it('lets view_assigned see the people assigned to them', async () => {
@@ -158,9 +166,9 @@ describe('GET /api/time-tracking/reports', () => {
       ...perms(Role.TEAM_MEMBER),
       globalPermissions: [Permission.TIME_LOG_REPORT_ACCESS, Permission.TIME_TRACKING_VIEW_ASSIGNED]
     }
-    const { route, aggregate, find } = load(me(Role.TEAM_MEMBER), assignedPerms, ['report1'])
-    await route.GET(get('http://localhost/x?userId=report1'))
-    expect(firstQuery(aggregate, find).user).toBe('report1')
+    const { route, aggregate, find } = load(viewer(Role.TEAM_MEMBER), assignedPerms, [REPORT1])
+    await route.GET(get(`http://localhost/x?userId=${REPORT1}`))
+    expect(String(firstQuery(aggregate, find).user)).toBe(REPORT1)
   })
 })
 

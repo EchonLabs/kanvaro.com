@@ -19,6 +19,7 @@ import { SubtasksEditor, SubtaskItem } from '@/components/tasks/SubtasksEditor'
 import { TaskDependencies, syncTaskDependencies } from '@/components/tasks/TaskDependencies'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionGate } from '@/lib/permissions/permission-components'
+import LoadDefaultCategoriesButton from '@/components/tasks/LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from '@/components/tasks/TaskCategoryManagerModal'
 
 const STATUS_OPTIONS = [
@@ -268,6 +269,7 @@ const extractAssigneeObjects = (data: any): Array<{
   lastName: string
   email: string
   hourlyRate?: string
+  deleted?: boolean
 }> => {
   const assignees: Array<{
     _id: string
@@ -275,6 +277,7 @@ const extractAssigneeObjects = (data: any): Array<{
     lastName: string
     email: string
     hourlyRate?: string
+    deleted?: boolean
   }> = []
 
   if (Array.isArray(data?.assignedTo)) {
@@ -285,6 +288,7 @@ const extractAssigneeObjects = (data: any): Array<{
       let lastName: string = ''
       let email: string = ''
       let hourlyRate: string | undefined
+      const deleted = Boolean(assignee?.user?.deleted)
 
       // New format: { user: populated User object, firstName, lastName, email, hourlyRate }
       if (typeof assignee === 'object' && assignee?.user) {
@@ -319,7 +323,8 @@ const extractAssigneeObjects = (data: any): Array<{
           firstName,
           lastName,
           email,
-          hourlyRate
+          hourlyRate,
+          deleted
         })
       }
     })
@@ -599,7 +604,8 @@ export default function EditTaskPage() {
       setTask((prev) => prev ? ({ ...prev, isBillable: billableDefault }) : prev)
 
       updateAssignees((prev) => {
-        const valid = prev.filter(assignee => teamMembers.some((member) => String(member._id) === String(assignee._id)))
+        // A removed member is in no project's list; keep them until someone takes them off.
+        const valid = prev.filter(assignee => (assignee as { deleted?: boolean }).deleted || teamMembers.some((member) => String(member._id) === String(assignee._id)))
         const preserveId = preserveAssigneeId ? String(preserveAssigneeId) : undefined
         if (preserveId && teamMembers.some((member) => String(member._id) === preserveId)) {
           const preservedMember = teamMembers.find(m => String(m._id) === preserveId)
@@ -998,6 +1004,21 @@ export default function EditTaskPage() {
     )
   }
 
+  // Required-field messages so users know why Save is disabled
+  const missingProject = !task.project && !loadingProjects
+  const missingTitle = !task.title?.trim()
+  const missingAssignee = !!task.project && assignedTo.length === 0 && !loadingUsers
+  const missingCategory = !!task.project && !task.category && !loadingCategories
+  const saveBlockReason = missingProject
+    ? 'Select a project to save'
+    : missingTitle
+      ? 'Enter a title to save'
+      : missingAssignee
+        ? 'Assign at least one team member to save'
+        : missingCategory
+          ? 'Select a category to save'
+          : null
+
   return (
     <MainLayout>
       <div className="w-full max-w-5xl mx-auto space-y-4">
@@ -1053,7 +1074,7 @@ export default function EditTaskPage() {
                   disabled={loadingProjects}
                   required
                 >
-                  <SelectTrigger className="mt-1">
+                  <SelectTrigger className={`mt-1 ${missingProject ? 'border-red-500 focus:ring-red-500/30' : ''}`}>
                     <SelectValue placeholder={loadingProjects ? "Loading projects..." : "Select project"} />
                   </SelectTrigger>
                   <SelectContent className="z-[10050] p-0">
@@ -1098,14 +1119,20 @@ export default function EditTaskPage() {
                     </div>
                   </SelectContent>
                 </Select>
+                {missingProject && (
+                  <p className="mt-1 text-xs text-red-500">Select a project to save</p>
+                )}
               </div>
               <div>
-                <label className="text-sm font-medium">Title</label>
+                <label className="text-sm font-medium">Title *</label>
                 <Input
                   value={task.title}
                   onChange={(e) => setTask((prev) => prev ? ({ ...prev, title: e.target.value }) : prev)}
-                  className="mt-1"
+                  className={`mt-1 ${missingTitle ? 'border-red-500 focus-visible:ring-red-500/30' : ''}`}
                 />
+                {missingTitle && (
+                  <p className="mt-1 text-xs text-red-500">Enter a title to save</p>
+                )}
               </div>
               <div>
                 <label className="text-sm font-medium">Description</label>
@@ -1185,7 +1212,7 @@ export default function EditTaskPage() {
                     }}
                     disabled={loadingUsers || !task.project}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className={missingAssignee ? 'border-red-500 focus:ring-red-500/30' : ''}>
                       <SelectValue placeholder={
                         loadingUsers
                           ? 'Loading team members...'
@@ -1269,6 +1296,9 @@ export default function EditTaskPage() {
                         )
                       })}
                     </div>
+                  )}
+                  {missingAssignee && (
+                    <p className="text-xs text-red-500">Assign at least one team member to save</p>
                   )}
                 </div>
               </div>
@@ -1433,7 +1463,7 @@ export default function EditTaskPage() {
                       disabled={loadingCategories}
                       onOpenChange={(open) => { if (open) setCategoryQuery('') }}
                     >
-                      <SelectTrigger className="mt-1">
+                      <SelectTrigger className={`mt-1 ${missingCategory ? 'border-red-500 focus:ring-red-500/30' : ''}`}>
                         <SelectValue placeholder={loadingCategories ? 'Loading categories...' : 'Select a category'} />
                       </SelectTrigger>
                       <SelectContent className="z-[10050] p-0">
@@ -1475,6 +1505,12 @@ export default function EditTaskPage() {
                         </div>
                       </SelectContent>
                     </Select>
+                    {!loadingCategories && categories.length === 0 && task.project && (
+                      <LoadDefaultCategoriesButton projectId={task.project} onLoaded={setCategories} />
+                    )}
+                    {missingCategory && (
+                      <p className="mt-1 text-xs text-red-500">Select a category to save</p>
+                    )}
                   </div>
                 </div>
               )}
@@ -1595,7 +1631,10 @@ export default function EditTaskPage() {
               }}
             />
 
-            <div className="flex justify-end space-x-2 pt-2">
+            <div className="flex items-center justify-end space-x-2 pt-2">
+              {saveBlockReason && (
+                <span className="text-xs text-red-500 mr-auto">{saveBlockReason}</span>
+              )}
               <Button variant="outline" onClick={() => router.push(returnTo() ?? '/tasks')}>Cancel</Button>
               <Button onClick={handleSave} disabled={saving || !isDirty || !isValid}>
                 {saving ? (

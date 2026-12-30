@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { ActiveTimer, IActiveTimer } from '@/models/ActiveTimer'
@@ -85,6 +86,9 @@ export async function GET(request: NextRequest) {
         isPaused: !!timer.pausedAt
       })
     }
+
+    // The timer owner may have been removed: never return a null user
+    normalizeDeletedUsers(timersWithDuration, ['user'])
 
     return NextResponse.json({
       success: true,

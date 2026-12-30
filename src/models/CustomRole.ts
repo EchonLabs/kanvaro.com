@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose'
+import { clearPermissionCacheOnWrite } from '@/lib/permissions/permission-cache'
 
 export interface ICustomRole extends Document {
   name: string
@@ -69,5 +70,8 @@ CustomRoleSchema.pre('save', async function(next) {
   }
   next()
 })
+
+// Editing a custom role's permissions must reach cached permissions at once.
+clearPermissionCacheOnWrite(CustomRoleSchema)
 
 export const CustomRole = mongoose.models.CustomRole || mongoose.model<ICustomRole>('CustomRole', CustomRoleSchema)

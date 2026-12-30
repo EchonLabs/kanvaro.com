@@ -30,6 +30,7 @@ import { usePermissions } from '@/lib/permissions/permission-context'
 import { Permission } from '@/lib/permissions'
 import { extractUserId } from '@/lib/auth/user-utils'
 import { useNotify } from '@/lib/notify'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface Story {
   _id: string
@@ -302,7 +303,7 @@ export default function StoryDetailPage() {
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">{error || 'Story not found'}</h2>
           <Button
             onClick={() => router.back()}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Go Back
@@ -768,7 +769,7 @@ export default function StoryDetailPage() {
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created by</span>
                   <span className="text-[13px] font-medium text-[var(--apple-label)] flex items-center gap-1.5">
                     <User className="h-3.5 w-3.5 text-[var(--apple-tertiary-label)]" />
-                    {story.createdBy.firstName} {story.createdBy.lastName}
+                    {getDisplayName(story.createdBy)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-3">

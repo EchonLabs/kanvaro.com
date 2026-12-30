@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import { connectDB } from '@/lib/db-config'
 import { SprintEvent } from '@/models/SprintEvent'
 import { Sprint } from '@/models/Sprint'
@@ -196,28 +197,6 @@ async function sendEventCreationEmails(
   }
 }
 
-// Test endpoint to check sprint data
-export async function HEAD(req: NextRequest) {
-  try {
-    await connectDB()
-
-    // Check if we can find the specific sprint mentioned by user
-    const Sprint = (await import('@/models/Sprint')).Sprint
-    const testSprint = await Sprint.findById('694b864fa38e971b507ccc24')
-    console.log('Test sprint lookup:', testSprint ? {
-      _id: testSprint._id,
-      name: testSprint.name,
-      status: testSprint.status,
-      project: testSprint.project
-    } : 'Sprint not found')
-
-    return new Response('Test completed - check console logs', { status: 200 })
-  } catch (error) {
-    console.error('Test endpoint error:', error)
-    return new Response('Test failed', { status: 500 })
-  }
-}
-
 export async function GET(req: NextRequest) {
   try {
     await connectDB()
@@ -379,7 +358,13 @@ export async function GET(req: NextRequest) {
     const totalCount = sprintEvents.length
     console.log(`Sprint population summary: ${populatedCount}/${totalCount} events have sprint names`)
 
-    return NextResponse.json(sprintEvents)
+    // The facilitator may have been removed: never return a null facilitator
+    const sprintEventData = normalizeDeletedUsers(
+      sprintEvents.map((event) => event.toJSON()),
+      ['facilitator']
+    )
+
+    return NextResponse.json(sprintEventData)
   } catch (error) {
     console.error('Error fetching sprint events:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

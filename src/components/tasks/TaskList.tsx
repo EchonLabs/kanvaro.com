@@ -118,7 +118,7 @@ export default function TaskList({ projectId, onCreateTask }: TaskListProps) {
     if (projId === 'all') {
       // For "all", collect statuses from all projects
       try {
-        const response = await fetch('/api/projects')
+        const response = await fetch('/api/projects?all=true&minimal=true')
         const data = await response.json()
         
         if (data.success && Array.isArray(data.data)) {
@@ -525,6 +525,7 @@ export default function TaskList({ projectId, onCreateTask }: TaskListProps) {
           <Input
             ref={searchInputRef}
             placeholder="Search tasks..."
+            aria-label="Search tasks"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-10 w-full"
@@ -593,6 +594,7 @@ export default function TaskList({ projectId, onCreateTask }: TaskListProps) {
                 onClick={() => setIsCategoryManagerOpen(true)}
                 disabled={!projectId || projectId === 'all'}
                 className="h-9 px-3 flex-shrink-0"
+                aria-label="Manage categories"
                 title={projectId === 'all' ? 'Select a project to manage categories' : 'Manage categories'}
               >
                 <Settings2 className="h-4 w-4" />
@@ -722,7 +724,7 @@ export default function TaskList({ projectId, onCreateTask }: TaskListProps) {
                   </Select>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="flex-shrink-0">
+                      <Button variant="ghost" size="sm" className="flex-shrink-0" aria-label={`Actions for ${task.title}`}>
                         <MoreHorizontal className="h-4 w-4" />
                       </Button>
                     </DropdownMenuTrigger>

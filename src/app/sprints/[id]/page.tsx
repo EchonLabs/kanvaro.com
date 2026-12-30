@@ -136,6 +136,7 @@ interface Sprint {
       lastName?: string
       email?: string
     }>
+    createdBy?: string | { _id?: string; id?: string }
     archived?: boolean
     movedToSprint?: {
       _id: string
@@ -556,6 +557,24 @@ export default function SprintDetailPage() {
   const canStartSprint = hasPermission(Permission.SPRINT_START)
   const canCompleteSprint = hasPermission(Permission.SPRINT_COMPLETE)
   const canCreateTask = hasPermission(Permission.TASK_CREATE)
+  const canDeleteTask = hasPermission(Permission.TASK_DELETE)
+
+  const currentUserId = user ? ((user as any)._id || (user as any).id)?.toString() : null
+  const canEditTask = useCallback((task: NonNullable<Sprint['tasks']>[number]) => {
+    if (
+      hasPermission(Permission.TASK_EDIT_ALL) ||
+      hasPermission(Permission.PROJECT_VIEW_ALL) ||
+      hasPermission(Permission.TASK_EDIT_ASSIGNED_PROJECTS)
+    ) {
+      return true
+    }
+    if (!currentUserId) return false
+    const creatorId =
+      typeof task.createdBy === 'string'
+        ? task.createdBy
+        : task.createdBy?._id || task.createdBy?.id
+    return !!creatorId && creatorId.toString() === currentUserId
+  }, [hasPermission, currentUserId])
   // Project-scoped: STANDUP_VIEW is never granted org-wide (see
   // Role.TEAM_MEMBER in permission-definitions.ts), only per-project via
   // PROJECT_MEMBER — checking it without a projectId always resolves false
@@ -688,6 +707,8 @@ export default function SprintDetailPage() {
   }, [sprint?.tasks])
 
   const handleOpenEditSubtask = (parentTaskId: string, st: SubtaskItem, index: number) => {
+    const parentTask = sprint?.tasks?.find(t => t._id === parentTaskId)
+    if (parentTask && !canEditTask(parentTask)) return
     setEditingSubtaskParentId(parentTaskId)
     setEditingSubtaskIndex(index)
     const assigneeId = typeof st.assignedTo === 'object' && st.assignedTo !== null
@@ -1486,7 +1507,7 @@ export default function SprintDetailPage() {
           (disp && (cleanTokens.has(disp) || cleanTokens.has(dispClean) || cleanTokens.has(`#${dispClean}`))) ||
           (num && (cleanTokens.has(num) || cleanTokens.has(`#${num}`)))
 
-        if (matches) {
+        if (matches && canEditTask(task)) {
           next.add(task._id)
           count++
         }
@@ -1550,6 +1571,7 @@ export default function SprintDetailPage() {
   }
 
   const handleOpenEditTask = (task: NonNullable<Sprint['tasks']>[number]) => {
+    if (!canEditTask(task)) return
     setEditingTask(task)
 
     const assigneeIds = Array.isArray(task.assignedTo)
@@ -2516,7 +2538,7 @@ export default function SprintDetailPage() {
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">{error || 'Sprint not found'}</h2>
           <Button
             onClick={() => router.back()}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Go Back
@@ -3015,6 +3037,7 @@ export default function SprintDetailPage() {
                 </div>
 
                 {/* Multi-ID Paste Tool Button */}
+                {sprintTasks.some(canEditTask) && (
                 <button
                   type="button"
                   onClick={() => setPasteModalOpen(true)}
@@ -3024,6 +3047,7 @@ export default function SprintDetailPage() {
                   <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   <span>Paste IDs</span>
                 </button>
+                )}
 
                 {/* Filter Pills */}
                 <div className="flex items-center gap-2 flex-wrap">
@@ -3474,15 +3498,17 @@ export default function SprintDetailPage() {
                                 <th className="py-3.5 pl-3 pr-1.5 w-8">
                                   <input
                                     type="checkbox"
-                                    checked={tableSelectedTasks.size > 0 && tableSelectedTasks.size === filteredSprintTasks.length}
+                                    checked={tableSelectedTasks.size > 0 && tableSelectedTasks.size === filteredSprintTasks.filter(canEditTask).length}
+                                    disabled={!filteredSprintTasks.some(canEditTask)}
                                     onChange={() => {
-                                      if (tableSelectedTasks.size === filteredSprintTasks.length) {
+                                      const editableTasks = filteredSprintTasks.filter(canEditTask)
+                                      if (tableSelectedTasks.size === editableTasks.length) {
                                         setTableSelectedTasks(new Set())
                                       } else {
-                                        setTableSelectedTasks(new Set(filteredSprintTasks.map(t => t._id)))
+                                        setTableSelectedTasks(new Set(editableTasks.map(t => t._id)))
                                       }
                                     }}
-                                    className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                    className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                                   />
                                 </th>
                                 <th className="py-3.5 px-2 whitespace-nowrap">
@@ -3538,6 +3564,8 @@ export default function SprintDetailPage() {
                                         <input
                                           type="checkbox"
                                           checked={isSelected}
+                                          disabled={!canEditTask(task)}
+                                          title={canEditTask(task) ? undefined : "You don't have permission to edit this task"}
                                           onChange={() => {
                                             setTableSelectedTasks(prev => {
                                               const next = new Set(prev)
@@ -3546,7 +3574,7 @@ export default function SprintDetailPage() {
                                               return next
                                             })
                                           }}
-                                          className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                          className="rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                                         />
                                       </td>
 
@@ -3657,11 +3685,11 @@ export default function SprintDetailPage() {
                                       {/* Priority Dropdown */}
                                       <td className="py-3 px-2 whitespace-nowrap">
                                         <DropdownMenu>
-                                          <DropdownMenuTrigger asChild>
+                                          <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                             <button
                                               type="button"
-                                              disabled={taskStatusUpdating === task._id}
-                                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${currentPriorityCfg.cls} hover:opacity-90 transition-opacity cursor-pointer outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 select-none`}
+                                              disabled={taskStatusUpdating === task._id || !canEditTask(task)}
+                                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${currentPriorityCfg.cls} hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 select-none`}
                                             >
                                               {currentPriorityCfg.icon}
                                               <span>{currentPriorityCfg.label}</span>
@@ -3705,11 +3733,11 @@ export default function SprintDetailPage() {
                                           open={activeStatusMenuTaskId === task._id}
                                           onOpenChange={(open) => setActiveStatusMenuTaskId(open ? task._id : null)}
                                         >
-                                          <DropdownMenuTrigger asChild>
+                                          <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                             <button
                                               type="button"
-                                              disabled={taskStatusUpdating === task._id || task.archived}
-                                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${getTaskStatusBadgeClass(task.status)} hover:opacity-90 transition-opacity cursor-pointer outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 select-none`}
+                                              disabled={taskStatusUpdating === task._id || task.archived || !canEditTask(task)}
+                                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${getTaskStatusBadgeClass(task.status)} hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 select-none`}
                                             >
                                               <span>{formatTaskStatusLabel(task.status)}</span>
                                               <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
@@ -3818,27 +3846,30 @@ export default function SprintDetailPage() {
                                         <div className="inline-flex items-center justify-end gap-1">
                                           <button
                                             type="button"
+                                            disabled={!canEditTask(task)}
                                             onClick={(e) => {
                                               e.stopPropagation()
+                                              if (!canEditTask(task)) return
                                               handleOpenAddSubtask(task._id)
                                             }}
-                                            className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-                                            title="Add subtask"
+                                            className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                            title={canEditTask(task) ? 'Add subtask' : "You don't have permission to edit this task"}
                                           >
                                             <Plus className="w-3.5 h-3.5" />
                                           </button>
                                           <button
                                             type="button"
+                                            disabled={!canEditTask(task)}
                                             onClick={(e) => {
                                               e.stopPropagation()
                                               handleOpenEditTask(task)
                                             }}
-                                            className={`p-1.5 rounded-lg transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 ${
+                                            className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400 outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 ${
                                               isEditingThisTask
                                                 ? 'text-blue-600 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-500/30'
                                                 : 'text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'
                                             }`}
-                                            title="Edit task"
+                                            title={canEditTask(task) ? 'Edit task' : "You don't have permission to edit this task"}
                                           >
                                             <Pencil className="w-3.5 h-3.5" />
                                           </button>
@@ -3929,11 +3960,11 @@ export default function SprintDetailPage() {
                                           {/* Assignee (Interactive dropdown) */}
                                           <td className="py-2.5 px-2 whitespace-nowrap">
                                             <DropdownMenu>
-                                              <DropdownMenuTrigger asChild>
+                                              <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                                 <button
                                                   type="button"
-                                                  disabled={isStUpdating}
-                                                  className="cursor-pointer outline-none focus:outline-none focus:ring-0 select-none group flex items-center gap-1.5"
+                                                  disabled={isStUpdating || !canEditTask(task)}
+                                                  className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 select-none group flex items-center gap-1.5"
                                                 >
                                                   {(() => {
                                                     const assigneeObj = typeof st.assignedTo === 'object' && st.assignedTo !== null ? st.assignedTo : null
@@ -4005,11 +4036,11 @@ export default function SprintDetailPage() {
                                           {/* Priority (Interactive dropdown) */}
                                           <td className="py-2.5 px-2 whitespace-nowrap">
                                             <DropdownMenu>
-                                              <DropdownMenuTrigger asChild>
+                                              <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                                 <button
                                                   type="button"
-                                                  disabled={isStUpdating}
-                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${stPriCfg.cls} hover:opacity-90 transition-opacity cursor-pointer outline-none focus:outline-none focus:ring-0 select-none`}
+                                                  disabled={isStUpdating || !canEditTask(task)}
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${stPriCfg.cls} hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 select-none`}
                                                 >
                                                   {stPriCfg.icon}
                                                   <span>{stPriCfg.label}</span>
@@ -4048,11 +4079,11 @@ export default function SprintDetailPage() {
                                           {/* Status (Interactive dropdown) */}
                                           <td className="py-2.5 px-2 whitespace-nowrap">
                                             <DropdownMenu>
-                                              <DropdownMenuTrigger asChild>
+                                              <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                                 <button
                                                   type="button"
-                                                  disabled={isStUpdating}
-                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${getTaskStatusBadgeClass(st.status || 'todo')} hover:opacity-90 transition-opacity cursor-pointer outline-none focus:outline-none focus:ring-0 select-none`}
+                                                  disabled={isStUpdating || !canEditTask(task)}
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${getTaskStatusBadgeClass(st.status || 'todo')} hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 select-none`}
                                                 >
                                                   <span>{formatTaskStatusLabel(st.status || 'todo')}</span>
                                                   <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
@@ -4121,30 +4152,35 @@ export default function SprintDetailPage() {
                                             <div className="inline-flex items-center justify-end gap-1">
                                               <button
                                                 type="button"
+                                                disabled={!canEditTask(task)}
                                                 onClick={(e) => {
                                                   e.stopPropagation()
+                                                  if (!canEditTask(task)) return
                                                   handleOpenAddNestedSubtask(task._id, st, stIdx)
                                                 }}
-                                                className="p-1 rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/40 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-                                                title="Add nested subtask"
+                                                className="p-1 rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/40 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                                title={canEditTask(task) ? 'Add nested subtask' : "You don't have permission to edit this task"}
                                               >
                                                 <Plus className="w-3 h-3" />
                                               </button>
                                               <button
                                                 type="button"
+                                                disabled={!canEditTask(task)}
                                                 onClick={(e) => {
                                                   e.stopPropagation()
                                                   handleOpenEditSubtask(task._id, st, stIdx)
                                                 }}
-                                                className="p-1 rounded-md hover:bg-gray-200/70 dark:hover:bg-gray-700/70 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors cursor-pointer"
-                                                title="Edit subtask"
+                                                className="p-1 rounded-md hover:bg-gray-200/70 dark:hover:bg-gray-700/70 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                                title={canEditTask(task) ? 'Edit subtask' : "You don't have permission to edit this task"}
                                               >
                                                 <Pencil className="w-3 h-3" />
                                               </button>
                                               <button
                                                 type="button"
+                                                disabled={!canEditTask(task)}
                                                 onClick={(e) => {
                                                   e.stopPropagation()
+                                                  if (!canEditTask(task)) return
                                                   setSubtaskToDelete({
                                                     parentTaskId: task._id,
                                                     subtaskIndex: stIdx,
@@ -4152,8 +4188,8 @@ export default function SprintDetailPage() {
                                                     type: 'subtask'
                                                   })
                                                 }}
-                                                className="p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
-                                                title="Delete subtask"
+                                                className="p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                                title={canEditTask(task) ? 'Delete subtask' : "You don't have permission to edit this task"}
                                               >
                                                 <Trash2 className="w-3 h-3" />
                                               </button>
@@ -4235,11 +4271,11 @@ export default function SprintDetailPage() {
                                               {/* Status (Interactive dropdown) */}
                                               <td className="py-2 px-2 whitespace-nowrap">
                                                 <DropdownMenu>
-                                                  <DropdownMenuTrigger asChild>
+                                                  <DropdownMenuTrigger asChild disabled={!canEditTask(task)}>
                                                     <button
                                                       type="button"
-                                                      disabled={isNstUpdating}
-                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${getTaskStatusBadgeClass(nst.status || 'todo')} hover:opacity-90 transition-opacity cursor-pointer outline-none focus:outline-none focus:ring-0 select-none`}
+                                                      disabled={isNstUpdating || !canEditTask(task)}
+                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${getTaskStatusBadgeClass(nst.status || 'todo')} hover:opacity-90 transition-opacity cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 outline-none focus:outline-none focus:ring-0 select-none`}
                                                     >
                                                       <span>{formatTaskStatusLabel(nst.status || 'todo')}</span>
                                                       <ChevronDown className="w-2.5 h-2.5 opacity-60 ml-0.5" />
@@ -4308,8 +4344,10 @@ export default function SprintDetailPage() {
                                                 <div className="inline-flex items-center justify-end gap-1">
                                                   <button
                                                     type="button"
+                                                    disabled={!canEditTask(task)}
                                                     onClick={(e) => {
                                                       e.stopPropagation()
+                                                      if (!canEditTask(task)) return
                                                       setSubtaskToDelete({
                                                         parentTaskId: task._id,
                                                         subtaskIndex: stIdx,
@@ -4318,8 +4356,8 @@ export default function SprintDetailPage() {
                                                         type: 'nested'
                                                       })
                                                     }}
-                                                    className="p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
-                                                    title="Delete nested subtask"
+                                                    className="p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/40 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                                    title={canEditTask(task) ? 'Delete nested subtask' : "You don't have permission to edit this task"}
                                                   >
                                                     <Trash2 className="w-3 h-3" />
                                                   </button>
@@ -4360,6 +4398,8 @@ export default function SprintDetailPage() {
                                 <input
                                   type="checkbox"
                                   checked={isTaskSelected}
+                                  disabled={!canEditTask(task)}
+                                  title={canEditTask(task) ? undefined : "You don't have permission to edit this task"}
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => {
                                     setTableSelectedTasks(prev => {
@@ -4369,7 +4409,7 @@ export default function SprintDetailPage() {
                                       return next
                                     })
                                   }}
-                                  className="mt-1 rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                  className="mt-1 rounded border-gray-300 dark:border-gray-700 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                                 />
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center justify-between gap-2 mb-1">
@@ -4385,12 +4425,13 @@ export default function SprintDetailPage() {
                                     </div>
                                     <button
                                       type="button"
+                                      disabled={!canEditTask(task)}
                                       onClick={(e) => {
                                         e.stopPropagation()
                                         handleOpenEditTask(task)
                                       }}
-                                      className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0"
-                                      title="Edit task"
+                                      className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-800 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                                      title={canEditTask(task) ? 'Edit task' : "You don't have permission to edit this task"}
                                     >
                                       <Pencil className="w-3.5 h-3.5" />
                                     </button>
@@ -4451,7 +4492,7 @@ export default function SprintDetailPage() {
                                   <Select
                                     value={task.status}
                                     onValueChange={(value) => handleTaskStatusChange(task._id, value)}
-                                    disabled={taskStatusUpdating === task._id || task.archived}
+                                    disabled={taskStatusUpdating === task._id || task.archived || !canEditTask(task)}
                                   >
                                     <SelectTrigger className="text-[13px] rounded-lg border-gray-200 dark:border-gray-800">
                                       <SelectValue placeholder="Select status" />
@@ -4825,12 +4866,14 @@ export default function SprintDetailPage() {
                       <div className="flex items-center justify-between pt-4 border-t border-gray-100 dark:border-gray-800">
                         <button
                           type="button"
+                          disabled={!canDeleteTask}
                           onClick={() => {
+                            if (!canDeleteTask) return
                             setTaskToDeleteId(editingTask._id)
                             setShowDeleteTaskConfirm(true)
                           }}
-                          className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-xl transition-colors cursor-pointer"
-                          title="Delete task"
+                          className="p-2 text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-xl transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-rose-500"
+                          title={canDeleteTask ? 'Delete task' : "You don't have permission to delete tasks"}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

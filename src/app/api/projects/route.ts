@@ -10,6 +10,7 @@ import mongoose from 'mongoose'
 import { Permission, ProjectRole } from '@/lib/permissions/permission-definitions'
 import { notificationService } from '@/lib/notification-service'
 import { logActivity } from '@/lib/activity-logger'
+import { DEFAULT_TASK_CATEGORIES } from '@/lib/task-categories'
 
 function buildProjectRoles(teamMembers: unknown, assignedBy: string) {
   const seen = new Set<string>()
@@ -128,14 +129,12 @@ export async function GET(request: NextRequest) {
 
     // Fast-path for dropdowns and pickers: skip aggregations, calculations, and heavy populates
     if (minimal) {
-      let query = Project.find(projectQuery).select('_id name')
+      let query = Project.find(projectQuery).select('_id name settings.kanbanStatuses settings.taskCategories')
       if (!isAll) {
         query = query.skip((page - 1) * limit).limit(limit)
       }
-      const [projects, total] = await Promise.all([
-        query.lean(),
-        Project.countDocuments(projectQuery)
-      ])
+      const projects = await query.lean()
+      const total = isAll ? projects.length : await Project.countDocuments(projectQuery)
 
       return NextResponse.json({
         success: true,
@@ -404,13 +403,7 @@ export async function POST(request: NextRequest) {
           },
           taskCategories: Array.isArray(settings?.taskCategories) && settings.taskCategories.length > 0
             ? settings.taskCategories
-            : [
-                { key: 'dev', title: 'Dev', order: 0 },
-                { key: 'qa', title: 'QA', order: 1 },
-                { key: 'design', title: 'Design', order: 2 },
-                { key: 'client-revisions', title: 'Client Revisions', order: 3 },
-                { key: 'bug-fixing', title: 'Bug Fixing', order: 4 },
-              ]
+            : DEFAULT_TASK_CATEGORIES.map(category => ({ ...category }))
         },
         tags: tags || [],
         customFields: customFields || {},

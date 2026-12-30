@@ -431,7 +431,7 @@ export default function SprintEventsPage() {
           <p className="text-[15px] text-[var(--apple-secondary-label)]">Please log in to access sprint events.</p>
           <Button
             onClick={() => router.push('/login')}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
           >
             Go to Login
           </Button>
@@ -461,7 +461,7 @@ export default function SprintEventsPage() {
             <PermissionGate permission={Permission.SPRINT_EVENT_VIEW_ALL}>
               <Button
                 onClick={() => setShowAddModal(true)}
-                className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
+                className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
               >
                 <Plus className="h-4 w-4 mr-2" strokeWidth={1.5} />
                 Add Event
@@ -694,7 +694,7 @@ export default function SprintEventsPage() {
               <PermissionGate permission={Permission.SPRINT_EVENT_VIEW_ALL}>
                 <Button
                   onClick={() => setShowAddModal(true)}
-                  className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
+                  className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
                 >
                   <Plus className="h-4 w-4 mr-2" strokeWidth={1.5} />
                   Add Event
@@ -709,7 +709,7 @@ export default function SprintEventsPage() {
               <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {paginatedEvents.map((event) => {
                   const style = EVENT_ICONS[event.eventType?.toLowerCase()] ?? defaultEventStyle
-                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator._id)
+                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator?._id)
                   return (
                     <div
                       key={event._id}
@@ -818,7 +818,7 @@ export default function SprintEventsPage() {
               <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] overflow-hidden divide-y divide-[var(--apple-separator)]">
                 {paginatedEvents.map((event) => {
                   const style = EVENT_ICONS[event.eventType?.toLowerCase()] ?? defaultEventStyle
-                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator._id)
+                  const canManage = hasPermission(Permission.SPRINT_EVENT_VIEW_ALL) || (user && user.id === event.facilitator?._id)
                   return (
                     <div
                       key={event._id}

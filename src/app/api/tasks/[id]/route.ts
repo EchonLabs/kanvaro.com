@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { keepDeletedUserId, normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import mongoose from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -41,6 +42,8 @@ const TASK_EDITABLE_FIELDS = [
   // Not stored: the client's last-seen updatedAt, for the concurrent-edit check.
   'expectedVersion'
 ] as const
+import { syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
+import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
 import { DEFAULT_TASK_STATUS_KEYS } from '@/constants/taskStatuses'
 
 const TASK_STATUS_SET = new Set<TaskStatus>(TASK_STATUS_VALUES)
@@ -505,7 +508,7 @@ export async function GET(
     const task = await Task.findOne(taskQuery)
       .populate([
         { path: 'project', select: '_id name' },
-        { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
         { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
         { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
@@ -526,7 +529,7 @@ export async function GET(
         {
           path: 'dependencies',
           select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
-          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId }
         }
       ])
 
@@ -542,11 +545,12 @@ export async function GET(
       organization: organizationId
     })
       .select('_id displayId taskNumber title status priority type project assignedTo dueDate')
-      .populate('assignedTo.user', '_id firstName lastName email avatar')
+      .populate({ path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId })
       .lean()
 
     const taskData = task.toObject()
     taskData.blockingTasks = blockingTasks || []
+    normalizeDeletedUsers(taskData, ['createdBy', 'assignedTo.user'])
 
     return NextResponse.json({
       success: true,
@@ -1194,7 +1198,7 @@ export async function PUT(
     )
       .populate([
         { path: 'project', select: '_id name' },
-        { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+        { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
         { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
         { path: 'subtasks.story', select: '_id title' },
         { path: 'createdBy', select: 'firstName lastName email' },
@@ -1213,7 +1217,7 @@ export async function PUT(
         {
           path: 'dependencies',
           select: '_id displayId taskNumber title status priority type project assignedTo dueDate',
-          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar' }
+          populate: { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId }
         }
       ])
       .lean()
@@ -1247,6 +1251,13 @@ export async function PUT(
     // Cast to LeanTask type for type safety (using unknown first to avoid type errors)
     const task: LeanTask = taskResultTyped as unknown as LeanTask
 
+    // An estimate typed in here makes the task unfinalizable in any open
+    // late-addition poker round, which would otherwise stay open (and keep
+    // inviting its voters) for the rest of the sprint.
+    if (typeof updateData.originalEstimateMinutes === 'number') {
+      await settleLateAdditionRoundsForTasks([taskId], 'Task PUT')
+    }
+
     // Automatically adjust dependent tasks' schedule if blocking task was delayed
     if (scheduleDelayMs > 0) {
       try {
@@ -1258,6 +1269,16 @@ export async function PUT(
       } catch (err) {
         console.error('Failed to auto-adjust dependent tasks schedule:', err)
       }
+    }
+
+    // Sync sprint team if sprint or assignees changed
+    if (
+      task.sprint &&
+      ['sprint', 'assignedTo', 'subtasks'].some((key) => Object.prototype.hasOwnProperty.call(updateData, key))
+    ) {
+      await syncSprintTeamFromTasks([taskId], organizationId).catch(err =>
+        console.error('Failed to sync sprint team from task assignees:', err)
+      )
     }
 
     // Prepare response immediately
@@ -1710,6 +1731,10 @@ export async function DELETE(
       console.error('Failed to auto-close carry-forward items for deleted task:', error)
       warnings.push('Failed to auto-close related carry-forward items')
     }
+
+    // A deleted task can never be finalized, so a late-addition round that
+    // queued it would never finish. Never throws.
+    await settleLateAdditionRoundsForTasks([taskId], 'Task DELETE')
 
     // Invalidate tasks cache for this organization (non-blocking)
     // Don't await to avoid blocking the response

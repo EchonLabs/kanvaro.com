@@ -12,6 +12,7 @@ import { Project } from '@/models/Project'
 import { canViewTask } from '@/lib/tasks/task-access'
 import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
 import { logActivity } from '@/lib/activity-logger'
+import { syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
 
 function scheduleTaskCacheInvalidation(projectIds: string[], organizationId: string) {
   // Best-effort cache invalidation: do not block the API response.
@@ -65,7 +66,7 @@ async function checkBulkUpdates(
     // Looked up by _id: older sprints may have no organization field (see
     // sprints/[id]/complete, which backfills it). Their organisation is then
     // the one their project belongs to.
-    const sprint = await Sprint.findById(id).select('project organization').lean() as any
+    const sprint = await Sprint.findById(id).select('project organization status').lean() as any
     if (!sprint) return 'Sprint not found'
     const inOrganization = sprint.organization
       ? String(sprint.organization) === String(organizationId)
@@ -73,6 +74,9 @@ async function checkBulkUpdates(
     if (!inOrganization) return 'Sprint not found'
     if (projectIds.some((projectId) => projectId !== String(sprint.project))) {
       return 'Tasks can only be moved into a sprint of their own project'
+    }
+    if (field === 'sprint' && (sprint.status === 'completed' || sprint.status === 'cancelled')) {
+      return 'Cannot move tasks to a completed or cancelled sprint'
     }
   }
   return null
@@ -222,6 +226,13 @@ export async function POST(request: NextRequest) {
             )]
           : [])
       ])
+
+      // The moved tasks' assignees join the target sprint's team and stand-ups.
+      if (newSprintId) {
+        await syncSprintTeamFromTasks(validTaskIds, organizationId).catch((err) =>
+          console.error('Failed to sync sprint team after bulk update:', err)
+        )
+      }
 
       // The sprint page used to write these entries through PUT /api/sprints/{id};
       // now that this route moves the tasks, it records the move (best-effort,

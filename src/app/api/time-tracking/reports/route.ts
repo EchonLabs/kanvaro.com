@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Types } from 'mongoose'
 import connectDB from '@/lib/db-config'
 import { authenticateUser } from '@/lib/auth-utils'
 import { Permission } from '@/lib/permissions/permission-definitions'
@@ -83,16 +84,25 @@ export async function GET(request: NextRequest) {
       end.setHours(23, 59, 59, 999)
     }
 
+    // Validate and cast query IDs to ObjectId for aggregate() $match stages.
+    const idParams = { organizationId, projectId, userId, assignedBy, taskId }
+    for (const [name, value] of Object.entries(idParams)) {
+      if (value && !Types.ObjectId.isValid(value)) {
+        return NextResponse.json({ error: `Invalid ${name}` }, { status: 400 })
+      }
+    }
+    const oid = (value: string) => new Types.ObjectId(value)
+
     // Build base query - Reports should show only approved time entries (isApproved = true and isReject = false)
     const baseQuery: any = {
-      organization: organizationId,
+      organization: oid(organizationId),
       startTime: { $gte: start, $lte: end },
       status: 'completed',
       isApproved: true, // Only approved entries
       isReject: { $ne: true } // Exclude rejected entries (isReject should be false or null)
     }
 
-    if (projectId) baseQuery.project = projectId
+    if (projectId) baseQuery.project = oid(projectId)
     const userFilter = await resolveReportUserFilter({
       permissions,
       viewerId,
@@ -102,14 +112,14 @@ export async function GET(request: NextRequest) {
     if (userFilter === 'forbidden') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
-    if (userFilter) baseQuery.user = userFilter
+    // Cast to ObjectId: aggregate() $match does not cast strings.
+    if (typeof userFilter === 'string') baseQuery.user = oid(userFilter)
+    else if (userFilter) baseQuery.user = { $in: userFilter.$in.map(oid) }
     if (assignedBy) {
-      // Only include entries where approvedBy is set to assignedBy (exclude auto-approved)
-      baseQuery.approvedBy = assignedBy
-      // Ensure we exclude entries where approvedBy is null or missing
-      baseQuery["approvedBy"] = { $eq: assignedBy }
+      // Only entries approved by assignedBy (excludes auto-approved).
+      baseQuery.approvedBy = { $eq: oid(assignedBy) }
     }
-    if (taskId) baseQuery.task = taskId
+    if (taskId) baseQuery.task = oid(taskId)
 
     switch (reportType) {
       case 'summary':
@@ -228,12 +238,13 @@ async function getUserReport(query: any, format: string) {
         as: 'user'
       }
     },
-    { $unwind: '$user' },
+    // Keep rows for users that were removed (they get a placeholder name)
+    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
     {
       $project: {
         userId: '$_id',
-        userName: { $concat: ['$user.firstName', ' ', '$user.lastName'] },
-        userEmail: '$user.email',
+        userName: { $ifNull: [{ $concat: ['$user.firstName', ' ', '$user.lastName'] }, 'Deleted user'] },
+        userEmail: { $ifNull: ['$user.email', ''] },
         totalDuration: 1,
         totalCost: 1,
         billableDuration: 1,
@@ -413,13 +424,14 @@ async function getBillableReport(query: any, format: string) {
         as: 'project'
       }
     },
-    { $unwind: '$user' },
+    // Keep rows for users that were removed (they get a placeholder name)
+    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
     { $unwind: '$project' },
     {
       $project: {
         userId: '$_id.user',
-        userName: { $concat: ['$user.firstName', ' ', '$user.lastName'] },
-        userEmail: '$user.email',
+        userName: { $ifNull: [{ $concat: ['$user.firstName', ' ', '$user.lastName'] }, 'Deleted user'] },
+        userEmail: { $ifNull: ['$user.email', ''] },
         projectId: '$_id.project',
         projectName: '$project.name',
         totalDuration: 1,

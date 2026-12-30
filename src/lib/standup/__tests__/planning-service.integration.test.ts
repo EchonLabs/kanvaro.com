@@ -7,6 +7,7 @@
  * and does it refuse when the checklist is red no matter what the client sent.
  */
 import { MemberCapacity } from '@/models/MemberCapacity'
+import { PokerSession } from '@/models/PokerSession'
 import { Sprint } from '@/models/Sprint'
 import { SprintPlanningSession } from '@/models/SprintPlanningSession'
 import { Task } from '@/models/Task'
@@ -227,6 +228,29 @@ describe('completePlanning', () => {
     expect(result.sprint.status).toBe('planned')
     expect(result.sprint.plannedAt).toBeInstanceOf(Date)
     expect(result.sprint.activePlanningSession.toString()).toBe(planning._id.toString())
+  })
+
+  it('abandons a poker round still open, so its voters stop being invited', async () => {
+    const sprint = await readySprint()
+    const planning = await session(sprint)
+    const round = await PokerSession.create({
+      organization,
+      project,
+      sprint: sprint._id,
+      facilitator: user,
+      createdBy: user,
+      participants: [member],
+      queue: [{ task: (await Task.findOne({ sprint: sprint._id }))!._id, status: 'pending' }]
+    })
+
+    await completePlanning({
+      sprintId: sprint._id.toString(),
+      sessionId: planning._id.toString(),
+      userId: user.toString()
+    })
+
+    // Completion froze every estimate, so the round could never finish.
+    expect(((await PokerSession.findById(round._id).lean()) as any).status).toBe('abandoned')
   })
 
   it('DAT-6 — freezes every estimate in the sprint', async () => {

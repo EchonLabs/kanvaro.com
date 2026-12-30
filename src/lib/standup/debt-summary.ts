@@ -13,6 +13,7 @@
  * write-offs or carry-ins; keeping the maintenance half here means the writer
  * does not import the PM-facing actions to get at it.
  */
+import mongoose from 'mongoose'
 import { EstimateDebtLedger } from '@/models/EstimateDebtLedger'
 import { MemberSprintDebtSummary } from '@/models/MemberSprintDebtSummary'
 
@@ -76,7 +77,8 @@ export async function refreshDebtSummary(scope: SummaryScope): Promise<DebtPosit
 export async function rebuildDebtSummaries(
   input: { sprintId?: string } = {}
 ): Promise<{ rebuilt: number }> {
-  const match = input.sprintId ? { sprint: input.sprintId } : {}
+  // aggregate() does not cast strings: a string sprint id would match nothing.
+  const match = input.sprintId ? { sprint: new mongoose.Types.ObjectId(input.sprintId) } : {}
 
   const groups: { _id: { sprint: unknown; member: unknown; project: unknown; organization: unknown } }[] =
     await EstimateDebtLedger.aggregate([

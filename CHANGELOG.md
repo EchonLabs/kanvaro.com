@@ -1,3 +1,169 @@
+# [1.57.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.3...v1.57.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* add aria labels to sidebar toggle ([c8413c6](https://github.com/EchonLabs/kanvaro.com/commit/c8413c66d360ed44a0d0205546c7b966d8a5026d))
+* hide remove photo after removal and enlarge touch targets ([54f63de](https://github.com/EchonLabs/kanvaro.com/commit/54f63de4971d0717ec7e4ff2ff6798a127a87301))
+* improve version label contrast and notification button name ([6578105](https://github.com/EchonLabs/kanvaro.com/commit/6578105efee54e9612c9dc33efdab61bb1ce5709))
+* keep keyboard, filters and load errors working on projects page ([6549f71](https://github.com/EchonLabs/kanvaro.com/commit/6549f714378ed97d5f8153ddafae23ce52197ee9))
+* keep project results on screen while new ones load ([939c226](https://github.com/EchonLabs/kanvaro.com/commit/939c226fef8ec0b0ccc55497bbb5258290ab147f))
+* keep test suite menu actions from opening the suite ([fa540d1](https://github.com/EchonLabs/kanvaro.com/commit/fa540d12677822aa14aa7aeb1e9da4be87767804))
+* label icon buttons and search boxes, darken faint insights text ([fd43a2f](https://github.com/EchonLabs/kanvaro.com/commit/fd43a2f33bbd5d72ba20183470ac61ed6867d4c1))
+* label project values, search and filters for screen readers ([a0c7ff0](https://github.com/EchonLabs/kanvaro.com/commit/a0c7ff0d7aabed1082f24c09aee8eae64e370f09))
+* make profile page accessible and save changes across tabs ([3d65dd4](https://github.com/EchonLabs/kanvaro.com/commit/3d65dd41c18d8b5374440f1d68cfe5e01d24902a))
+* make switch off state visible ([157cec6](https://github.com/EchonLabs/kanvaro.com/commit/157cec6f9ad43e71c3bebe4b2e31fd1c1db25ee0))
+* open the edit form for projects without a total budget ([3ef319d](https://github.com/EchonLabs/kanvaro.com/commit/3ef319dcd3651e519198ef266d3891a4c74d9f51))
+* resolve budget, tab and suite delete blockers on project page ([c5f0874](https://github.com/EchonLabs/kanvaro.com/commit/c5f087487e97e79192971143115cb8a618d15eb3))
+* resolve create and edit project blockers ([29a7021](https://github.com/EchonLabs/kanvaro.com/commit/29a70217eac6e290fb4616914e6987b401806f84))
+* resolve ux issues in the create and edit project wizard ([9a4e4af](https://github.com/EchonLabs/kanvaro.com/commit/9a4e4af93ea1dab758fc69951ef0036f6d8e4c03))
+* resolve ux issues on the project page ([afecdfd](https://github.com/EchonLabs/kanvaro.com/commit/afecdfdcbf7b5be852dae6a11decb48c2496f3e1))
+* show negative amount errors beside the field that caused them ([666c0bb](https://github.com/EchonLabs/kanvaro.com/commit/666c0bb20edd2a920ba9b64da8d724d0acd77d75))
+* stop the false unsaved warning when approval is turned off ([0535a9b](https://github.com/EchonLabs/kanvaro.com/commit/0535a9b555c2ddae297ed17825c7951ad8a10d0b))
+* trap focus and restore it in confirmation modal ([5cc6814](https://github.com/EchonLabs/kanvaro.com/commit/5cc681450ebc653ee0e73ce6f4a6ab030111638b))
+* validate password inline and mark 2FA as coming soon ([2785884](https://github.com/EchonLabs/kanvaro.com/commit/27858848f3433f6d26dac308d6040543942fb1c7))
+
+
+### Features
+
+* share one theme control between header and profile ([8ffa383](https://github.com/EchonLabs/kanvaro.com/commit/8ffa3839ac8452f3d1d42597aba1e03b67344fe6))
+
+## [1.56.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.2...v1.56.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* add shared deleted user helper ([2d4730a](https://github.com/EchonLabs/kanvaro.com/commit/2d4730ab0e9196cf006a016a9ded4d368d0aa2f0))
+* guard deleted creators on backlog, task and story pages ([fc20f77](https://github.com/EchonLabs/kanvaro.com/commit/fc20f7714d8e2bddc14a55df24747fc2b520da84))
+* guard deleted users in sprint events, timers widget and activity log ([3ba2e91](https://github.com/EchonLabs/kanvaro.com/commit/3ba2e914a51bb11af9929bb8ab469d44b177f885))
+* handle deleted project creators and improve user display in project details ([5416618](https://github.com/EchonLabs/kanvaro.com/commit/54166183aa92541484c31349ed3b731e703f3bdc))
+* keep deleted assignees on the full edit page ([30f6afa](https://github.com/EchonLabs/kanvaro.com/commit/30f6afa709fe9a8ec842480b126f54bc679b7085))
+* keep deleted users in team performance and time reports ([1228e78](https://github.com/EchonLabs/kanvaro.com/commit/1228e78f449a48aefe8999910e021a9b4c329f77))
+* keep the stored id for deleted assignees in task apis ([935450c](https://github.com/EchonLabs/kanvaro.com/commit/935450c561eb2677bd0e047d0c7d57a52be98125))
+* return placeholder for deleted creators in task, story and epic apis ([14326da](https://github.com/EchonLabs/kanvaro.com/commit/14326da74f6d63164e61e56c5a36e42c5f9fec2d))
+* return placeholder for deleted facilitators, activity users and timer owners ([b0c45f5](https://github.com/EchonLabs/kanvaro.com/commit/b0c45f55bfd44b30a3a449f82f2e741ae28818c5))
+* show deleted assignees in the task edit modal and keep them out of pickers ([b5b0fbb](https://github.com/EchonLabs/kanvaro.com/commit/b5b0fbb84e305b89a4bfc74f0932a185ec95f93d))
+
+## [1.56.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.1...v1.56.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* add /api auth guard in middleware and route coverage test ([5d6fee6](https://github.com/EchonLabs/kanvaro.com/commit/5d6fee622d993e63e3f13abe6440c4d44d06f21d))
+* load esm sanitize-html in jest and run ci tests with two workers ([bd0dec1](https://github.com/EchonLabs/kanvaro.com/commit/bd0dec123ba373cd32dd1a8e533b59fdf0e4aa04))
+* remove organization edit access from project managers and drop duplicate organization settings page ([16d4eea](https://github.com/EchonLabs/kanvaro.com/commit/16d4eea7bdade5629aafbd4b43053cc22251fc3c))
+* stop returning email secrets from organization settings and setup db test ([a10c1c2](https://github.com/EchonLabs/kanvaro.com/commit/a10c1c2533e37196ae6a18b6895011b0d66d3d42))
+* stop tracking uploaded files in git ([9381a26](https://github.com/EchonLabs/kanvaro.com/commit/9381a2681bdb00fe635468b8bb93baab092ec4af))
+* take organization from the session in template routes ([f4287ad](https://github.com/EchonLabs/kanvaro.com/commit/f4287ad035160114264c05ba656a2daf4a9afcf9))
+
+## [1.56.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.0...v1.56.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **api:** require the right caller on email config, test-email and task-deadlines ([ecf1f8d](https://github.com/EchonLabs/kanvaro.com/commit/ecf1f8d26202f4b5b5031bd68d918593ab0dd504))
+* **auth:** fail fast on missing JWT secrets ([655f227](https://github.com/EchonLabs/kanvaro.com/commit/655f2276c6ac303c5087cb662ea81c4935f78ee9))
+* **debug:** restrict debug routes to admins in development ([dafe6e5](https://github.com/EchonLabs/kanvaro.com/commit/dafe6e5e3d22faafe1aabd2905a6fc95f8dd564a))
+* require sign-in for uploaded files except logos ([ea1fb78](https://github.com/EchonLabs/kanvaro.com/commit/ea1fb78e84f64c0256d4e197a4d8480efbcde14f))
+* **roles:** require user:manage_roles to create/assign roles ([d3e07c1](https://github.com/EchonLabs/kanvaro.com/commit/d3e07c1d2a34adda610751b5797de3be971d2367))
+* **settings:** require admin permissions on email/db/test-connection ([d4c6e43](https://github.com/EchonLabs/kanvaro.com/commit/d4c6e43e24778c18e3a4dbec53b82984110ca45b))
+* **settings:** reuse stored secrets only for the same server ([7f47ba6](https://github.com/EchonLabs/kanvaro.com/commit/7f47ba6aae41cb74b38538d55d5e77f9c2d649db))
+* **setup:** keep setup routes locked when the user count fails ([eca5f13](https://github.com/EchonLabs/kanvaro.com/commit/eca5f133699d629926bba0041f9be3005930848f))
+* **setup:** lock setup routes once setup is complete ([d24b17f](https://github.com/EchonLabs/kanvaro.com/commit/d24b17f42e46dbaf47f52ef5a5246e8b6df308b9))
+* stop exposing org id from setup status ([dcfa903](https://github.com/EchonLabs/kanvaro.com/commit/dcfa903bda9f07d4b247e98fa37de09a593c3421))
+* **time-tracking:** authenticate from session, not query params ([6fccff7](https://github.com/EchonLabs/kanvaro.com/commit/6fccff79e16b3b6fb9f57ea246312365d3612780))
+
+# [1.56.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.4...v1.56.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* allow canEditTask prop on tasks page board wrapper ([62b183a](https://github.com/EchonLabs/kanvaro.com/commit/62b183ae0f19f278a3f938d7fd78a8ae31e3a554))
+* disabled Save and gate Kanban edit by permission ([1d39220](https://github.com/EchonLabs/kanvaro.com/commit/1d3922049dd14e133e1860ed3347dcfcaced4207))
+* gate Edit Task on the project board tab ([61ca400](https://github.com/EchonLabs/kanvaro.com/commit/61ca400a5d193976bb859423b0ad714aff36dc26))
+* include task createdBy in sprint detail response ([854b64c](https://github.com/EchonLabs/kanvaro.com/commit/854b64caa9e4ba0435c06cec937d66b147b306ee))
+* let QA engineers edit tasks in their assigned projects ([7e23b16](https://github.com/EchonLabs/kanvaro.com/commit/7e23b16b26e1e949fe28a96b8b8006a1ab342471))
+* restrict task editing on sprint page to permitted users ([4c9a077](https://github.com/EchonLabs/kanvaro.com/commit/4c9a077edb42f0eee6d8fbd2ee211ff9cbd139be))
+
+
+### Features
+
+* add default categories to projects with none via API ([678054c](https://github.com/EchonLabs/kanvaro.com/commit/678054ce6abf3883a8d8b3d3422a455b674b5ec2))
+* show Add default categories when a project has none ([f7bf188](https://github.com/EchonLabs/kanvaro.com/commit/f7bf18892020dd3fdbdb4834a08099a4c27f1703))
+
+## [1.55.4](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.3...v1.55.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* add clear filters button and improve approval modal accessibility ([0f3b277](https://github.com/EchonLabs/kanvaro.com/commit/0f3b277c9d0c11ea8e84971211bef6cb7318469c))
+* remove filled icon containers from resource allocation header and stat cards ([3fd3aaf](https://github.com/EchonLabs/kanvaro.com/commit/3fd3aaf735dd39d1535090839d490be6042b08ad))
+
+## [1.55.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.2...v1.55.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* cache getUserPermissions per process with write invalidation ([be4a892](https://github.com/EchonLabs/kanvaro.com/commit/be4a8926a0073804ae3a4c45039c3f60472eed7e))
+* cast ids to ObjectId in remaining aggregate $match stages ([613e426](https://github.com/EchonLabs/kanvaro.com/commit/613e4260736a8fe2d017a4635b789f1c0cc9f8b9))
+* cast user and organization IDs to ObjectId in aggregate $match stagesshow real tracked hours ([d7a2a95](https://github.com/EchonLabs/kanvaro.com/commit/d7a2a95e815ab72d7fea4c134949473d32479bab))
+* estimateRevisions from GET /api/tasks list query ([3ab32b3](https://github.com/EchonLabs/kanvaro.com/commit/3ab32b387c8a6f60cb3f52cc007316f732bc3cfc))
+* lean/select permission queries and index project $or lookup fields ([1b13ddf](https://github.com/EchonLabs/kanvaro.com/commit/1b13ddf46d176c7eb996949f8989b5e7c3df58a2))
+* move Swagger CSS to /api-docs and remove dead RootLayout permissions fetch ([8c59107](https://github.com/EchonLabs/kanvaro.com/commit/8c59107a78dd7005170cb8bc14b9cc13e22b2495))
+* persist app shell across navigations to reduce page-switch lag ([62c72b2](https://github.com/EchonLabs/kanvaro.com/commit/62c72b2e43b5df02400dda0cd0165568382b57a2))
+* run independent dashboard queries in parallel ([9c5a222](https://github.com/EchonLabs/kanvaro.com/commit/9c5a22224715483157974a5d9287d2e01ce01262))
+
+## [1.55.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.1...v1.55.2) (2026-12-08)
+
+## [1.55.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.55.0...v1.55.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review comments on sprint sync, bulk task moves, and member picker ([70a2c9c](https://github.com/EchonLabs/kanvaro.com/commit/70a2c9ca856644d15a0f3a672a3f5b0ba67aaaed))
+* align Step 4 Add Team Member picker and button with ProjectTeamTab ([980e50d](https://github.com/EchonLabs/kanvaro.com/commit/980e50d654205b705202b76c044d09f263d53baf))
+* scope sprint team sync and sprint validation to caller organization ([e55d109](https://github.com/EchonLabs/kanvaro.com/commit/e55d109c78adbc87c75a00fc4f20c264f7451999))
+* sync story assignees to sprint and push task IDs on bulk move ([a178203](https://github.com/EchonLabs/kanvaro.com/commit/a17820387bed84c179b947538201bd187f459bb8))
+* sync task assignees to sprint teamMembers and standups ([29d3614](https://github.com/EchonLabs/kanvaro.com/commit/29d3614da2335d394780937e34b8f442f54f3512))
+
+# [1.55.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.2...v1.55.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on validation, counters, and UI ([1ffcb3d](https://github.com/EchonLabs/kanvaro.com/commit/1ffcb3d049d25120d9142c3a878293ab095c1380))
+* improve lesson validation and error handling ([8560605](https://github.com/EchonLabs/kanvaro.com/commit/85606051a0623cc3e5d6ccb1d4717d32e27b9cfc))
+* update root cause to not required ([6d91c26](https://github.com/EchonLabs/kanvaro.com/commit/6d91c260afb63218f244198c6b2ceff26f5b61fd))
+
+
+### Features
+
+* add learnings tab and log lesson modal ([3cc24fd](https://github.com/EchonLabs/kanvaro.com/commit/3cc24fd143760eb28ba47a41e4413ad7e6d2e577))
+* add Lesson model ([6c541c0](https://github.com/EchonLabs/kanvaro.com/commit/6c541c04040a93d5969f304e4fc14dc32748faf7))
+* add lessons API routes ([8dad838](https://github.com/EchonLabs/kanvaro.com/commit/8dad838a1e6f5b0e76d6e8ddeccf8cdae3b8dbef))
+* support independent lesson migration in category deletion modal ([f808fac](https://github.com/EchonLabs/kanvaro.com/commit/f808fac289c8a2226d166cd8158cb63e91903494))
+* update lesson schema, search filters, and category migration handling ([6d97012](https://github.com/EchonLabs/kanvaro.com/commit/6d97012c8323a25e1b3c7dd0f9747a283f2ef5b4))
+
+## [1.54.2](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.1...v1.54.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* close poker rounds when their sprint ends or planning completes ([ff5f079](https://github.com/EchonLabs/kanvaro.com/commit/ff5f079a9f0e37f35c751af81827b1beedffd8fd))
+* merge main and keep task dependency scheduling with poker round cleanup ([10aa22b](https://github.com/EchonLabs/kanvaro.com/commit/10aa22bd3d836c2937396f57a7ac0872142afa59))
+* stop poker invites for rounds that can no longer finish ([327e6bd](https://github.com/EchonLabs/kanvaro.com/commit/327e6bde2a8c85cb490cc1da0e4e36b135b0cb66))
+
+## [1.54.1](https://github.com/EchonLabs/kanvaro.com/compare/v1.54.0...v1.54.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* address PR review feedback on dependency loading and lint cleanups ([88dcb37](https://github.com/EchonLabs/kanvaro.com/commit/88dcb37f07d24d3036a2922c9282d58c93c55747))
+* avoid redundant countDocuments in members route when all=true ([302de16](https://github.com/EchonLabs/kanvaro.com/commit/302de16b990030544157557fb22eb1f71bb70c93))
+* consolidate project fetches on /tasks and optimize minimal query ([d0ad582](https://github.com/EchonLabs/kanvaro.com/commit/d0ad582f58410b9e26737d61a147e70b01ca6f34))
+* optimize list endpoint and fix duplicate fetch on mount ([dfdbf51](https://github.com/EchonLabs/kanvaro.com/commit/dfdbf5115add7632cb74c5f831c70c510e9d4d17))
+* optimize task list query and eliminate redundant mount requests ([8b64a0b](https://github.com/EchonLabs/kanvaro.com/commit/8b64a0b96cdf602c94de5b182a488b8dc49daf81))
+
 # [1.54.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.53.0...v1.54.0) (2026-12-02)
 
 

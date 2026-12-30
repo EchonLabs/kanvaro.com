@@ -12,6 +12,7 @@ import { useNotify } from '@/lib/notify'
 import { useAuthContext } from '@/contexts/AuthContext'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionGate } from '@/lib/permissions/permission-components'
+import LoadDefaultCategoriesButton from '@/components/tasks/LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from '@/components/tasks/TaskCategoryManagerModal'
 import {
   ArrowLeft,
@@ -1070,6 +1071,9 @@ export default function CreateTaskPage() {
                           </div>
                         </SelectContent>
                       </Select>
+                      {!loadingCategories && categories.length === 0 && formData.project && (
+                        <LoadDefaultCategoriesButton projectId={formData.project} onLoaded={setCategories} />
+                      )}
                     </div>
                   </div>
                 )}

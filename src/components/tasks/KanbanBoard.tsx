@@ -123,11 +123,12 @@ export interface KanbanBoardProps {
   onEditTask?: (task: PopulatedTask) => void
   onDeleteTask?: (taskId: string) => void
   onViewTask?: (task: PopulatedTask) => void
+  canEditTask?: (task: PopulatedTask) => boolean
 }
 
 const defaultColumns = DEFAULT_KANBAN_COLUMNS
 
-export default function KanbanBoard({ projectId, filters, onProjectChange, onCreateTask, onEditTask, onDeleteTask, onViewTask }: KanbanBoardProps) {
+export default function KanbanBoard({ projectId, filters, onProjectChange, onCreateTask, onEditTask, onDeleteTask, onViewTask, canEditTask }: KanbanBoardProps) {
   const { error: notifyError } = useNotify()
   const [project, setProject] = useState<Project | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
@@ -649,6 +650,7 @@ export default function KanbanBoard({ projectId, filters, onProjectChange, onCre
                   value={projectSearchQuery}
                   onChange={(e) => setProjectSearchQuery(e.target.value)}
                   placeholder="Search projects"
+                  aria-label="Search projects"
                   className="h-7 text-xs mb-1"
                   onKeyDown={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
@@ -676,6 +678,7 @@ export default function KanbanBoard({ projectId, filters, onProjectChange, onCre
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tasks, IDs..."
+              aria-label="Search tasks"
               className="h-9 pl-9 pr-3 text-sm"
               onKeyDown={(e) => e.stopPropagation()}
             />
@@ -732,6 +735,7 @@ export default function KanbanBoard({ projectId, filters, onProjectChange, onCre
                     value={assigneeFilterQuery}
                     onChange={(e) => setAssigneeFilterQuery(e.target.value)}
                     placeholder="Search..."
+                    aria-label="Search assignees"
                     className="h-7 text-xs"
                     onKeyDown={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.stopPropagation()}
@@ -795,6 +799,7 @@ export default function KanbanBoard({ projectId, filters, onProjectChange, onCre
                    }}
                    onEditTask={onEditTask}
                    onDeleteTask={onDeleteTask}
+                   canEditTask={canEditTask}
                    canDragTask={(task) => {
                      // Allow dragging if task is not in backlog, or if it is in backlog but assigned to a sprint
                      return task.status !== 'backlog' || !!task.sprint

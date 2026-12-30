@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -59,6 +59,7 @@ export default function TestSuiteTree({
   const [expandedSuites, setExpandedSuites] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
+  const pendingDelete = useRef<TestSuite | null>(null)
 
   useEffect(() => {
     setCurrentPage(1)
@@ -131,8 +132,13 @@ export default function TestSuiteTree({
     onSuiteEdit?.(suite)
   }
 
-  const handleDeleteSuite = (suiteId: string, suiteName: string) => {
-    onSuiteDelete?.(suiteId, suiteName)
+  // The closing menu takes focus back to its button. Ask to delete only after that,
+  // or the confirm dialog cannot keep focus and has nowhere to return it.
+  const handleMenuClosed = () => {
+    const suite = pendingDelete.current
+    if (!suite) return
+    pendingDelete.current = null
+    setTimeout(() => onSuiteDelete?.(suite._id, suite.name), 0)
   }
 
   const totalPages = Math.ceil(suites.length / ROOT_SUITES_PER_PAGE)
@@ -207,12 +213,14 @@ export default function TestSuiteTree({
                 variant="ghost"
                 size="sm"
                 className="h-6 w-6 p-0"
+                aria-label={`Actions for ${suite.name}`}
                 onClick={(e) => e.stopPropagation()}
               >
                 <MoreHorizontal className="h-3 w-3" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            {/* The menu is a child of the row in React, so its clicks would open the suite too */}
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} onCloseAutoFocus={handleMenuClosed}>
               {onSuiteCreate && (
                 <DropdownMenuItem onClick={() => handleCreateSuite(suite._id)}>
                   <Plus className="h-3 w-3 mr-2" />
@@ -230,7 +238,7 @@ export default function TestSuiteTree({
                 Edit Suite
               </DropdownMenuItem>
               <DropdownMenuItem
-                onClick={() => handleDeleteSuite(suite._id, suite.name)}
+                onClick={() => { pendingDelete.current = suite }}
                 className="text-destructive"
               >
                 <Trash2 className="h-3 w-3 mr-2" />

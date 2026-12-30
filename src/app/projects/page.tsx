@@ -2,6 +2,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { MainLayout } from '@/components/layout/MainLayout'
 import { Button } from '@/components/ui/Button'
@@ -28,7 +29,6 @@ import {
   MoreHorizontal,
   Calendar,
   Users,
-  DollarSign,
   Settings,
   Edit,
   Trash2,
@@ -39,6 +39,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckSquare,
+  AlertTriangle,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -100,20 +101,28 @@ const PROJECT_PALETTE = [
 ]
 
 const STATUS_CONFIG: Record<string, { bg: string; text: string; dot: string; border: string }> = {
-  draft:     { bg: 'bg-orange-50 dark:bg-orange-950/30',   text: 'text-orange-600 dark:text-orange-400',   dot: 'bg-orange-500',   border: 'border-orange-200 dark:border-orange-800' },
-  planning:  { bg: 'bg-blue-50 dark:bg-blue-950/30',       text: 'text-blue-600 dark:text-blue-400',       dot: 'bg-blue-500',     border: 'border-blue-200 dark:border-blue-800' },
-  active:    { bg: 'bg-emerald-50 dark:bg-emerald-950/30', text: 'text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500',  border: 'border-emerald-200 dark:border-emerald-800' },
-  on_hold:   { bg: 'bg-amber-50 dark:bg-amber-950/30',     text: 'text-amber-600 dark:text-amber-400',     dot: 'bg-amber-500',    border: 'border-amber-200 dark:border-amber-800' },
-  completed: { bg: 'bg-gray-50 dark:bg-gray-900/40',       text: 'text-gray-500 dark:text-gray-400',       dot: 'bg-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
-  cancelled: { bg: 'bg-red-50 dark:bg-red-950/30',         text: 'text-red-600 dark:text-red-400',         dot: 'bg-red-500',      border: 'border-red-200 dark:border-red-800' },
+  draft:     { bg: 'bg-orange-50 dark:bg-orange-950/30',   text: 'text-orange-700 dark:text-orange-400',   dot: 'bg-orange-500',   border: 'border-orange-200 dark:border-orange-800' },
+  planning:  { bg: 'bg-blue-50 dark:bg-blue-950/30',       text: 'text-blue-700 dark:text-blue-400',       dot: 'bg-blue-500',     border: 'border-blue-200 dark:border-blue-800' },
+  active:    { bg: 'bg-emerald-50 dark:bg-emerald-950/30', text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500',  border: 'border-emerald-200 dark:border-emerald-800' },
+  on_hold:   { bg: 'bg-amber-50 dark:bg-amber-950/30',     text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    border: 'border-amber-200 dark:border-amber-800' },
+  completed: { bg: 'bg-gray-50 dark:bg-gray-900/40',       text: 'text-gray-600 dark:text-gray-400',       dot: 'bg-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
+  cancelled: { bg: 'bg-red-50 dark:bg-red-950/30',         text: 'text-red-700 dark:text-red-400',         dot: 'bg-red-500',      border: 'border-red-200 dark:border-red-800' },
 }
 
 const PRIORITY_CONFIG: Record<string, { bg: string; text: string; border: string }> = {
-  low:      { bg: 'bg-gray-50 dark:bg-gray-900/40',      text: 'text-gray-500 dark:text-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
-  medium:   { bg: 'bg-blue-50 dark:bg-blue-950/30',      text: 'text-blue-600 dark:text-blue-400',     border: 'border-blue-200 dark:border-blue-800' },
-  high:     { bg: 'bg-orange-50 dark:bg-orange-950/30',  text: 'text-orange-600 dark:text-orange-400', border: 'border-orange-200 dark:border-orange-800' },
-  critical: { bg: 'bg-red-50 dark:bg-red-950/30',        text: 'text-red-600 dark:text-red-400',       border: 'border-red-200 dark:border-red-800' },
+  low:      { bg: 'bg-gray-50 dark:bg-gray-900/40',      text: 'text-gray-600 dark:text-gray-400',     border: 'border-gray-200 dark:border-gray-700' },
+  medium:   { bg: 'bg-blue-50 dark:bg-blue-950/30',      text: 'text-blue-700 dark:text-blue-400',     border: 'border-blue-200 dark:border-blue-800' },
+  high:     { bg: 'bg-orange-50 dark:bg-orange-950/30',  text: 'text-orange-700 dark:text-orange-400', border: 'border-orange-200 dark:border-orange-800' },
+  critical: { bg: 'bg-red-50 dark:bg-red-950/30',        text: 'text-red-700 dark:text-red-400',       border: 'border-red-200 dark:border-red-800' },
 }
+
+// The name link's ::after covers the whole card or row, so it stays clickable
+// without wrapping the options menu in a second interactive element.
+const STRETCHED_LINK =
+  'focus-visible:outline-none after:absolute after:inset-0 after:z-[1] after:content-[\'\'] ' +
+  'focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[var(--apple-system-blue)]'
+
+const memberLabel = (count: number) => (count === 1 ? 'member' : 'members')
 
 // ─── Atoms ────────────────────────────────────────────────────────────────────
 
@@ -189,15 +198,17 @@ function GradientProgress({
   value,
   gradient,
   glow,
+  barClassName,
 }: {
   value: number
   gradient: string
   glow: string
+  barClassName?: string
 }) {
   const pct = Math.min(Math.max(value, 0), 100)
   return (
-    <div className="flex items-center gap-2 w-full">
-      <div className="relative flex-1 h-[6px] rounded-full bg-[var(--apple-tertiary-fill)] overflow-hidden">
+    <div className="flex items-center justify-end gap-2 w-full">
+      <div className={cn('relative flex-1 h-[6px] rounded-full bg-[var(--apple-tertiary-fill)] overflow-hidden', barClassName)}>
         <div
           className="absolute inset-y-0 left-0 rounded-full overflow-hidden progress-bar-animated"
           style={{
@@ -211,7 +222,7 @@ function GradientProgress({
         </div>
       </div>
       <span className="text-xs font-apple-mono font-semibold text-[var(--apple-secondary-label)] w-9 text-right flex-shrink-0 tabular-nums">
-        {pct}%
+        {pct}%<span className="sr-only"> complete</span>
       </span>
     </div>
   )
@@ -313,6 +324,27 @@ function EmptyState({
   )
 }
 
+// ─── Load Error ───────────────────────────────────────────────────────────────
+
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center justify-center py-24 gap-5 text-center">
+      <AlertTriangle aria-hidden className="h-10 w-10 text-[var(--apple-system-red)]" />
+      <div className="space-y-1.5">
+        <p className="text-[17px] font-semibold text-[var(--apple-label)]">
+          Couldn&apos;t load projects
+        </p>
+        <p className="text-[15px] text-[var(--apple-secondary-label)] max-w-[320px]">
+          Something went wrong on the way. Check your connection and try again.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onRetry} className="apple-transition">
+        Try again
+      </Button>
+    </div>
+  )
+}
+
 // ─── Context Menu ─────────────────────────────────────────────────────────────
 
 function ProjectContextMenu({
@@ -332,7 +364,7 @@ function ProjectContextMenu({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 w-7 p-0 flex-shrink-0 text-[var(--apple-tertiary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
+          className="relative z-[2] h-7 w-7 p-0 flex-shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)] hover:bg-[var(--apple-tertiary-fill)] apple-transition"
           onClick={(e) => e.stopPropagation()}
         >
           <MoreHorizontal className="h-4 w-4" />
@@ -416,17 +448,12 @@ function ProjectGridCard({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onNavigate(`/projects/${project._id}`)}
-      onKeyDown={(e) => e.key === 'Enter' && onNavigate(`/projects/${project._id}`)}
       className={cn(
-        'card-fade-in group rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card',
+        'card-fade-in group relative rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card',
         'shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none',
-        'apple-transition cursor-pointer overflow-hidden flex flex-col',
+        'apple-transition overflow-hidden flex flex-col',
         'hover:shadow-[0_8px_28px_rgba(0,0,0,0.11)] dark:hover:shadow-[0_8px_28px_rgba(0,0,0,0.40)]',
         'hover:-translate-y-0.5',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--apple-system-blue)] focus-visible:ring-offset-2',
       )}
     >
       {/* Gradient accent bar */}
@@ -437,24 +464,19 @@ function ProjectGridCard({
         <div className="flex items-start gap-3">
           <ProjectAvatar name={project.name} gradient={palette.gradient} size="md" />
           <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <h3
-                className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
+                className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition line-clamp-2 break-words"
                 title={project.name}
               >
-                {project.name}
+                <Link
+                  href={`/projects/${project._id}`}
+                  className={cn(STRETCHED_LINK, 'after:rounded-[var(--apple-radius-lg)]')}
+                >
+                  {project.name}
+                </Link>
               </h3>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                {typeof project.projectNumber !== 'undefined' && (
-                  <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)]">
-                    #{project.projectNumber}
-                  </span>
-                )}
-                {project.isDraft && (
-                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)] font-medium">
-                    Draft
-                  </span>
-                )}
+              <div className="-mt-1 flex-shrink-0">
                 <ProjectContextMenu
                   project={project}
                   isAdmin={isAdmin}
@@ -463,9 +485,19 @@ function ProjectGridCard({
                 />
               </div>
             </div>
-            <div className="flex flex-wrap gap-1.5 mt-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               <StatusBadge status={project.status} />
               <PriorityBadge priority={project.priority} />
+              {typeof project.projectNumber !== 'undefined' && (
+                <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)]">
+                  #{project.projectNumber}
+                </span>
+              )}
+              {project.isDraft && (
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--apple-tertiary-fill)] text-[var(--apple-secondary-label)] font-medium">
+                  Draft
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -481,22 +513,26 @@ function ProjectGridCard({
               <span className="font-apple-mono tabular-nums">
                 {project.progress.tasksCompleted}/{project.progress.totalTasks}
               </span>
+              {' '}tasks
             </span>
           )}
           <span className="flex items-center gap-1">
             <Users className="h-3 w-3 flex-shrink-0" />
             <span className="font-apple-mono tabular-nums">{project.teamMembers.length}</span>
+            {' '}{memberLabel(project.teamMembers.length)}
           </span>
           {project.budget && (
-            <span className="flex items-center gap-0.5 font-apple-mono tabular-nums">
-              <DollarSign className="h-3 w-3 flex-shrink-0" />
-              {formatCurrency(project.budget.total, project.budget.currency || orgCurrency)}
+            <span className="flex items-center gap-1">
+              Budget{' '}
+              <span className="font-apple-mono tabular-nums">
+                {formatCurrency(project.budget.total, project.budget.currency || orgCurrency)}
+              </span>
             </span>
           )}
           {project.endDate && (
-            <span className="flex items-center gap-1 ml-auto text-[var(--apple-tertiary-label)] flex-shrink-0">
+            <span className="flex items-center gap-1 ml-auto text-[var(--apple-secondary-label)] flex-shrink-0">
               <Calendar className="h-3 w-3 flex-shrink-0" />
-              <span className="whitespace-nowrap">{formatDate(project.endDate)}</span>
+              <span className="whitespace-nowrap">Ends {formatDate(project.endDate)}</span>
             </span>
           )}
         </div>
@@ -507,14 +543,15 @@ function ProjectGridCard({
 
 // ─── List Header + Row ────────────────────────────────────────────────────────
 //
-// Both use the same 7-column grid template so every data cell sits directly
-// below its heading with zero extra layout work:
+// Header and rows are separate grids, so every column but the name has a fixed
+// width to keep them aligned. The name takes all the remaining space; the
+// progress bar only appears where there is room to spare for it (xl).
 //
-//   40px   |  1fr        |  160px    |  auto   |  auto    |  auto  |  32px
-//   avatar |  name       |  progress |  status |  priority|  team  |  menu
+//   40px   |  name  |  progress   |  status | priority | team | menu
 //
-
-const LIST_COLS = 'grid-cols-[auto_1fr_3fr_1fr_1fr_auto_32px]'
+const LIST_COLS =
+  'grid-cols-[40px_minmax(0,1fr)_40px_104px_72px_44px_32px] ' +
+  'xl:grid-cols-[40px_minmax(0,1fr)_220px_104px_72px_44px_32px]'
 
 function ListHeader() {
   return (
@@ -528,11 +565,14 @@ function ListHeader() {
     >
       {/* spacer — avatar column */}
       <div />
-      <span className="apple-section-label">Project</span>
-      <span className="apple-section-label">Progress</span>
-      <span className="apple-section-label">Status</span>
-      <span className="apple-section-label">Priority</span>
-      <span className="apple-section-label">Team</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Project</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">
+        <span className="xl:hidden">Done</span>
+        <span className="hidden xl:inline">Progress</span>
+      </span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Status</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Priority</span>
+      <span className="apple-section-label !text-[var(--apple-secondary-label)]">Team</span>
       {/* spacer — menu column */}
       <div />
     </div>
@@ -557,16 +597,12 @@ function ProjectListRow({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onNavigate(`/projects/${project._id}`)}
-      onKeyDown={(e) => e.key === 'Enter' && onNavigate(`/projects/${project._id}`)}
       className={cn(
-        'group grid gap-x-4 items-center px-5 py-3.5',
+        'group relative grid gap-x-4 items-center px-5 py-3.5',
         'border-b border-[var(--apple-separator)] last:border-0',
-        'cursor-pointer apple-transition',
+        'apple-transition',
         'hover:bg-[var(--apple-quaternary-fill)]',
-        'focus-visible:outline-none focus-visible:bg-[var(--apple-quaternary-fill)]',
+        'focus-within:bg-[var(--apple-quaternary-fill)]',
         LIST_COLS,
       )}
     >
@@ -577,13 +613,15 @@ function ProjectListRow({
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span
-            className="text-[15px] font-semibold text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition truncate"
+            className="text-[15px] font-semibold leading-tight text-[var(--apple-label)] group-hover:text-[var(--apple-system-blue)] apple-transition line-clamp-2 break-words"
             title={project.name}
           >
-            {project.name}
+            <Link href={`/projects/${project._id}`} className={STRETCHED_LINK}>
+              {project.name}
+            </Link>
           </span>
           {typeof project.projectNumber !== 'undefined' && (
-            <span className="text-[11px] font-apple-mono text-[var(--apple-tertiary-label)] flex-shrink-0">
+            <span className="text-[11px] font-apple-mono text-[var(--apple-secondary-label)] flex-shrink-0">
               #{project.projectNumber}
             </span>
           )}
@@ -596,7 +634,7 @@ function ProjectListRow({
       </div>
 
       {/* 3 — Progress */}
-      <GradientProgress value={pct} gradient={palette.gradient} glow={palette.glow} />
+      <GradientProgress value={pct} gradient={palette.gradient} glow={palette.glow} barClassName="hidden xl:block" />
 
       {/* 4 — Status */}
       <div className="flex-shrink-0">
@@ -612,6 +650,7 @@ function ProjectListRow({
       <div className="flex items-center gap-1 text-[13px] text-[var(--apple-secondary-label)] flex-shrink-0">
         <Users className="h-3.5 w-3.5 flex-shrink-0" />
         <span className="font-apple-mono tabular-nums">{project.teamMembers.length}</span>
+        <span className="sr-only"> {memberLabel(project.teamMembers.length)}</span>
       </div>
 
       {/* 7 — Context menu */}
@@ -656,6 +695,13 @@ export default function ProjectsPage() {
   const [totalCount, setTotalCount] = useState(0)
   const [isInitialLoad, setIsInitialLoad] = useState(true)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const [loadError, setLoadError] = useState(false)
+  // The query behind the list on screen, so a failed refresh of it can keep it.
+  const shownQueryRef = useRef<string | null>(null)
+  // Whether the list on screen was filtered, which can lag behind the controls.
+  const [resultsFiltered, setResultsFiltered] = useState(false)
+  // Responses can arrive out of order; only the newest request may update the page.
+  const latestRequestRef = useRef(0)
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -684,14 +730,21 @@ export default function ProjectsPage() {
   }, [debouncedSearchQuery, statusFilter, priorityFilter, currentPage, pageSize])
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300)
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery)
+      setCurrentPage(1)
+    }, 300)
     return () => clearTimeout(timer)
   }, [searchQuery])
 
+  // The listeners below outlive the render that added them, so they call through
+  // a ref to get the current search, filters and page.
+  const fetchProjectsRef = useRef<() => void>(() => {})
+
   useEffect(() => {
-    const handleFocus = () => { if (!loading) fetchProjects() }
+    const handleFocus = () => { if (!loading) fetchProjectsRef.current() }
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && !loading) fetchProjects()
+      if (document.visibilityState === 'visible' && !loading) fetchProjectsRef.current()
     }
     window.addEventListener('focus', handleFocus)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -712,35 +765,56 @@ export default function ProjectsPage() {
     return () => window.removeEventListener('resize', syncViewMode)
   }, [])
 
+  const showLoadFailure = (query: string, message: string) => {
+    if (query === shownQueryRef.current) {
+      notifyError({ title: 'Error', message })
+      return
+    }
+    // What is on screen answers a different query (or nothing was ever loaded),
+    // so replace it with the error rather than an empty or outdated list.
+    shownQueryRef.current = null
+    setProjects([])
+    setTotalCount(0)
+    setLoadError(true)
+  }
+
   const fetchProjects = async () => {
+    const requestId = ++latestRequestRef.current
+    let query = ''
+    const params = new URLSearchParams()
     try {
       if (isInitialLoad) setLoading(true)
       else setSearching(true)
-      const params = new URLSearchParams()
       if (debouncedSearchQuery) params.set('search', debouncedSearchQuery)
       if (statusFilter !== 'all') params.set('status', statusFilter)
       if (priorityFilter !== 'all') params.set('priority', priorityFilter)
       params.set('page', currentPage.toString())
       params.set('limit', pageSize.toString())
-      const response = await fetch(`/api/projects?${params.toString()}`)
+      query = params.toString()
+      const response = await fetch(`/api/projects?${query}`)
       const data = await response.json()
+      if (requestId !== latestRequestRef.current) return
       if (data.success) {
+        setResultsFiltered(['search', 'status', 'priority'].some((key) => params.has(key)))
         setProjects(data.data)
         setTotalCount(data.pagination?.total || data.data.length)
+        shownQueryRef.current = query
+        setLoadError(false)
       } else {
-        notifyError({ title: 'Error', message: data.error || 'Failed to fetch projects' })
+        showLoadFailure(query, data.error || 'Failed to fetch projects')
       }
     } catch {
-      notifyError({ title: 'Error', message: 'Failed to fetch projects' })
+      if (requestId === latestRequestRef.current) showLoadFailure(query, 'Failed to fetch projects')
     } finally {
-      if (isInitialLoad) {
+      if (requestId === latestRequestRef.current) {
         setLoading(false)
         setIsInitialLoad(false)
-      } else {
         setSearching(false)
       }
     }
   }
+
+  fetchProjectsRef.current = fetchProjects
 
   const handleDeleteClick = (projectId: string) => {
     setProjectToDelete(projectId)
@@ -843,13 +917,13 @@ export default function ProjectsPage() {
                 <h1 className="text-[28px] sm:text-[30px] font-bold tracking-tight leading-tight text-[var(--apple-label)]">
                   Projects
                 </h1>
-                <p className="text-[15px] text-[var(--apple-secondary-label)] mt-0.5">
+                <p role="status" className="text-[15px] text-[var(--apple-secondary-label)] mt-0.5">
                   {searching ? (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--apple-system-blue)] animate-pulse" />
                       Searching...
                     </span>
-                  ) : totalCount > 0 ? (
+                  ) : totalCount > 0 || (hasFilters && !loadError) ? (
                     `${totalCount} project${totalCount !== 1 ? 's' : ''}`
                   ) : (
                     'Manage and track your projects'
@@ -873,8 +947,12 @@ export default function ProjectsPage() {
           <div className="flex flex-col sm:flex-row gap-2.5">
             {/* Search */}
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-tertiary-label)] pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--apple-secondary-label)] pointer-events-none" />
+              <label htmlFor="project-search" className="sr-only">
+                Search projects
+              </label>
               <input
+                id="project-search"
                 ref={searchInputRef}
                 placeholder="Search projects..."
                 value={searchQuery}
@@ -882,7 +960,7 @@ export default function ProjectsPage() {
                 className={cn(
                   'w-full pl-9 pr-4 h-10 rounded-[var(--apple-radius-md)]',
                   'bg-[var(--apple-tertiary-fill)] border border-transparent',
-                  'text-[15px] text-[var(--apple-label)] placeholder:text-[var(--apple-tertiary-label)]',
+                  'text-[15px] text-[var(--apple-label)] placeholder:text-[var(--apple-secondary-label)]',
                   'focus:outline-none focus:ring-2 focus:ring-[var(--apple-system-blue)] focus:ring-offset-0 focus:border-transparent',
                   'apple-transition',
                 )}
@@ -897,7 +975,7 @@ export default function ProjectsPage() {
                 setCurrentPage(1)
               }}
             >
-              <SelectTrigger className="w-full sm:w-[140px] h-10 text-sm">
+              <SelectTrigger aria-label="Filter by status" className="w-full sm:w-[140px] h-10 text-sm">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -919,7 +997,7 @@ export default function ProjectsPage() {
                 setCurrentPage(1)
               }}
             >
-              <SelectTrigger className="w-full sm:w-[140px] h-10 text-sm">
+              <SelectTrigger aria-label="Filter by priority" className="w-full sm:w-[140px] h-10 text-sm">
                 <SelectValue placeholder="Priority" />
               </SelectTrigger>
               <SelectContent>
@@ -939,7 +1017,7 @@ export default function ProjectsPage() {
                   'flex items-center justify-center h-10 w-10 apple-transition',
                   viewMode === 'grid'
                     ? 'bg-card text-[var(--apple-label)] shadow-sm'
-                    : 'text-[var(--apple-tertiary-label)] hover:text-[var(--apple-secondary-label)]',
+                    : 'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)]',
                 )}
                 aria-label="Grid view"
                 aria-pressed={viewMode === 'grid'}
@@ -952,7 +1030,7 @@ export default function ProjectsPage() {
                   'flex items-center justify-center h-10 w-10 apple-transition',
                   viewMode === 'list'
                     ? 'bg-card text-[var(--apple-label)] shadow-sm'
-                    : 'text-[var(--apple-tertiary-label)] hover:text-[var(--apple-secondary-label)]',
+                    : 'text-[var(--apple-secondary-label)] hover:text-[var(--apple-label)]',
                 )}
                 aria-label="List view"
                 aria-pressed={viewMode === 'list'}
@@ -963,8 +1041,8 @@ export default function ProjectsPage() {
           </div>
 
           {/* ─── Content ─────────────────────────────────────────────────── */}
-          {searching ? (
-            /* Searching skeleton */
+          {searching && loadError ? (
+            /* Retrying: there is nothing to keep on screen */
             viewMode === 'grid' ? (
               <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -979,43 +1057,53 @@ export default function ProjectsPage() {
                 ))}
               </div>
             )
-          ) : projects.length === 0 ? (
-            <EmptyState
-              hasFilters={hasFilters}
-              onClearFilters={clearFilters}
-              onCreateProject={() => router.push('/projects/create')}
-            />
-          ) : viewMode === 'grid' ? (
-            /* ─── Grid View ─── */
-            <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.map((project, i) => (
-                <ProjectGridCard
-                  key={project._id}
-                  project={project}
-                  index={i}
-                  isAdmin={isAdmin}
-                  onDelete={handleDeleteClick}
-                  onNavigate={navigate}
-                  formatDate={formatDate}
-                  formatCurrency={formatCurrency}
-                  orgCurrency={orgCurrency}
-                />
-              ))}
-            </div>
+          ) : loadError ? (
+            <LoadError onRetry={fetchProjects} />
           ) : (
-            /* ─── List View ─── */
-            <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none">
-              <ListHeader />
-              {projects.map((project, i) => (
-                <ProjectListRow
-                  key={project._id}
-                  project={project}
-                  index={i}
-                  isAdmin={isAdmin}
-                  onDelete={handleDeleteClick}
-                  onNavigate={navigate}
+            /* Stale results stay, dimmed after a short delay so quick loads don't flicker */
+            <div
+              aria-busy={searching}
+              className={cn('transition-opacity', searching && 'opacity-60 delay-150')}
+            >
+              {projects.length === 0 ? (
+                <EmptyState
+                  hasFilters={resultsFiltered}
+                  onClearFilters={clearFilters}
+                  onCreateProject={() => router.push('/projects/create')}
                 />
-              ))}
+              ) : viewMode === 'grid' ? (
+                /* ─── Grid View ─── */
+                <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {projects.map((project, i) => (
+                    <ProjectGridCard
+                      key={project._id}
+                      project={project}
+                      index={i}
+                      isAdmin={isAdmin}
+                      onDelete={handleDeleteClick}
+                      onNavigate={navigate}
+                      formatDate={formatDate}
+                      formatCurrency={formatCurrency}
+                      orgCurrency={orgCurrency}
+                    />
+                  ))}
+                </div>
+              ) : (
+                /* ─── List View ─── */
+                <div className="rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none">
+                  <ListHeader />
+                  {projects.map((project, i) => (
+                    <ProjectListRow
+                      key={project._id}
+                      project={project}
+                      index={i}
+                      isAdmin={isAdmin}
+                      onDelete={handleDeleteClick}
+                      onNavigate={navigate}
+                    />
+                  ))}
+            </div>
+          )}
             </div>
           )}
 
@@ -1031,7 +1119,7 @@ export default function ProjectsPage() {
                     setCurrentPage(1)
                   }}
                 >
-                  <SelectTrigger className="w-16 h-7 text-xs">
+                  <SelectTrigger aria-label="Projects per page" className="w-16 h-7 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1041,7 +1129,7 @@ export default function ProjectsPage() {
                     <SelectItem value="100">100</SelectItem>
                   </SelectContent>
                 </Select>
-                <span className="text-[var(--apple-tertiary-label)] tabular-nums font-apple-mono text-xs">
+                <span className="text-[var(--apple-secondary-label)] tabular-nums font-apple-mono text-xs">
                   {totalCount === 0
                     ? '0'
                     : `${((currentPage - 1) * pageSize) + 1}–${Math.min(currentPage * pageSize, totalCount)}`}{' '}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { keepDeletedUserId, normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import mongoose from 'mongoose'
 import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
@@ -571,12 +572,11 @@ export async function GET(request: NextRequest) {
     // Use minimal population for story detail view to improve performance
     const populatePaths = minimal ? [] : [
       { path: 'project', select: '_id name' },
-      { path: 'assignedTo.user', select: '_id firstName lastName email avatar' },
+      { path: 'assignedTo.user', select: '_id firstName lastName email avatar', transform: keepDeletedUserId },
       { path: 'subtasks.assignedTo', select: '_id firstName lastName email avatar' },
       { path: 'subtasks.story', select: '_id title' },
       { path: 'createdBy', select: 'firstName lastName email' },
-      { path: 'movedFromSprint', select: '_id name' },
-      { path: 'dependencies', select: '_id displayId taskNumber title status' }
+      { path: 'movedFromSprint', select: '_id name' }
     ];
 
     // F22: tasks of soft-deleted projects stay stored but are not listed.
@@ -593,6 +593,7 @@ export async function GET(request: NextRequest) {
     try {
       [items, total] = await Promise.all([
         Task.find(taskQueryFilters)
+          .select('-comments -estimateRevisions')
           .populate(populatePaths)
           .sort(sort)
           .skip((page - 1) * PAGE_SIZE)
@@ -614,6 +615,8 @@ export async function GET(request: NextRequest) {
     console.log('[Tasks GET] Filtering results');
     // Exclude tasks whose project no longer exists (or is outside scope)
     const filteredItems = items.filter((t: any) => !!t.project)
+    // Creators/assignees may have been removed: never return a null user
+    normalizeDeletedUsers(filteredItems, ['createdBy', 'assignedTo.user'])
     console.log(`[Tasks GET] Filtered ${items.length - filteredItems.length} items without projects`);
 
     const totalTime = Date.now() - startTime;

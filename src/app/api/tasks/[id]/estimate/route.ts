@@ -28,6 +28,7 @@ import { recordAudit } from '@/lib/standup/audit'
 import { StandupError, toErrorResponse } from '@/lib/standup/errors'
 import { deriveEstimateMinutes, type EstimateUnit } from '@/lib/standup/estimates'
 import { assertLateAdditionReason, isPastPlanning } from '@/lib/standup/late-addition'
+import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface EstimateBody {
@@ -134,6 +135,11 @@ export async function POST(
       },
       context: isLateAddition ? { lateAddition: true, reason: body.reason } : undefined
     })
+
+    // Finalize refuses a late-addition task that is no longer unestimated, so
+    // a round that queued this one could never finish and would keep inviting
+    // its voters. Take the task out of it (closing it if nothing is left).
+    if (isLateAddition) await settleLateAdditionRoundsForTasks([params.id], 'Task Estimate')
 
     return NextResponse.json({
       success: true,

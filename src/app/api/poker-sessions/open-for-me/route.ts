@@ -15,10 +15,12 @@ import connectDB from '@/lib/db-config'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { toErrorResponse } from '@/lib/standup/errors'
+import { isPokerRoundLive, lateAdditionRoundHasWork } from '@/lib/standup/poker-closure'
 import { ok } from '@/lib/standup/route-helpers'
 import { PokerSession } from '@/models/PokerSession'
 import { Project } from '@/models/Project'
 import { Sprint } from '@/models/Sprint'
+import { Task } from '@/models/Task'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,11 +42,40 @@ export async function GET() {
       facilitator: { $ne: userId }
     })
       .sort({ createdAt: -1 })
-      .select('sprint project createdAt lateAdditionReason')
+      .select('sprint project createdAt lateAdditionReason queue.task queue.status')
       .lean()
+
+    const sprints = (await Sprint.find({
+      _id: { $in: (sessions as any[]).map((session) => session.sprint) }
+    })
+      .select('name status')
+      .lean()) as any[]
+    const sprintById = new Map(sprints.map((sprint) => [sprint._id.toString(), sprint]))
+
+    // A late-addition round whose remaining tasks were all estimated by hand
+    // or deleted since it opened can never finish either: finalize refuses
+    // them. Rounds left like that before the write side closed them are still
+    // open in the database.
+    const lateTaskIds = (sessions as any[])
+      .filter((session) => session.lateAdditionReason)
+      .flatMap((session) => (session.queue ?? []).map((entry: any) => entry.task))
+    const lateTasks = lateTaskIds.length
+      ? ((await Task.find({ _id: { $in: lateTaskIds } })
+          .select('originalEstimateMinutes estimatedHours estimateLockedAt')
+          .lean()) as any[])
+      : []
+    const lateTaskById = new Map(lateTasks.map((task) => [task._id.toString(), task]))
 
     const visible: any[] = []
     for (const session of sessions as any[]) {
+      // A round left open on a sprint that was deleted, finished, or planned
+      // since can never be voted to the end, so it is not an invitation.
+      const sprint = sprintById.get(session.sprint?.toString())
+      if (!isPokerRoundLive(sprint?.status, !!session.lateAdditionReason)) continue
+      if (session.lateAdditionReason && !lateAdditionRoundHasWork(session.queue, lateTaskById)) {
+        continue
+      }
+
       // Same gate as reading the session itself (SPRINT_VIEW on its project).
       const allowed = await PermissionService.hasPermission(
         userId,
@@ -54,16 +85,11 @@ export async function GET() {
       if (allowed) visible.push(session)
     }
 
-    const [sprints, projects] = await Promise.all([
-      Sprint.find({ _id: { $in: visible.map((session) => session.sprint) } })
-        .select('name')
-        .lean(),
-      Project.find({ _id: { $in: visible.map((session) => session.project) } })
-        .select('name')
-        .lean()
-    ])
+    const projects = await Project.find({ _id: { $in: visible.map((session) => session.project) } })
+      .select('name')
+      .lean()
 
-    const sprintName = new Map((sprints as any[]).map((sprint) => [sprint._id.toString(), sprint.name]))
+    const sprintName = new Map(sprints.map((sprint) => [sprint._id.toString(), sprint.name]))
     const projectName = new Map(
       (projects as any[]).map((project) => [project._id.toString(), project.name])
     )

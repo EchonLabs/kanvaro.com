@@ -15,15 +15,9 @@ export function KpiCards({ kpis }: { kpis: Kpis }) {
       {CARDS.map(({ key, label, icon: Icon, tint, suffix }) => (
         <div
           key={key}
-          className="flex items-center gap-3 rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card p-4"
+          className="flex items-center gap-3 rounded-[var(--apple-radius-lg)] border border-[var(--apple-separator)] bg-card p-4 shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:shadow-none"
         >
-          <span
-            aria-hidden
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-[var(--apple-radius-sm)]"
-            style={{ color: tint, background: `color-mix(in srgb, ${tint} 12%, transparent)` }}
-          >
-            <Icon className="h-5 w-5" strokeWidth={1.75} />
-          </span>
+          <Icon aria-hidden className="h-6 w-6 flex-shrink-0" strokeWidth={1.5} style={{ color: tint }} />
           <div className="min-w-0">
             <p className="text-[12px] text-[var(--apple-secondary-label)]">{label}</p>
             <p className="text-[22px] font-semibold leading-tight tabular-nums text-[var(--apple-label)]">

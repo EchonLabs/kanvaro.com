@@ -14,7 +14,10 @@
 const { MongoMemoryServer } = require('mongodb-memory-server')
 
 module.exports = async function globalSetup() {
-  const server = await MongoMemoryServer.create()
+  // Cap WiredTiger cache to 256 MB so mongod doesn't OOM alongside parallel Jest workers.
+  const server = await MongoMemoryServer.create({
+    instance: { args: ['--wiredTigerCacheSizeGB', '0.25'] }
+  })
 
   // `globalTeardown` runs in a different module scope, so the handle is stashed
   // on globalThis rather than in a module-level variable.

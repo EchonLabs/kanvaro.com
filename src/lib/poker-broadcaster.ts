@@ -14,7 +14,7 @@ const sessionConnections = new Map<string, Set<ReadableStreamDefaultController>>
 
 const encoder = new TextEncoder()
 
-export type PokerChangeReason = 'vote' | 'reveal' | 'revote' | 'estimated'
+export type PokerChangeReason = 'vote' | 'reveal' | 'revote' | 'estimated' | 'removed'
 
 export interface PokerStreamMessage {
   type: 'connected' | 'heartbeat' | 'poker_changed' | 'session_closed'

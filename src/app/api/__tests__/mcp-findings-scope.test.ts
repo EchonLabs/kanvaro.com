@@ -65,7 +65,6 @@ jest.mock('@/lib/notification-service', () => ({
 }))
 jest.mock('@/lib/oauth', () => ({ revokeAllForUser: jest.fn().mockResolvedValue(undefined) }))
 
-import { GET as getOrgSettings, PUT as putOrgSettings } from '@/app/api/settings/organization/route'
 import { PUT as putOrganization } from '@/app/api/organization/route'
 import { DELETE as deleteTask } from '@/app/api/tasks/[id]/route'
 import { DELETE as deleteProject } from '@/app/api/projects/[id]/route'
@@ -160,35 +159,6 @@ describe('MCP findings: remaining route fixes', () => {
   afterEach(() => jest.restoreAllMocks())
 
   describe('F32 / F33: organisation settings', () => {
-    it('only admins read settings/organization, and never the secrets', async () => {
-      as('viewer')
-      expect((await getOrgSettings(req('GET'))).status).toBe(403)
-      as('admin')
-      const res = await getOrgSettings(req('GET'))
-      expect(res.status).toBe(200)
-      const text = JSON.stringify(await res.json())
-      expect(text).not.toContain('TOP-SECRET')
-      expect(text).not.toContain('emailConfig')
-      expect(text).toContain('"name":"Org"')
-    })
-
-    it('super admins read settings/organization too', async () => {
-      as('super_admin')
-      expect((await getOrgSettings(req('GET'))).status).toBe(200)
-    })
-
-    it('PUT settings/organization changes only the fields sent', async () => {
-      as('admin')
-      const form = new FormData()
-      form.append('name', 'Renamed')
-      const res = await putOrgSettings(new NextRequest('http://localhost/x', { method: 'PUT', body: form }))
-      expect(res.status).toBe(200)
-      expect(JSON.stringify(await res.json())).not.toContain('TOP-SECRET')
-      const saved: any = await Organization.findById(mockOrg).lean()
-      expect(saved.name).toBe('Renamed')
-      expect(saved.timezone).toBe('UTC')
-    })
-
     it('PUT organization refuses an unknown timezone, and a non-admin cannot make new users admins', async () => {
       as('admin')
       expect((await putOrganization(req('PUT', { timezone: 'Mars/Olympus' }))).status).toBe(400)

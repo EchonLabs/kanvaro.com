@@ -3,8 +3,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Textarea } from '@/components/ui/textarea'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/Badge'
@@ -13,13 +11,8 @@ import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/comp
 import {
   X,
   Save,
-  Calendar,
   User,
-  Target,
-  Clock,
   Loader2,
-  Plus,
-  Trash2,
   Settings2
 } from 'lucide-react'
 import { useNotify } from '@/lib/notify'
@@ -27,6 +20,7 @@ import { SubtasksEditor, SubtaskItem } from '@/components/tasks/SubtasksEditor'
 import { TaskDependencies, syncTaskDependencies } from '@/components/tasks/TaskDependencies'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { PermissionGate } from '@/lib/permissions/permission-components'
+import LoadDefaultCategoriesButton from './LoadDefaultCategoriesButton'
 import TaskCategoryManagerModal from '@/components/tasks/TaskCategoryManagerModal'
 import { TaskStatus } from '@/models/Task'
 
@@ -112,7 +106,7 @@ interface TaskFormData {
   category: string
 }
 
-export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, onRefreshTasks }: EditTaskModalProps) {
+export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, onRefreshTasks }: Readonly<EditTaskModalProps>) {
   const { success: notifySuccess, error: notifyError } = useNotify()
   const [loading, setLoading] = useState(false)
   const [users, setUsers] = useState<User[]>([])
@@ -133,6 +127,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
     lastName: string
     email: string
     hourlyRate?: string
+    deleted?: boolean
   }>>([])
   const [assigneeHourlyRates, setAssigneeHourlyRates] = useState<Record<string, string>>({})
   const [assigneeQuery, setAssigneeQuery] = useState('')
@@ -159,6 +154,8 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
   const [initialDependencies, setInitialDependencies] = useState<any[]>([])
   const [draftBlocking, setDraftBlocking] = useState<any[]>([])
   const [initialBlockingTasks, setInitialBlockingTasks] = useState<any[]>([])
+  const [dependenciesLoading, setDependenciesLoading] = useState(false)
+  const [dependenciesError, setDependenciesError] = useState('')
 
   const taskProjectId = getTaskProjectId(task)
 
@@ -190,6 +187,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
           lastName: string
           email: string
           hourlyRate?: string
+          deleted?: boolean
         }> = []
         const rates: Record<string, string> = {}
 
@@ -199,6 +197,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
           let lastName: string = ''
           let email: string = ''
           let hourlyRate: any
+          let deleted = false
 
           // New format: { user: ObjectId, firstName, lastName, email, hourlyRate }
           if (typeof a === 'object' && a?.user) {
@@ -207,6 +206,13 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
             lastName = a.lastName || ''
             email = a.email || ''
             hourlyRate = a.hourlyRate
+            // A removed member is not in the project's user list, so carry
+            // the placeholder's name for the badge below.
+            if (a.user.deleted) {
+              firstName = a.user.firstName
+              lastName = a.user.lastName
+              deleted = true
+            }
           }
           // Legacy format: direct ObjectId
           else if (typeof a === 'string') {
@@ -224,7 +230,8 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
               firstName,
               lastName,
               email,
-              hourlyRate: hourlyRate !== undefined ? String(hourlyRate) : undefined
+              hourlyRate: hourlyRate !== undefined ? String(hourlyRate) : undefined,
+              deleted
             })
             if (hourlyRate !== undefined) {
               rates[userId] = String(hourlyRate)
@@ -271,25 +278,41 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       setSubtasks(initialSubtasksData)
       setInitialSubtasks(initialSubtasksData)
 
-      const deps = task.dependencies || []
-      const blk = task.blockingTasks || []
-      setDraftBlockedBy(deps)
-      setInitialDependencies(deps)
-      setDraftBlocking(blk)
-      setInitialBlockingTasks(blk)
+      setDraftBlockedBy([])
+      setInitialDependencies([])
+      setDraftBlocking([])
+      setInitialBlockingTasks([])
+      setDependenciesError('')
 
+      const dependenciesAbortController = new AbortController()
       if (task?._id) {
-        fetch(`/api/tasks/${task._id}/dependencies`)
-          .then((res) => res.json())
-          .then((json) => {
-            if (json.success && json.data) {
-              setDraftBlockedBy(json.data.blockedBy || [])
-              setInitialDependencies(json.data.blockedBy || [])
-              setDraftBlocking(json.data.blocking || [])
-              setInitialBlockingTasks(json.data.blocking || [])
+        setDependenciesLoading(true)
+        fetch(`/api/tasks/${task._id}/dependencies`, {
+          signal: dependenciesAbortController.signal
+        })
+          .then(async (res) => {
+            const json = await res.json().catch(() => null)
+            if (!res.ok || !json?.success || !json?.data) {
+              throw new Error(json?.error || 'Failed to load dependencies')
+            }
+            if (dependenciesAbortController.signal.aborted) return
+            setDraftBlockedBy(json.data.blockedBy || [])
+            setInitialDependencies(json.data.blockedBy || [])
+            setDraftBlocking(json.data.blocking || [])
+            setInitialBlockingTasks(json.data.blocking || [])
+          })
+          .catch((err) => {
+            if (err?.name === 'AbortError' || dependenciesAbortController.signal.aborted) return
+            console.error('Failed to load dependencies in EditTaskModal:', err)
+            setDependenciesError('Failed to load dependencies')
+          })
+          .finally(() => {
+            if (!dependenciesAbortController.signal.aborted) {
+              setDependenciesLoading(false)
             }
           })
-          .catch((err) => console.error('Failed to load dependencies in EditTaskModal:', err))
+      } else {
+        setDependenciesLoading(false)
       }
 
       // Get project ID - use task.project if available
@@ -321,6 +344,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       }
 
       getProjectId()
+      return () => {
+        dependenciesAbortController.abort()
+      }
     }
   }, [isOpen, task])
 
@@ -578,9 +604,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
             firstName: assignee.firstName,
             lastName: assignee.lastName,
             email: assignee.email,
-            hourlyRate: assignee.hourlyRate ? parseFloat(assignee.hourlyRate) : undefined
+            hourlyRate: assignee.hourlyRate ? Number.parseFloat(assignee.hourlyRate) : undefined
           })),
-          estimatedHours: formData.estimatedHours ? parseFloat(formData.estimatedHours) : undefined,
+          estimatedHours: formData.estimatedHours ? Number.parseFloat(formData.estimatedHours) : undefined,
           dueDate: formData.dueDate || undefined,
           labels: formData.labels ? formData.labels.split(',').map(label => label.trim()) : [],
           story: formData.story || undefined,
@@ -592,7 +618,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
       const data = await response.json()
 
       if (data.success) {
-        if (task?._id) {
+        if (task?._id && !dependenciesLoading && !dependenciesError) {
           await syncTaskDependencies(
             task._id,
             initialDependencies,
@@ -632,12 +658,6 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
 
     const normalizeNumber = (val: string | undefined | null): string => {
       return (val || '').trim()
-    }
-
-    // Normalize assignedTo: empty string and 'unassigned' are equivalent
-    const normalizeAssignedTo = (val: string): string => {
-      if (!val || val === 'unassigned') return ''
-      return val
     }
 
     // Check if assignedTo have changed
@@ -757,7 +777,19 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
 
   // Compute if there are changes and if button should be enabled
   const hasFormChanges = hasChanges()
-  const isButtonDisabled = loading || !formData.title.trim() || !initialFormData || !hasFormChanges || assignedTo.length === 0 || !formData.category
+  const isButtonDisabled = loading || dependenciesLoading || !formData.title.trim() || !initialFormData || !hasFormChanges || assignedTo.length === 0 || !formData.category
+
+  // Required-field messages so users know why Update is disabled
+  const missingTitle = !formData.title.trim()
+  const missingAssignee = assignedTo.length === 0 && !loadingUsers
+  const missingCategory = !!taskProjectId && !formData.category && !loadingCategories
+  const saveBlockReason = missingTitle
+    ? 'Enter a title to save'
+    : missingAssignee
+      ? 'Assign at least one team member to save'
+      : missingCategory
+        ? 'Select a category to save'
+        : null
 
   if (!isOpen || !task) return null
 
@@ -785,9 +817,12 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                     placeholder="Enter task title"
-                    className="mt-1"
+                    className={`mt-1 ${missingTitle ? 'border-red-500 focus-visible:ring-red-500/30' : ''}`}
                     required
                   />
+                  {missingTitle && (
+                    <p className="mt-1 text-xs text-red-500">Enter a title to save</p>
+                  )}
                 </div>
 
                 <div className="md:col-span-2">
@@ -879,7 +914,7 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                       disabled={!taskProjectId || loadingCategories}
                       onOpenChange={(open) => { if (open) setCategoryQuery('') }}
                     >
-                      <SelectTrigger className="mt-0 w-full">
+                      <SelectTrigger className={`mt-0 w-full ${missingCategory ? 'border-red-500 focus:ring-red-500/30' : ''}`}>
                         <SelectValue placeholder={
                           !taskProjectId
                             ? 'Select a project first'
@@ -924,6 +959,12 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                         </div>
                       </SelectContent>
                     </Select>
+                    {!loadingCategories && categories.length === 0 && taskProjectId && (
+                      <LoadDefaultCategoriesButton projectId={taskProjectId} onLoaded={setCategories} />
+                    )}
+                    {missingCategory && (
+                      <p className="mt-1 text-xs text-red-500">Select a category to save</p>
+                    )}
                   </div>
                 )}
 
@@ -1181,14 +1222,14 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                       <div className="space-y-2">
                         <div className="flex flex-wrap gap-2">
                           {assignedTo.map((assignee: any) => {
-                            const u = users.find(x => x._id === assignee._id);
+                            const u = users.find(x => x._id === assignee._id) ?? (assignee.deleted ? assignee : null);
                             if (!u) return null; // Skip if user not found
                             return (
                               <Badge
                                 key={assignee._id}
                                 variant="secondary"
                                 className="flex items-center gap-1 px-3 py-1 text-xs bg-background border"
-                                title={`${u!.firstName} ${u!.lastName} (${u!.email})`}
+                                title={u.email ? `${u.firstName} ${u.lastName} (${u.email})` : `${u.firstName} ${u.lastName}`}
                               >
                                 <span className="truncate max-w-[150px]">{u!.firstName} {u!.lastName}</span>
                                 <button
@@ -1251,6 +1292,9 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                         </div>
                       </div> */}
                       </div>
+                    )}
+                    {missingAssignee && (
+                      <p className="text-xs text-red-500">Assign at least one team member to save</p>
                     )}
                   </div>
                 </div>
@@ -1336,19 +1380,27 @@ export default function EditTaskModal({ isOpen, onClose, task, onTaskUpdated, on
                     taskStatus={formData.status || task.status}
                     initialBlockedBy={draftBlockedBy}
                     initialBlocking={draftBlocking}
+                    loading={dependenciesLoading}
+                    disabled={dependenciesLoading || Boolean(dependenciesError)}
                     staged={true}
                     onChange={({ blockedBy, blocking }) => {
                       setDraftBlockedBy(blockedBy)
                       setDraftBlocking(blocking)
                     }}
                   />
+                  {dependenciesError && (
+                    <p className="text-xs text-destructive mt-1.5">{dependenciesError}</p>
+                  )}
                 </div>
               )}
 
             </form>
           </CardContent>
           <div className="flex-shrink-0 px-4 sm:px-6 pb-4 sm:pb-6 pt-3 sm:pt-4 border-t">
-            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-0 sm:space-x-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-0 sm:space-x-2">
+              {saveBlockReason && (
+                <span className="text-xs text-red-500 sm:mr-auto">{saveBlockReason}</span>
+              )}
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>

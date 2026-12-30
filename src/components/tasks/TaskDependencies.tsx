@@ -63,6 +63,8 @@ interface TaskDependenciesProps {
   initialBlocking?: DependencyTask[]
   onUpdated?: () => void
   readOnly?: boolean
+  disabled?: boolean
+  loading?: boolean
   staged?: boolean
   onChange?: (data: { blockedBy: DependencyTask[]; blocking: DependencyTask[] }) => void
 }
@@ -151,6 +153,8 @@ export function TaskDependencies({
   initialBlocking = EMPTY_DEPENDENCIES,
   onUpdated,
   readOnly = false,
+  disabled = false,
+  loading = false,
   staged = false,
   onChange,
   projectId,
@@ -168,6 +172,9 @@ export function TaskDependencies({
   const [isSearching, setIsSearching] = useState(false)
   const [linkingId, setLinkingId] = useState<string | null>(null)
   const [removingKey, setRemovingKey] = useState<string | null>(null)
+  const [isFetching, setIsFetching] = useState(
+    Boolean(taskId && !staged && initialBlockedBy.length === 0 && initialBlocking.length === 0)
+  )
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   // Keep live references to avoid effect dependency re-triggers
@@ -199,8 +206,12 @@ export function TaskDependencies({
 
   // Fetch dependencies from API if not provided or empty
   useEffect(() => {
-    if (!taskId || staged) return
+    if (!taskId || staged) {
+      setIsFetching(false)
+      return
+    }
     let isMounted = true
+    setIsFetching(true)
     fetch(`/api/tasks/${taskId}/dependencies`)
       .then((res) => res.json())
       .then((json) => {
@@ -210,11 +221,16 @@ export function TaskDependencies({
         }
       })
       .catch((err) => console.error('Failed to load task dependencies:', err))
+      .finally(() => {
+        if (isMounted) setIsFetching(false)
+      })
 
     return () => {
       isMounted = false
     }
   }, [taskId, staged])
+
+  const isLoading = loading || isFetching
 
   // Count active (incomplete) blockers
   const activeBlockers = blockedBy.filter(
@@ -486,7 +502,7 @@ export function TaskDependencies({
                 type="button"
                 variant="ghost"
                 size="sm"
-                disabled={isRemoving}
+                disabled={isRemoving || disabled || isLoading}
                 onClick={() => handleRemoveSingle(taskItem._id, relationship)}
                 className="h-7 w-7 p-0 text-[var(--apple-secondary-label)] hover:text-red-500 hover:bg-red-500/10 rounded-full"
                 title="Remove dependency"
@@ -547,11 +563,16 @@ export function TaskDependencies({
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={disabled || isLoading}
                 onClick={() => setIsAddOpen(true)}
                 className="h-7 px-2 text-[12px] font-medium text-[var(--apple-system-blue)] hover:bg-[var(--apple-system-blue)]/10"
               >
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                Add Dependency
+                {isLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                )}
+                {isLoading ? 'Loading...' : 'Add Dependency'}
               </Button>
 
               <DialogContent
@@ -692,7 +713,7 @@ export function TaskDependencies({
                               className={`h-7 px-3 rounded-[var(--apple-radius-pill)] text-xs font-semibold shrink-0 ${
                                 isDisabled
                                   ? 'bg-gray-200 text-gray-400 dark:bg-gray-800 dark:text-gray-500'
-                                  : 'bg-[var(--apple-system-blue)] text-white hover:opacity-90'
+                                  : 'bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90'
                               }`}
                             >
                               {isLinkingThis ? (
@@ -735,7 +756,12 @@ export function TaskDependencies({
 
       {/* Main Body */}
       <div className="px-5 py-4 space-y-5">
-        {totalDependencies === 0 ? (
+        {isLoading && totalDependencies === 0 ? (
+          <div className="py-4 text-center flex items-center justify-center gap-2 text-xs text-[var(--apple-secondary-label)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>Loading dependencies...</span>
+          </div>
+        ) : totalDependencies === 0 ? (
           <div className="py-4 text-center">
             <p className="text-xs text-[var(--apple-secondary-label)]">
               No dependencies linked to this task yet.

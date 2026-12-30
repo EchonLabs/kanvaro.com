@@ -296,6 +296,7 @@ export function ProjectInsightsTab({
               type="text"
               placeholder="Search resource, role..."
               value={rosterSearch}
+              aria-label="Search team roster"
               onChange={e => setRosterSearch(e.target.value)}
               className="pl-[36px] pr-3 h-[36px] text-xs bg-white dark:bg-slate-900 rounded-[8px] border-slate-200 dark:border-slate-800 placeholder:text-slate-400"
             />
@@ -307,7 +308,7 @@ export function ProjectInsightsTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[840px]">
               <thead>
-                <tr className="bg-[#f8fafc] dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-400 uppercase">
+                <tr className="bg-[#f8fafc] dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                   <th className="py-3.5 px-5">RESOURCE</th>
                   <th className="py-3.5 px-4">ROLE</th>
                   {canViewFinancials && <th className="py-3.5 px-4">RATE</th>}
@@ -432,6 +433,7 @@ export function ProjectInsightsTab({
                 type="text"
                 placeholder="Search resource, role..."
                 value={logsSearch}
+                aria-label="Search time logs"
                 onChange={e => setLogsSearch(e.target.value)}
                 className="pl-[36px] pr-3 h-[36px] text-xs bg-white dark:bg-slate-900 rounded-[8px] border-slate-200 dark:border-slate-800 placeholder:text-slate-400"
               />
@@ -447,7 +449,7 @@ export function ProjectInsightsTab({
                     "text-xs text-left transition-colors flex items-center justify-between shrink-0",
                     dateRange?.from
                       ? "text-slate-900 dark:text-slate-100 font-medium"
-                      : "text-slate-400 dark:text-slate-400 font-normal"
+                      : "text-slate-500 dark:text-slate-400 font-normal"
                   )}
                 >
                   {/* Left Search Icon */}
@@ -528,7 +530,7 @@ export function ProjectInsightsTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[650px]">
               <thead>
-                <tr className="bg-[#f8fafc] dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold tracking-wider text-slate-400 dark:text-slate-400 uppercase">
+                <tr className="bg-[#f8fafc] dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
                   <th className="py-3.5 px-5">RESOURCE</th>
                   <th className="py-3.5 px-4">ROLE</th>
                   <th className="py-3.5 px-4 text-right">Logged HOURS</th>

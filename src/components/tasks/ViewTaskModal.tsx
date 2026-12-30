@@ -426,8 +426,6 @@ export default function ViewTaskModal({
             taskId={task._id}
             projectId={task.project as any}
             taskStatus={task.status}
-            initialBlockedBy={task.dependencies}
-            initialBlocking={task.blockingTasks}
             readOnly={!canEdit}
           />
 

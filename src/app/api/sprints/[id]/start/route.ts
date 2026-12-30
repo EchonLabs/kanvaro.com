@@ -7,8 +7,8 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { logActivity } from '@/lib/activity-logger'
 import { ProjectStandupSettings } from '@/models/ProjectStandupSettings'
-import { PokerSession } from '@/models/PokerSession'
 import { SprintPlanningSession } from '@/models/SprintPlanningSession'
+import { abandonOpenPokerSessionsQuietly } from '@/lib/standup/poker-closure'
 import { isLegacySprintFlow } from '@/lib/standup/standup-enablement'
 import { startableSprintStates, type SprintState } from '@/lib/standup/sprint-states'
 import { standupStrings } from '@/lib/standup/strings'
@@ -137,20 +137,16 @@ export async function POST(
     // Runs after the sprint is saved, so a failure here never leaves a
     // not-started sprint with its planning thrown away.
     if (previousStatus !== 'planned') {
-      try {
-        await Promise.all([
-          PokerSession.updateMany(
-            { sprint: sprintId, status: 'open', lateAdditionReason: { $in: [null, ''] } },
-            { $set: { status: 'abandoned' } }
-          ),
-          SprintPlanningSession.updateMany(
-            { sprint: sprintId, status: 'open' },
-            { $set: { status: 'abandoned' } }
-          )
-        ])
-      } catch (error) {
-        console.error('[Sprint Start] Failed to close planning and poker sessions', { sprintId, error })
-      }
+      await Promise.all([
+        // Also tells the voters, so the invite popup goes away without a reload.
+        abandonOpenPokerSessionsQuietly(sprintId, 'Sprint Start', { planningRoundsOnly: true }),
+        SprintPlanningSession.updateMany(
+          { sprint: sprintId, status: 'open' },
+          { $set: { status: 'abandoned' } }
+        ).catch((error) => {
+          console.error('[Sprint Start] Failed to close the planning session', { sprintId, error })
+        })
+      ])
     }
 
     const updatedSprint = await Sprint.findById(sprintId)

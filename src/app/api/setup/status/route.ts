@@ -3,13 +3,12 @@ import { getSetupState } from '@/lib/setup-guard'
 
 export async function GET() {
   try {
-    const { setupCompleted, hasConfig, hasUsers, organizationId } = await getSetupState()
+    const { setupCompleted, hasConfig, hasUsers } = await getSetupState()
 
     return NextResponse.json({
       setupCompleted,
       hasConfig,
       hasUsers,
-      organizationId,
       message: setupCompleted
         ? 'Application is configured and ready'
         : 'Application setup is required'
