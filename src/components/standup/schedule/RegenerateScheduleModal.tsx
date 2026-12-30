@@ -126,7 +126,7 @@ export function RegenerateScheduleModal({
           <Button
             onClick={handleReconcile}
             disabled={loading || success}
-            className="rounded-[var(--apple-radius-pill)] bg-[var(--apple-system-blue)] hover:bg-[var(--apple-system-blue)]/90 text-white"
+            className="rounded-[var(--apple-radius-pill)] bg-[var(--apple-system-blue-solid)] hover:bg-[var(--apple-system-blue)]/90 text-white"
           >
             {loading ? (
               <>

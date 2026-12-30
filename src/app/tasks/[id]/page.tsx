@@ -71,6 +71,7 @@ import { CategoryBadge } from '@/components/tasks/TasksShared'
 import { detectClientTimezone } from '@/lib/timezone'
 import { fetchActiveTimer } from '@/lib/timer-client'
 import { TaskDependencies } from '@/components/tasks/TaskDependencies'
+import { getDisplayName } from '@/lib/users/deleted-user'
 
 interface Task {
   _id: string
@@ -803,7 +804,8 @@ export default function TaskDetailPage() {
     }
     if (task?.assignedTo && Array.isArray(task.assignedTo)) {
       for (const a of task.assignedTo) {
-        if (a.user?._id && !map.has(a.user._id)) {
+        // A removed member stays listed as an assignee but cannot be picked.
+        if (a.user?._id && !(a.user as any).deleted && !map.has(a.user._id)) {
           map.set(a.user._id, {
             _id: a.user._id,
             firstName: a.user.firstName || a.firstName || '',
@@ -1698,7 +1700,7 @@ export default function TaskDetailPage() {
                   className="text-[14px] rounded-[var(--apple-radius-md)] border-[var(--apple-separator)]"
                 />
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={handleSaveEdit} disabled={!editingContent.trim()} className="rounded-full h-7 px-3 text-[13px] bg-[var(--apple-system-blue)] text-white hover:opacity-90">Save</Button>
+                  <Button size="sm" onClick={handleSaveEdit} disabled={!editingContent.trim()} className="rounded-full h-7 px-3 text-[13px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90">Save</Button>
                   <Button size="sm" variant="outline" onClick={handleCancelEdit} className="rounded-full h-7 px-3 text-[13px] border-[var(--apple-separator)]">Cancel</Button>
                 </div>
               </div>
@@ -1784,7 +1786,7 @@ export default function TaskDetailPage() {
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={handleSubmitReply} disabled={!replyContent.trim() || commentSubmitting}
-                className="rounded-full h-8 px-4 text-[13px] bg-[var(--apple-system-blue)] text-white hover:opacity-90">Reply</Button>
+                className="rounded-full h-8 px-4 text-[13px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90">Reply</Button>
               <Button size="sm" variant="outline" onClick={handleCancelReply}
                 className="rounded-full h-8 px-4 text-[13px] border-[var(--apple-separator)]">Cancel</Button>
             </div>
@@ -1939,7 +1941,7 @@ export default function TaskDetailPage() {
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">{error || 'Task not found'}</h2>
           <Button
             onClick={() => router.back()}
-            className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
+            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Go Back
@@ -3033,7 +3035,7 @@ export default function TaskDetailPage() {
                   <button
                     onClick={handleAddComment}
                     disabled={commentSubmitting || !commentContent.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--apple-system-blue)] text-white text-[13px] font-semibold px-3 h-8 hover:opacity-90 apple-transition disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[13px] font-semibold px-3 h-8 hover:opacity-90 apple-transition disabled:opacity-40"
                   >
                     {commentSubmitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                     {commentSubmitting ? 'Posting…' : 'Post'}
@@ -3254,7 +3256,7 @@ export default function TaskDetailPage() {
               <div className="px-5 py-1 divide-y divide-[var(--apple-separator)]">
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created by</span>
-                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{task.createdBy.firstName} {task.createdBy.lastName}</span>
+                  <span className="text-[13px] font-medium text-[var(--apple-label)]">{getDisplayName(task.createdBy)}</span>
                 </div>
                 <div className="flex items-center justify-between py-3">
                   <span className="text-[13px] text-[var(--apple-secondary-label)]">Created</span>

@@ -1,12 +1,12 @@
 'use client'
 
 import { MainLayout } from '@/components/layout/MainLayout'
-import { ContentLoader } from '@/components/ui/ContentLoader'
+import { ProfileSkeleton } from '@/components/profile/ProfileSkeleton'
 
 export default function Loading() {
   return (
     <MainLayout>
-      <ContentLoader message="Loading profile..." />
+      <ProfileSkeleton />
     </MainLayout>
   )
 }

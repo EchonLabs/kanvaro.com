@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeDeletedUsers } from '@/lib/users/deleted-user'
 import connectDB from '@/lib/db-config'
 import { Epic } from '@/models/Epic'
 import { Story } from '@/models/Story'
@@ -212,6 +213,9 @@ export async function GET(request: NextRequest) {
         }
       }
     })
+
+    // The creator may have been removed: never return a null creator
+    normalizeDeletedUsers(epicsWithProgress, ['createdBy'])
 
     return NextResponse.json({
       success: true,
