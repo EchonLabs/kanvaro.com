@@ -32,6 +32,7 @@ const MAX_TASKS = 50
 type Item = Record<string, unknown>
 const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
 const taskName = (t: Item) => [text(t.displayId), `"${text(t.title) || 'untitled'}"`].filter(Boolean).join(' ')
+const idOf = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' && '_id' in v ? String(v._id) : '')
 /** "A, B, C and 7 more" */
 const listOf = (names: string[], show = 5) => (names.length <= show ? names.join(', ') : `${names.slice(0, show).join(', ')} and ${names.length - show} more`)
 const unique = (ids: readonly string[]) => new Set(ids).size === ids.length
@@ -105,8 +106,35 @@ const FIELDS: Record<BulkInput['action'], string[]> = {
   reorder: ['projectId', 'status', 'orderedTaskIds'],
 }
 
+/**
+ * The tasks with each one after the listed tasks it depends on. Kanvaro moves a task's dependents
+ * when its due date moves later, so a blocker changed after its dependent would push the dependent
+ * past the date just set.
+ */
+function blockersFirst(tasks: readonly Item[]): string[] {
+  const ids = tasks.map(t => idOf(t))
+  const listed = new Set(ids)
+  const after = new Map(tasks.map(t => [idOf(t), (Array.isArray(t.dependencies) ? t.dependencies : []).map(idOf).filter(d => listed.has(d))] as const))
+  const order: string[] = []
+  const seen = new Set<string>()
+  const visit = (id: string) => {
+    if (seen.has(id)) return // also ends a dependency loop
+    seen.add(id)
+    for (const d of after.get(id) ?? []) visit(d)
+    order.push(id)
+  }
+  ids.forEach(visit)
+  return order
+}
+
+const SHIFT_NOTE = ' Kanvaro also moves the tasks that depend on any of these (and theirs) by as many days as that task\'s due date moves later, including tasks not listed here.'
+
 /** Checks the input and access, reads what will change, and says what will happen. */
 async function plan(i: BulkInput, ctx: ToolContext): Promise<string> {
+  return (await planned(i, ctx)).summary
+}
+
+async function planned(i: BulkInput, ctx: ToolContext): Promise<{ summary: string; order?: string[] }> {
   actionFields(i as unknown as Record<string, unknown>, FIELDS[i.action], FIELDS[i.action])
   switch (i.action) {
     case 'update_many': {
@@ -114,7 +142,10 @@ async function plan(i: BulkInput, ctx: ToolContext): Promise<string> {
       const what = describeChanges(i.changes!)
       if (!what) throw new ToolInputError('Give at least one field to change.')
       const tasks = await readTasks(ctx, i.taskIds!)
-      return `Change ${tasks.length} task${tasks.length === 1 ? '' : 's'} (${listOf(tasks.map(taskName))}): set ${what}. Kanvaro checks each task; any it refuses stay as they are.`
+      return {
+        summary: `Change ${tasks.length} task${tasks.length === 1 ? '' : 's'} (${listOf(tasks.map(taskName))}): set ${what}. Kanvaro checks each task; any it refuses stay as they are.${i.changes!.dueDate !== undefined ? SHIFT_NOTE : ''}`,
+        order: blockersFirst(tasks),
+      }
     }
     case 'create_many': {
       await canSeeProject(ctx, i.projectId!)
@@ -124,7 +155,7 @@ async function plan(i: BulkInput, ctx: ToolContext): Promise<string> {
       const unknown = [...new Set(i.tasks!.map(t => t.category).filter(c => !known.has(c)))]
       if (unknown.length) throw new ToolInputError(`Not a category of this project: ${unknown.join(', ')} (project_get include task_categories).`)
       const project = unwrap(await ctx.kanvaro.get(apiPath('projects', i.projectId!))) as Item
-      return `Create ${i.tasks!.length} task${i.tasks!.length === 1 ? '' : 's'} in project "${text(project.name)}": ${listOf(i.tasks!.map(t => `"${t.title}"`))}.`
+      return { summary: `Create ${i.tasks!.length} task${i.tasks!.length === 1 ? '' : 's'} in project "${text(project.name)}": ${listOf(i.tasks!.map(t => `"${t.title}"`))}.` }
     }
     case 'reorder': {
       if (!unique(i.orderedTaskIds!)) throw new ToolInputError('Each task may appear only once in orderedTaskIds.')
@@ -133,7 +164,7 @@ async function plan(i: BulkInput, ctx: ToolContext): Promise<string> {
       const byId = new Map((Array.isArray(page) ? page : []).map(t => [String(t._id), t]))
       const missing = i.orderedTaskIds!.filter(id => !byId.has(id))
       if (missing.length) throw new ToolInputError(`These tasks are not in the "${i.status!}" column of this project: ${missing.join(', ')}.`)
-      return `Reorder ${i.orderedTaskIds!.length} tasks in the "${i.status!}" column, in this order: ${listOf(i.orderedTaskIds!.map(id => taskName(byId.get(id)!)), 10)}.`
+      return { summary: `Reorder ${i.orderedTaskIds!.length} tasks in the "${i.status!}" column, in this order: ${listOf(i.orderedTaskIds!.map(id => taskName(byId.get(id)!)), 10)}.` }
     }
   }
 }
@@ -158,12 +189,12 @@ const tasksBulk = defineTool({
   target: i => (i.projectId ? `project:${i.projectId}` : i.taskIds?.length === 1 ? `task:${i.taskIds[0]}` : `tasks:${i.taskIds?.length ?? 0}`),
   preview: plan,
   run: async (i, ctx) => {
-    await plan(i, ctx) // again, just before changing anything
+    const { order } = await planned(i, ctx) // again, just before changing anything
     const failed: { id?: string; title?: string; error: string }[] = []
     if (i.action === 'update_many') {
       const body = needsChange(taskBody(i.changes!, ctx))
       const updated: string[] = []
-      for (const id of i.taskIds!) {
+      for (const id of order ?? i.taskIds!) {
         try {
           await ctx.kanvaro.put(apiPath('tasks', id), { body })
           updated.push(id)

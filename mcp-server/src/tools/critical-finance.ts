@@ -101,6 +101,26 @@ const changes = (before: Item, after: Record<string, unknown>, labels: Record<st
   Object.entries(after).filter(([k, v]) => v !== undefined && labels[k] && str(before[k]) !== str(v))
     .map(([k, v]) => `${labels[k]} ${typeof before[k] === 'number' ? money(before[k]) : str(before[k]) || 'not set'} → ${typeof v === 'number' ? money(v) : str(v)}`).join('; ')
 
+/**
+ * Kanvaro's income PUT replaces the whole entry: a field left out is cleared (paid becomes unpaid,
+ * attachments go). So the change is laid over the entry as it is now and everything is sent.
+ */
+function incomeUpdate(current: Item, fields: Record<string, unknown>): Record<string, unknown> {
+  const paid = (fields.paidStatus ?? current.paidStatus) === 'paid'
+  const receivedBy = paid ? (fields.receivedBy ?? (idOf(current.receivedBy) || undefined)) : undefined
+  if (paid && !receivedBy) throw new ToolInputError('A paid entry needs receivedById.')
+  if (!paid && fields.receivedBy) throw new ToolInputError('receivedById goes with paidStatus "paid".')
+  const keep = (k: string) => (fields[k] !== undefined ? fields[k] : current[k] ?? undefined)
+  const attachments = (Array.isArray(current.attachments) ? (current.attachments as Item[]) : []).map(a => ({
+    name: a.name, url: a.url, size: a.size, type: a.type, uploadedBy: idOf(a.uploadedBy) || undefined, uploadedAt: a.uploadedAt,
+  }))
+  return given({
+    invoiceNumber: keep('invoiceNumber'), category: keep('category'), subCategory: keep('subCategory'), customSubCategory: current.customSubCategory ?? undefined,
+    description: keep('description'), utilizableBudget: keep('utilizableBudget'), approvedDate: keep('approvedDate'), actualStartDate: keep('actualStartDate'),
+    paidStatus: paid ? 'paid' : 'unpaid', receivedBy, attachments,
+  })
+}
+
 async function listItem(ctx: ToolContext, projectId: string, kind: 'expenses' | 'income', id: string): Promise<Item> {
   const list = unwrap(await ctx.kanvaro.get(apiPath('projects', projectId, kind))) as Item[]
   const item = (Array.isArray(list) ? list : []).find(x => idOf(x._id) === id)
@@ -200,7 +220,7 @@ async function plan(i: Input, ctx: ToolContext): Promise<{ summary: string; requ
         return { summary: `Delete the income entry ${str(e.invoiceNumber)} of ${money(e.utilizableBudget)} (${str(e.category)}) from project ${name}. ${FOREVER}`, request: { method: 'DELETE', path: apiPath('projects', i.projectId, 'income'), query: { incomeId: i.incomeId! } } }
       }
       checkCategory(i, INCOME_CATEGORIES)
-      if (i.receivedById && i.paidStatus !== 'paid') throw new ToolInputError('receivedById goes with paidStatus "paid".')
+      if (i.action === 'add_income' && i.receivedById && i.paidStatus !== 'paid') throw new ToolInputError('receivedById goes with paidStatus "paid".')
       const fields = given({ invoiceNumber: i.invoiceNumber, category: i.category, subCategory: i.subCategory, description: i.description, utilizableBudget: i.utilizableBudget, approvedDate: i.approvedDate, actualStartDate: i.actualStartDate, paidStatus: i.paidStatus, receivedBy: resolvePerson(i.receivedById, ctx) })
       if (i.action === 'add_income') {
         return {
@@ -211,7 +231,7 @@ async function plan(i: Input, ctx: ToolContext): Promise<{ summary: string; requ
       const current = await listItem(ctx, i.projectId, 'income', i.incomeId!)
       const list = changes(current, fields, { invoiceNumber: 'invoice', category: 'category', subCategory: 'sub-category', description: 'description', utilizableBudget: 'amount', approvedDate: 'approved', actualStartDate: 'start', paidStatus: 'paid status' })
       if (!list) throw new ToolInputError('Give at least one field to change.')
-      return { summary: `Change the income entry ${str(current.invoiceNumber)} of project ${name}: ${list}.`, request: { method: 'PUT', path: apiPath('projects', i.projectId, 'income'), body: { incomeId: i.incomeId, ...fields } } }
+      return { summary: `Change the income entry ${str(current.invoiceNumber)} of project ${name}: ${list}.`, request: { method: 'PUT', path: apiPath('projects', i.projectId, 'income'), body: { incomeId: i.incomeId, ...incomeUpdate(current, fields) } } }
     }
     case 'set_member_rate': {
       const member = resolvePerson(i.memberId, ctx)!

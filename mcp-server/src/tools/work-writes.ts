@@ -11,7 +11,7 @@ import { z } from 'zod'
 import type { Tool, ToolContext } from './define.js'
 import { ToolInputError, defineTool } from './define.js'
 import { descriptionOf } from './descriptions.js'
-import { PRIORITIES, date, given, kanvaroId, label, needsChange, personId, resolvePerson, saved, text } from './inputs.js'
+import { PRIORITIES, date, given, kanvaroId, label, needsChange, personId, resolvePerson, saved, text, unwrap } from './inputs.js'
 import { apiPath } from '../kanvaro/client.js'
 import { EPIC, PROJECT_DETAIL, SPRINT, STORY, TASK_DETAIL } from './shapes.js'
 
@@ -80,7 +80,16 @@ const projectUpdate = defineTool({
   },
   filter: { data: PROJECT_DETAIL },
   target: i => `project:${i.id}`,
-  run: async ({ id, ...fields }, ctx) => saved(await ctx.kanvaro.put(apiPath('projects', id), { body: needsChange(fields) })),
+  run: async ({ id, ...fields }, ctx) => {
+    // Kanvaro replaces both link lists at once and empties one left out, so that one is kept as it is.
+    const links = fields.externalLinks
+    if (links && (links.figma === undefined || links.documentation === undefined)) {
+      const now = ((unwrap(await ctx.kanvaro.get(apiPath('projects', id))) as { externalLinks?: { figma?: unknown; documentation?: unknown } } | undefined)?.externalLinks) ?? {}
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+      fields.externalLinks = { figma: links.figma ?? list(now.figma), documentation: links.documentation ?? list(now.documentation) }
+    }
+    return saved(await ctx.kanvaro.put(apiPath('projects', id), { body: needsChange(fields) }))
+  },
 })
 
 // --- Tasks (W4–W8) ----------------------------------------------------------------------

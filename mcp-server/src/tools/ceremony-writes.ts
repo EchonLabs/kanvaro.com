@@ -19,7 +19,7 @@ import { z } from 'zod'
 import type { Tool, ToolContext } from './define.js'
 import { ToolInputError, defineTool } from './define.js'
 import { descriptionOf } from './descriptions.js'
-import { actionFields, date, given, kanvaroId, label, needsChange, personId, resolvePerson, saved, text } from './inputs.js'
+import { actionFields, date, given, kanvaroId, label, needsChange, personId, resolvePerson, saved, text, unwrap } from './inputs.js'
 import { apiPath } from '../kanvaro/client.js'
 import { projectOf, requireAccess, sprintProject } from './access.js'
 import { SPRINT_EVENT } from './ceremonies.js'
@@ -204,17 +204,34 @@ const sprintEventSave = defineTool({
       return ctx.kanvaro.post('/api/sprint-events', { body: given({ ...common, projectId: i.projectId, sprintId: i.sprintId, eventType: i.eventType }) })
     }
     actionFields({ ...i, action: 'update' }, EVENT_UPDATE)
-    const outcomes = i.outcomes && given({
+    // Reading it first: someone who can't see the event (or its project) gets "not found".
+    const path = apiPath('sprint-events', 'view-sprint-event', i.id)
+    const event = await ctx.kanvaro.get(path)
+    await requireAccess(ctx, projectOf(event), PERM.sprintEvent)
+    // Kanvaro replaces the whole outcomes object, so the parts not given are sent back as they are.
+    const outcomes = i.outcomes && keptOutcomes((unwrap(event) as Item | undefined)?.outcomes, {
       decisions: i.outcomes.decisions, notes: i.outcomes.notes,
       actionItems: i.outcomes.actionItems?.map(a => given({ description: a.description, assignedTo: resolvePerson(a.assigneeId, ctx), dueDate: a.dueDate, status: a.status })),
     })
     const body = needsChange({ ...common, status: i.status, actualDate: i.actualDate, outcomes })
-    // Reading it first: someone who can't see the event (or its project) gets "not found".
-    const path = apiPath('sprint-events', 'view-sprint-event', i.id)
-    await requireAccess(ctx, projectOf(await ctx.kanvaro.get(path)), PERM.sprintEvent)
     return ctx.kanvaro.put(path, { body })
   },
 })
+
+type Item = Record<string, unknown>
+const idOf = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' && '_id' in v ? String(v._id) : '')
+
+/** The event's outcomes with the given parts laid over them; nothing given is cleared. */
+function keptOutcomes(current: unknown, change: { decisions?: unknown; notes?: unknown; actionItems?: unknown }): Record<string, unknown> {
+  const now = (current && typeof current === 'object' ? current : {}) as Item
+  const items = Array.isArray(now.actionItems)
+    ? (now.actionItems as Item[]).map(a => given({ description: a.description, assignedTo: idOf(a.assignedTo) || undefined, dueDate: a.dueDate, status: a.status }))
+    : undefined
+  return given({
+    decisions: change.decisions ?? now.decisions, notes: change.notes ?? now.notes, actionItems: change.actionItems ?? items,
+    velocity: now.velocity, capacity: now.capacity,
+  })
+}
 
 // --- W14 standup_update -------------------------------------------------------------------
 

@@ -13,6 +13,7 @@ import {
   OAuthClientConfig,
   REFRESH_REUSE_GRACE_MS,
   REFRESH_TOKEN_TTL,
+  REFRESH_FAMILY_MAX_TTL,
   SCOPE,
   getClient,
   getIssuer,
@@ -470,6 +471,11 @@ function clearRotationCacheByPredicate(predicate: (entry: CachedRotationEntry) =
   }
 }
 
+/** A refresh token lasts REFRESH_TOKEN_TTL, but never past the end of its sign-in. */
+function refreshExpiry(now: Date, familyExpiresAt: Date): Date {
+  return new Date(Math.min(now.getTime() + REFRESH_TOKEN_TTL * 1000, familyExpiresAt.getTime()))
+}
+
 export async function revokeFamily(familyId: string): Promise<void> {
   clearRotationCacheByPredicate((entry) => entry.familyId === familyId)
   await OAuthRefreshToken.updateMany(
@@ -547,6 +553,7 @@ export async function redeemAuthorizationCode(params: {
 
   const refreshToken = randomToken()
   const claimNow = new Date()
+  const familyExpiresAt = new Date(claimNow.getTime() + REFRESH_FAMILY_MAX_TTL * 1000)
 
   await OAuthRefreshToken.create({
     tokenHash: sha256Hex(refreshToken),
@@ -555,7 +562,8 @@ export async function redeemAuthorizationCode(params: {
     familyId,
     resource: codeDoc.resource,
     scope: codeDoc.scope,
-    expiresAt: new Date(claimNow.getTime() + REFRESH_TOKEN_TTL * 1000),
+    expiresAt: refreshExpiry(claimNow, familyExpiresAt),
+    familyExpiresAt,
     rotatedAt: null,
     revokedAt: null,
   })
@@ -658,6 +666,12 @@ async function executeRefreshRotation(
     return handleRotatedTokenReuse(tokenHash, tokenDoc.familyId, tokenDoc.rotatedAt, now)
   }
 
+  // Tokens from before the family limit get one from now on.
+  const familyExpiresAt = tokenDoc.familyExpiresAt ?? new Date(now.getTime() + REFRESH_FAMILY_MAX_TTL * 1000)
+  if (familyExpiresAt <= now) {
+    throw new OAuthError('invalid_grant', 'Sign-in has ended; sign in again', 400)
+  }
+
   const { token: accessToken, expiresIn } = signMcpAccessToken({
     userId: user._id.toString(),
     clientId: client.id,
@@ -676,7 +690,8 @@ async function executeRefreshRotation(
     familyId: tokenDoc.familyId,
     resource: tokenDoc.resource,
     scope: tokenDoc.scope,
-    expiresAt: new Date(claimNow.getTime() + REFRESH_TOKEN_TTL * 1000),
+    expiresAt: refreshExpiry(claimNow, familyExpiresAt),
+    familyExpiresAt,
     rotatedAt: null,
     revokedAt: null,
   })

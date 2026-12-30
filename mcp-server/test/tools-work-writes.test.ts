@@ -54,6 +54,16 @@ describe('group A write tools', () => {
     expect(h.sent).toHaveLength(1)
   })
 
+  it('project_update: sending one links list keeps the other (Kanvaro empties a list left out)', async () => {
+    const h = harness((path, method) => ok({ success: true, data: method === 'GET' ? { _id: ID, externalLinks: { figma: ['https://figma.com/a'], documentation: ['https://docs.x/b'] } } : { _id: ID } }))
+    await h.call('project_update', { id: ID, externalLinks: { figma: ['https://figma.com/a', 'https://figma.com/c'] } })
+    expect(writes(h)).toEqual([{ method: 'PUT', path: `/api/projects/${ID}`, body: { externalLinks: { figma: ['https://figma.com/a', 'https://figma.com/c'], documentation: ['https://docs.x/b'] } } }])
+    // Both lists given: no read needed.
+    const both = created({ _id: ID })
+    await both.call('project_update', { id: ID, externalLinks: { figma: [], documentation: ['https://docs.x/b'] } })
+    expect(both.sent.map(r => r.method)).toEqual(['PUT'])
+  })
+
   it('task_create: Kanvaro\'s names, assignees as { user } with "me" from the token, no rates', async () => {
     const h = created({ _id: ID, title: 'Fix login', assignedTo: [{ user: kanvaroUser, hourlyRate: 50 }] })
     const { json } = await h.call('task_create', { projectId: ID, title: 'Fix login', category: 'development', assigneeIds: ['me', OTHER], storyId: OTHER, dueDate: '2026-12-05' })

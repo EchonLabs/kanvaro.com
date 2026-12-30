@@ -172,6 +172,15 @@ describe('group B write tools', () => {
       expect(writes(h)[0]?.body).toEqual({ status: 'completed', outcomes: { decisions: ['Ship Friday'], actionItems: [{ description: 'Fix CI', assignedTo: ME, dueDate: '2026-12-20' }] } })
     })
 
+    it('update: outcome parts not given are sent back as they are (Kanvaro replaces the whole object)', async () => {
+      const event = { _id: OTHER, project: { _id: PROJECT }, outcomes: { decisions: ['Ship Friday'], notes: 'Old notes', velocity: 21,
+        actionItems: [{ _id: 'a1', description: 'Fix CI', assignedTo: { _id: ME, firstName: 'Me' }, dueDate: '2026-12-20T00:00:00.000Z', status: 'pending' }] } }
+      const h = kanvaro(member('sprint_event:view'), (path, method) => (method === 'GET' && path.startsWith('/api/sprint-events/') ? ok(event) : undefined))
+      await h.call('sprint_event_save', { id: OTHER, outcomes: { notes: 'Went well' } })
+      expect(writes(h)[0]?.body).toEqual({ outcomes: { decisions: ['Ship Friday'], notes: 'Went well', velocity: 21,
+        actionItems: [{ description: 'Fix CI', assignedTo: ME, dueDate: '2026-12-20T00:00:00.000Z', status: 'pending' }] } })
+    })
+
     it('meeting links must be https; times must be in order', async () => {
       const h = kanvaro(member('sprint_event:view'))
       expect((await h.call('sprint_event_save', { ...create, meetingLink: 'javascript:alert(1)' })).result.isError).toBe(true)

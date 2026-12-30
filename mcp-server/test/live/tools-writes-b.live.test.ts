@@ -100,6 +100,12 @@ describe.skipIf(!LIVE)('group B write tools as each test role (live Kanvaro)', (
       const saved = await db().collection('sprintevents').findOne({ _id: oid(evId) })
       expect(String(saved?.project), 'event stays in Alpha').toBe(ALPHA)
       expect(saved?.status, `event_update: ${up.text}`).toBe(up.error ? 'scheduled' : 'completed')
+      if (!up.error) {
+        // Kanvaro replaces the whole outcomes object: notes alone must keep the decisions (PR #954 review).
+        const notes = await as('sprint_event_save', { id: evId, outcomes: { notes: 'Went well' } })
+        const kept = (await db().collection('sprintevents').findOne({ _id: oid(evId) }))?.outcomes as { decisions?: string[]; notes?: string } | undefined
+        expect([kept?.notes, kept?.decisions], `notes only: ${notes.text}`).toEqual(['Went well', ['MCP write test']])
+      }
     }
 
     // sprint_planning update and poker create on the Alpha test sprint.

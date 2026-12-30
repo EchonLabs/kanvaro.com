@@ -78,6 +78,7 @@ mongosh "mongodb://localhost:27018/kanvaro_mcp" --eval "db.audit_log.find().sort
 
 `confirm_requested` then `confirmed` = a critical change confirmed in the form;
 `confirm_unsupported` = the client said it can't show forms, so nothing changed;
+`confirm_too_long` = the change was too large to show in one form, so nothing changed;
 `confirm_declined` = the form was declined (without your answer: the client claimed forms but didn't
 show this one); `refused` = stopped before anything changed.
 
@@ -143,7 +144,7 @@ data copy, live tests and `mongosh`.
 |---|---|
 | Quick tunnels: random addresses, new on every start, no account | A named tunnel or a reverse proxy with fixed addresses (`kanvaro.<domain>`, `mcp.<domain>`) and real certificates |
 | One MongoDB, no passwords | MongoDB with users: the MCP server's user limited to `kanvaro_mcp` (see the MCP README) |
-| Secrets generated here | Secrets created on the VPS, readable only by root, never copied around |
+| Secrets generated here | Secrets created on the VPS, readable only by the container's user (uid 1000), never copied around ([8.6 runbook](../docs/phase-8/8.6-runbook.md#start)) |
 | Test data | Real data, backed up |
 
 ## If something goes wrong

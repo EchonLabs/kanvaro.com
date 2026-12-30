@@ -231,7 +231,7 @@ export const DESCRIPTIONS = {
   },
   project_update: {
     does: 'Changes a project\'s name, description, status, priority, dates, tags or links. Only the fields given change.',
-    when: 'Use it to rename a project, move its dates or change its status.',
+    when: 'Use it to rename a project, move its dates or change its status. A links list (figma or documentation) replaces that list, so send every link to keep; the other list stays.',
     example: { id: PROJECT, status: 'on_hold' },
     cannot: 'It cannot change the team, budget, clients or settings, or delete the project.',
   },
@@ -243,7 +243,7 @@ export const DESCRIPTIONS = {
   },
   task_update: {
     does: 'Changes a task: title, description, status, priority, type, category, assignees, dates, estimate, labels, story, epic, parent or sprint. Only the fields given change.',
-    when: 'Use it for "move this to done", "assign it to me" or "push the due date".',
+    when: 'Use it for "move this to done", "assign it to me" or "push the due date". A due date moved later also moves the tasks that depend on it by as many days (Kanvaro does this).',
     example: { id: TASK, status: 'done' },
     cannot: 'It cannot move a task to another project, archive or delete it.',
   },
@@ -297,7 +297,7 @@ export const DESCRIPTIONS = {
   },
   sprint_event_save: {
     does: 'Creates a sprint event such as a review or retrospective (without id) or updates one (with id), including its status and outcomes.',
-    when: 'Use it to schedule a ceremony or record what it decided. To create, give projectId, sprintId, eventType, title, scheduledDate and duration.',
+    when: 'Use it to schedule a ceremony or record what it decided. To create, give projectId, sprintId, eventType, title, scheduledDate and duration. Each outcomes part given replaces that part; the rest stays.',
     example: { projectId: PROJECT, sprintId: SPRINT, eventType: 'retrospective', title: 'Sprint 14 retro', scheduledDate: '2026-12-14', startTime: '15:00', duration: 60 },
     cannot: 'It cannot create recurring events, attach files or delete an event.',
   },
@@ -345,7 +345,7 @@ export const DESCRIPTIONS = {
   },
   tasks_bulk: {
     does: 'Changes many tasks at once (`action`): the same change to up to 50 tasks, up to 50 new tasks in a project, or the order of a column.',
-    when: 'Use it for "move all these to done" or "add these 12 tasks". The user confirms in a form; each task is checked by Kanvaro.',
+    when: 'Use it for "move all these to done" or "add these 12 tasks". The user confirms in a form; each task is checked by Kanvaro. A later due date also moves dependent tasks; listed tasks go blockers first.',
     example: { action: 'update_many', taskIds: [TASK, OTHER_TASK], changes: { status: 'done' } },
     cannot: 'It cannot delete tasks (use delete_item), import a CSV file directly, or change more than 50 tasks in one call.',
   },

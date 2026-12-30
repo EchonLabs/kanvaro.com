@@ -17,6 +17,7 @@ const SPRINT = '6650f1c2a9e4b3d2c1f00e04'
 const BO = '6650f1c2a9e4b3d2c1f00b02'
 const ANA = '6650f1c2a9e4b3d2c1f00b01'
 
+type Item = Record<string, unknown>
 type Perms = { globalPermissions?: string[]; projectPermissions?: Record<string, string[]>; accessibleProjects?: string[] }
 const member = (...perms: string[]): Perms => ({ globalPermissions: [], projectPermissions: { [PROJECT]: perms }, accessibleProjects: [PROJECT] })
 const ALL = member('financial:manage_budget', 'financial:create_expense', 'financial:create_income', 'financial:budget_handling')
@@ -102,6 +103,23 @@ describe('finance_write (C8)', () => {
     expect((await h.confirmed('finance_write', { projectId: PROJECT, action: 'update_income', incomeId: INC, paidStatus: 'paid', receivedById: 'me' })).summary).toMatch(/^Change the income entry INV-12 of project "Alpha": paid status not set → paid\./)
     expect((await h.confirmed('finance_write', { projectId: PROJECT, action: 'add_income', invoiceNumber: 'X', category: 'materials', description: 'x', utilizableBudget: 1, approvedDate: '2026-11-30' })).text).toBe('category is one of: invoice, consulting, other.')
     expect(writes(h).map(w => `${w.method} ${w.path}`)).toEqual([`POST /api/projects/${PROJECT}/income`, `PUT /api/projects/${PROJECT}/income`])
+  })
+
+  it('update_income sends the whole entry, as Kanvaro replaces it: nothing else is cleared', async () => {
+    const entry = { _id: INC, invoiceNumber: 'INV-7', category: 'invoice', subCategory: 'other', customSubCategory: 'Retainer', description: 'Q4', utilizableBudget: 5000, approvedDate: '2026-11-01T00:00:00.000Z', actualStartDate: '2026-11-05T00:00:00.000Z', paidStatus: 'paid', receivedBy: BO,
+      attachments: [{ name: 'inv.pdf', url: '/uploads/inv.pdf', size: 10, type: 'application/pdf', uploadedBy: { _id: BO, firstName: 'Bo' }, uploadedAt: '2026-11-02T00:00:00.000Z' }] }
+    const withIncome = (data: Item[]) => kanvaro(ALL, (path, method) => (method === 'GET' && path === `/api/projects/${PROJECT}/income` ? ok({ success: true, data }) : undefined))
+    const h = withIncome([entry])
+    expect((await h.confirmed('finance_write', { projectId: PROJECT, action: 'update_income', incomeId: INC, description: 'Q4 retainer' })).result.isError).toBeFalsy()
+    expect(writes(h).at(-1)!.body).toEqual({
+      incomeId: INC, invoiceNumber: 'INV-7', category: 'invoice', subCategory: 'other', customSubCategory: 'Retainer', description: 'Q4 retainer', utilizableBudget: 5000,
+      approvedDate: '2026-11-01T00:00:00.000Z', actualStartDate: '2026-11-05T00:00:00.000Z', paidStatus: 'paid', receivedBy: BO,
+      attachments: [{ name: 'inv.pdf', url: '/uploads/inv.pdf', size: 10, type: 'application/pdf', uploadedBy: BO, uploadedAt: '2026-11-02T00:00:00.000Z' }],
+    })
+    // Marking an unpaid entry paid needs who received it, before anything is asked.
+    const unpaid = withIncome([{ ...entry, paidStatus: 'unpaid', receivedBy: undefined }])
+    expect((await unpaid.confirmed('finance_write', { projectId: PROJECT, action: 'update_income', incomeId: INC, paidStatus: 'paid' })).text).toBe('A paid entry needs receivedById.')
+    expect(writes(unpaid)).toHaveLength(0)
   })
 
   it('set_member_rate: through the team route, team members only, with the old and new rate shown (F27)', async () => {

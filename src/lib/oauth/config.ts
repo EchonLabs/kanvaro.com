@@ -1,5 +1,7 @@
 export const ACCESS_TOKEN_TTL = 900 // 15 minutes
 export const REFRESH_TOKEN_TTL = 7 * 24 * 3600 // 7 days
+/** A sign-in (refresh token family) ends this long after it began, however often it is refreshed. */
+export const REFRESH_FAMILY_MAX_TTL = 30 * 24 * 3600 // 30 days
 export const REFRESH_REUSE_GRACE_MS = 30 * 1000 // 30 seconds
 export const CODE_TTL = 60 // 60 seconds
 export const SCOPE = 'kanvaro'

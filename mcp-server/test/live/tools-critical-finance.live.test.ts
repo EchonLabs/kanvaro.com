@@ -81,7 +81,16 @@ describe.skipIf(!LIVE)('finance_write as each test role (live Kanvaro)', () => {
 
     const exp = await tryStep('expense', { action: 'add_expense', name: `${P} laptops`, unitPrice: 1500, quantity: 2, expenseDate: today(), category: 'materials' }, () => count('expenses', { project: oid }))
     if (!exp.error) expect((await (await db()).collection('expenses').findOne({ project: oid }))?.fullAmount, 'expense total').toBe(3000)
-    await tryStep('income', { action: 'add_income', invoiceNumber: `${P}-1`, category: 'consulting', description: 'Phase 1', utilizableBudget: 8000, approvedDate: today() }, () => count('projectincomes', { project: oid }))
+    const inc = await tryStep('income', { action: 'add_income', invoiceNumber: `${P}-1`, category: 'consulting', description: 'Phase 1', utilizableBudget: 8000, approvedDate: today() }, () => count('projectincomes', { project: oid }))
+    if (!inc.error) {
+      // Kanvaro's income PUT replaces the whole entry: a one-field change must keep the rest (PR #954 review).
+      const before = await (await db()).collection('projectincomes').findOne({ project: oid })
+      const up = await as('finance_write', { projectId: id, action: 'update_income', incomeId: String(before!._id), description: 'Phase 1 (revised)' })
+      expect(up.error, `income edit: ${up.text}`).toBe(false)
+      const after = await (await db()).collection('projectincomes').findOne({ _id: before!._id })
+      expect([after?.description, after?.invoiceNumber, after?.utilizableBudget, String(after?.approvedDate)], 'only the description changed')
+        .toEqual(['Phase 1 (revised)', before!.invoiceNumber, 8000, String(before!.approvedDate)])
+    }
     await tryStep('burn_rate', { action: 'record_burn_rate', date: today(), plannedBurn: 100, actualBurn: 120, velocity: 10, capacity: 80, utilization: 0.75 }, () => count('burnrates', { project: oid }))
     const rate = await as('finance_write', { projectId: id, action: 'set_member_rate', memberId: teammate, hourlyRate: 95 })
     row['rate'] = rate.error ? 'no' : 'ok'

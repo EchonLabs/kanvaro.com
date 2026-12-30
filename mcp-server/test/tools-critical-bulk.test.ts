@@ -51,6 +51,21 @@ describe('tasks_bulk (C2)', () => {
     expect(r.json).toEqual({ updated: [T1, T2], failed: [] })
   })
 
+  it('update_many: a new due date says dependents move too, and blockers are changed first', async () => {
+    // T2 depends on T1 (and on a task not listed); T3 depends on T2. Listed in the wrong order.
+    const deps: Record<string, string[]> = { [T2]: [T1, OTHER], [T3]: [T2] }
+    const h = kanvaro(member(), (path, method) => {
+      const id = /^\/api\/tasks\/([0-9a-f]{24})$/.exec(path)?.[1]
+      return method === 'GET' && id && titles[id] ? ok({ success: true, data: { _id: id, displayId: titles[id][0], title: titles[id][1], project: { _id: PROJECT }, dependencies: (deps[id] ?? []).map(d => ({ _id: d })) } }) : undefined
+    })
+    const r = await h.confirmed('tasks_bulk', { action: 'update_many', taskIds: [T3, T2, T1], changes: { dueDate: '2026-12-20' } })
+    expect(r.summary).toMatch(/Kanvaro also moves the tasks that depend on any of these \(and theirs\) by as many days as that task's due date moves later, including tasks not listed here\./)
+    expect(writes(h).map(w => w.path)).toEqual([T1, T2, T3].map(id => `/api/tasks/${id}`))
+    expect(r.json).toEqual({ updated: [T1, T2, T3], failed: [] })
+    // No due date: no note.
+    expect((await h.confirmed('tasks_bulk', { action: 'update_many', taskIds: [T1], changes: { status: 'done' } })).summary).not.toMatch(/also moves/)
+  })
+
   it('F25: never calls Kanvaro\'s bulk, bulk-create or sync routes', async () => {
     const h = kanvaro(member('task:create'))
     await h.confirmed('tasks_bulk', { action: 'update_many', taskIds: [T1], changes: { status: 'done' } })

@@ -95,6 +95,16 @@ describe.skipIf(!LIVE)('project_update, task_link and standup_update as each tes
     const upd = await as('project_update', { id: ALPHA, description: text })
     row['project_update'] = upd.error ? 'no' : 'ok'
     expect((await project())?.description === text, `project_update: ${upd.text}`).toBe(!upd.error)
+    if (role === 'admin') {
+      // Kanvaro empties a links list left out: sending only Figma must keep the documentation links (PR #954 review).
+      const was = (await project())?.externalLinks as { figma?: string[]; documentation?: string[] } | undefined
+      const docs = ['https://docs.example.test/mcp']
+      expect((await as('project_update', { id: ALPHA, externalLinks: { figma: [], documentation: docs } })).error).toBe(false)
+      const figma = await as('project_update', { id: ALPHA, externalLinks: { figma: ['https://figma.com/file/mcp'] } })
+      const links = (await project())?.externalLinks as { figma?: string[]; documentation?: string[] } | undefined
+      expect([links?.figma, links?.documentation], `figma only: ${figma.text}`).toEqual([['https://figma.com/file/mcp'], docs])
+      await as('project_update', { id: ALPHA, externalLinks: { figma: was?.figma ?? [], documentation: was?.documentation ?? [] } })
+    }
 
     // task_link: two fresh tasks in Alpha, A waits for B.
     const make = async (n: string) => (await admin('task_create', { projectId: ALPHA, title: `${P} ${role} ${n}`, category, description: 'Link test.' })).json!.data!._id!

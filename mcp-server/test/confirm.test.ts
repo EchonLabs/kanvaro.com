@@ -22,7 +22,7 @@ import { createMcpEndpoint, mountMcp } from '../src/mcp/server.js'
 import type { PendingKey } from '../src/tools/confirm.js'
 import { CODE, createConfirmationStore, inputHash } from '../src/tools/confirm.js'
 import type { AskUser, ToolRuntime } from '../src/tools/define.js'
-import { defineTool, kanvaroId } from '../src/tools/define.js'
+import { MAX_SUMMARY, defineTool, kanvaroId } from '../src/tools/define.js'
 import { createRateLimiter } from '../src/tools/limits.js'
 
 const log = createLogger({ level: 'error', destination: { write: () => undefined } })
@@ -92,12 +92,12 @@ const itemDelete = defineTool({
   run: async (i, ctx) => ctx.kanvaro.delete(apiPath('tasks', i.id)),
 })
 
-function fakeKanvaro() {
+function fakeKanvaro(title = 'Fix login') {
   const sent: string[] = []
   const fetchImpl: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input))
     sent.push(`${init?.method ?? 'GET'} ${url.pathname}`)
-    const body = init?.method === 'DELETE' ? { deleted: true } : { title: 'Fix login' }
+    const body = init?.method === 'DELETE' ? { deleted: true } : { title }
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }))
   }
   return { sent, fetchImpl, deletes: () => sent.filter(s => s.startsWith('DELETE')) }
@@ -123,8 +123,8 @@ const signedInAs = (userId = 'u1', clientId = 'kanvaro-claude-code'): SignedInCo
 /** The user's answer, as the client sends it back. */
 const answer = (action: 'accept' | 'decline' | 'cancel', confirm?: boolean) => ({ confirm: { action, ...(confirm === undefined ? {} : { content: { confirm } }) } })
 
-function setup(opts: { now?: () => number; writesPerMinute?: number } = {}) {
-  const k = fakeKanvaro()
+function setup(opts: { now?: () => number; writesPerMinute?: number; title?: string } = {}) {
+  const k = fakeKanvaro(opts.title)
   const { runtime, entries } = runtimeWith(k.fetchImpl, opts)
   const call = (args: Record<string, unknown>, ask: AskUser | undefined, userId = 'u1', clientId?: string) =>
     runSignedIn(signedInAs(userId, clientId), () => itemDelete.call(args, runtime, ask)) as Promise<Record<string, unknown>>
@@ -152,6 +152,15 @@ describe('critical tools: the user confirms in the client', () => {
     expect(r).not.toHaveProperty('content')
     expect(h.sent).toEqual([`GET /api/tasks/${ID}`])
     expect(h.entries).toEqual([expect.objectContaining({ action: 'item_delete', outcome: 'ok', target: `task:${ID}`, detail: 'confirm_requested' })])
+  })
+
+  it('a summary too long for one form is refused, never shown cut', async () => {
+    const h = setup({ title: 'x'.repeat(MAX_SUMMARY) })
+    const r = await h.call({ id: ID }, { canAsk: true })
+    expect(r).not.toHaveProperty('inputRequests')
+    expect(h.textOf(r)).toMatch(/^This change is too large to show in one confirmation form\. Nothing was changed\./)
+    expect(h.deletes()).toHaveLength(0)
+    expect(h.entries).toEqual([expect.objectContaining({ outcome: 'refused', detail: 'confirm_too_long' })])
   })
 
   it('the retry makes the change only when the user accepted and ticked confirm; once', async () => {

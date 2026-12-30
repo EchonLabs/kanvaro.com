@@ -8,6 +8,8 @@ export interface IOAuthRefreshToken extends Document {
   resource: string
   scope: string
   expiresAt: Date
+  /** When the whole sign-in ends; refreshing never goes past it. Missing on tokens made before it existed. */
+  familyExpiresAt?: Date
   rotatedAt: Date | null
   revokedAt: Date | null
   createdAt: Date
@@ -23,6 +25,7 @@ const OAuthRefreshTokenSchema = new Schema<IOAuthRefreshToken>(
     resource: { type: String, required: true },
     scope: { type: String, required: true, default: 'kanvaro' },
     expiresAt: { type: Date, required: true },
+    familyExpiresAt: { type: Date },
     rotatedAt: { type: Date, default: null },
     revokedAt: { type: Date, default: null },
   },

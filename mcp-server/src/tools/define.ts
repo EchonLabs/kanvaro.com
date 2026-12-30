@@ -147,6 +147,8 @@ const ANNOTATIONS: Record<ToolKind, ToolAnnotations> = {
 
 const NAME = /^[a-z][a-z0-9_]{0,63}$/
 const NOT_AUDITED_FIELDS = new Set(['id', 'page', 'limit'])
+/** Longest confirmation summary shown; a longer change is refused, never shown cut. */
+export const MAX_SUMMARY = 4000
 
 let processConfirmations: ConfirmationStore | undefined
 const confirmationsOf = (rt: ToolRuntime) => rt.confirmations ?? (processConfirmations ??= createConfirmationStore())
@@ -228,7 +230,11 @@ export function defineTool<S extends z.ZodRawShape>(spec: ToolSpec<S>): Tool {
         }
         const key = { userId: mcp.userId, clientId: mcp.clientId, tool: spec.name, input: inputHash(input) }
         if (previewing) {
-          const summary = (await spec.preview!(input, ctx)).slice(0, 1000)
+          const summary = await spec.preview!(input, ctx)
+          // Never cut the summary: the change runs on the whole input, so the user must see all of it.
+          if (summary.length > MAX_SUMMARY) {
+            return refuse('confirm_too_long', 'This change is too large to show in one confirmation form. Nothing was changed. Split it into smaller changes.')
+          }
           const { code } = confirmationsOf(rt).issue(key)
           log.info({ outcome: 'ok', ms: Date.now() - started }, 'confirmation requested')
           audit({ outcome: 'ok', ...(target ? { target } : {}), detail: joinDetail('confirm_requested', fields) })
