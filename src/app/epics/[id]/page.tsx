@@ -252,7 +252,7 @@ export default function EpicDetailPage() {
         <div className="flex flex-col items-center justify-center py-24 gap-4 text-center">
           <XCircle className="h-12 w-12 text-[var(--apple-system-red)]" />
           <h2 className="text-[22px] font-semibold text-[var(--apple-label)]">{error || 'Epic not found'}</h2>
-          <Button onClick={() => router.back()} className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition">
+          <Button onClick={() => router.back()} className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-5 h-9 hover:opacity-90 apple-transition">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Go Back
           </Button>

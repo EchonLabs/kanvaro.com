@@ -1,3 +1,33 @@
+# [1.57.0](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.3...v1.57.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* add aria labels to sidebar toggle ([c8413c6](https://github.com/EchonLabs/kanvaro.com/commit/c8413c66d360ed44a0d0205546c7b966d8a5026d))
+* hide remove photo after removal and enlarge touch targets ([54f63de](https://github.com/EchonLabs/kanvaro.com/commit/54f63de4971d0717ec7e4ff2ff6798a127a87301))
+* improve version label contrast and notification button name ([6578105](https://github.com/EchonLabs/kanvaro.com/commit/6578105efee54e9612c9dc33efdab61bb1ce5709))
+* keep keyboard, filters and load errors working on projects page ([6549f71](https://github.com/EchonLabs/kanvaro.com/commit/6549f714378ed97d5f8153ddafae23ce52197ee9))
+* keep project results on screen while new ones load ([939c226](https://github.com/EchonLabs/kanvaro.com/commit/939c226fef8ec0b0ccc55497bbb5258290ab147f))
+* keep test suite menu actions from opening the suite ([fa540d1](https://github.com/EchonLabs/kanvaro.com/commit/fa540d12677822aa14aa7aeb1e9da4be87767804))
+* label icon buttons and search boxes, darken faint insights text ([fd43a2f](https://github.com/EchonLabs/kanvaro.com/commit/fd43a2f33bbd5d72ba20183470ac61ed6867d4c1))
+* label project values, search and filters for screen readers ([a0c7ff0](https://github.com/EchonLabs/kanvaro.com/commit/a0c7ff0d7aabed1082f24c09aee8eae64e370f09))
+* make profile page accessible and save changes across tabs ([3d65dd4](https://github.com/EchonLabs/kanvaro.com/commit/3d65dd41c18d8b5374440f1d68cfe5e01d24902a))
+* make switch off state visible ([157cec6](https://github.com/EchonLabs/kanvaro.com/commit/157cec6f9ad43e71c3bebe4b2e31fd1c1db25ee0))
+* open the edit form for projects without a total budget ([3ef319d](https://github.com/EchonLabs/kanvaro.com/commit/3ef319dcd3651e519198ef266d3891a4c74d9f51))
+* resolve budget, tab and suite delete blockers on project page ([c5f0874](https://github.com/EchonLabs/kanvaro.com/commit/c5f087487e97e79192971143115cb8a618d15eb3))
+* resolve create and edit project blockers ([29a7021](https://github.com/EchonLabs/kanvaro.com/commit/29a70217eac6e290fb4616914e6987b401806f84))
+* resolve ux issues in the create and edit project wizard ([9a4e4af](https://github.com/EchonLabs/kanvaro.com/commit/9a4e4af93ea1dab758fc69951ef0036f6d8e4c03))
+* resolve ux issues on the project page ([afecdfd](https://github.com/EchonLabs/kanvaro.com/commit/afecdfdcbf7b5be852dae6a11decb48c2496f3e1))
+* show negative amount errors beside the field that caused them ([666c0bb](https://github.com/EchonLabs/kanvaro.com/commit/666c0bb20edd2a920ba9b64da8d724d0acd77d75))
+* stop the false unsaved warning when approval is turned off ([0535a9b](https://github.com/EchonLabs/kanvaro.com/commit/0535a9b555c2ddae297ed17825c7951ad8a10d0b))
+* trap focus and restore it in confirmation modal ([5cc6814](https://github.com/EchonLabs/kanvaro.com/commit/5cc681450ebc653ee0e73ce6f4a6ab030111638b))
+* validate password inline and mark 2FA as coming soon ([2785884](https://github.com/EchonLabs/kanvaro.com/commit/27858848f3433f6d26dac308d6040543942fb1c7))
+
+
+### Features
+
+* share one theme control between header and profile ([8ffa383](https://github.com/EchonLabs/kanvaro.com/commit/8ffa3839ac8452f3d1d42597aba1e03b67344fe6))
+
 ## [1.56.3](https://github.com/EchonLabs/kanvaro.com/compare/v1.56.2...v1.56.3) (2026-12-29)
 
 

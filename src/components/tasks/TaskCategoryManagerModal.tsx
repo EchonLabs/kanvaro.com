@@ -369,7 +369,7 @@ export default function TaskCategoryManagerModal({
                 <Button
                   type="submit"
                   disabled={saving || !newTitle.trim() || !projectId}
-                  className="rounded-full h-10 px-5 text-[14px] bg-[var(--apple-system-blue)] text-white hover:opacity-90 font-medium flex-shrink-0"
+                  className="rounded-full h-10 px-5 text-[14px] bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 font-medium flex-shrink-0"
                 >
                   {saving ? (
                     <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />

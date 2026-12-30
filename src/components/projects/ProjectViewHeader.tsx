@@ -100,17 +100,17 @@ export function ProjectViewHeader({
   const getStatusBadge = (status: string) => {
     const config: Record<string, { bg: string; dot: string; label: string }> = {
       planning: {
-        bg: 'bg-blue-50 text-blue-600 border-blue-200/80 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
+        bg: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
         dot: 'bg-blue-500',
         label: 'Planning'
       },
       active: {
-        bg: 'bg-emerald-50 text-emerald-600 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
+        bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
         dot: 'bg-emerald-500',
         label: 'Active'
       },
       on_hold: {
-        bg: 'bg-amber-50 text-amber-600 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
+        bg: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
         dot: 'bg-amber-500',
         label: 'On Hold'
       },
@@ -120,7 +120,7 @@ export function ProjectViewHeader({
         label: 'Completed'
       },
       cancelled: {
-        bg: 'bg-rose-50 text-rose-600 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
+        bg: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
         dot: 'bg-rose-500',
         label: 'Cancelled'
       },
@@ -250,6 +250,7 @@ export function ProjectViewHeader({
                       variant="ghost"
                       size="icon"
                       onClick={onEditProject}
+                      aria-label="Edit project"
                       className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-lg"
                     >
                       <Edit className="h-4 w-4" />
@@ -269,6 +270,7 @@ export function ProjectViewHeader({
                     variant="ghost"
                     size="icon"
                     onClick={onGoToTeam}
+                    aria-label="View team"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-lg"
                   >
                     <Users className="h-4 w-4" />
@@ -287,6 +289,7 @@ export function ProjectViewHeader({
                     variant="ghost"
                     size="icon"
                     onClick={onGoToReports}
+                    aria-label="Reports and analytics"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-lg"
                   >
                     <BarChart3 className="h-4 w-4" />
@@ -320,15 +323,15 @@ export function ProjectViewHeader({
               {/* Row 1: Duration & Total Budget */}
               <div className="flex items-center gap-2 text-xs flex-wrap">
                 <div className="flex items-center gap-1.5">
-                  <CalendarRange className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                  <span className="text-slate-400 dark:text-slate-500">
+                  <CalendarRange className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
                     Duration: <strong className="font-semibold text-slate-700 dark:text-slate-200">{getDurationText()}</strong>
                   </span>
                 </div>
                 <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
                 <div className="flex items-center gap-1.5">
-                  <Wallet className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                  <span className="text-slate-400 dark:text-slate-500">
+                  <Wallet className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
                     Total Budget: <strong className="font-semibold text-slate-700 dark:text-slate-200">{formatCurrency(project.budget?.total || 0)}</strong>
                   </span>
                 </div>
@@ -338,16 +341,16 @@ export function ProjectViewHeader({
               {/* Row 2: Progress & Team */}
               <div className="flex items-center gap-2 text-xs flex-wrap">
                 <div className="flex items-center gap-1.5">
-                  <Gauge className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                  <span className="text-slate-400 dark:text-slate-500">
+                  <Gauge className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
                     Progress: <strong className="font-semibold text-slate-700 dark:text-slate-200">{progressPercentage}%</strong>
-                    <span className="text-slate-400 dark:text-slate-500 text-[11px] ml-1.5">{tasksCompleted} of {totalTasks} tasks</span>
+                    <span className="text-muted-foreground text-[11px] ml-1.5">{tasksCompleted} of {totalTasks} tasks</span>
                   </span>
                 </div>
                 <span className="text-slate-300 dark:text-slate-700 text-xs select-none">•</span>
                 <div className="flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                  <span className="text-slate-400 dark:text-slate-500">
+                  <Users className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground">
                     Team: <strong className="font-semibold text-slate-700 dark:text-slate-200">{teamCount} {teamCount === 1 ? 'Member' : 'Members'} Assigned</strong>
                   </span>
                 </div>
@@ -392,7 +395,7 @@ export function ProjectViewHeader({
                   </div>
                 )}
                 {teamMembersList.length === 0 && (
-                  <span className="text-xs text-slate-400">No members</span>
+                  <span className="text-xs text-muted-foreground">No members</span>
                 )}
               </div>
             </div>
