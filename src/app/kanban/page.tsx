@@ -1353,7 +1353,7 @@ function SortableTask({
               )}
               {assignee && (
                 <TruncateTooltip text={`${assignee.firstName} ${assignee.lastName}`}>
-                  <div className="h-5 w-5 rounded-full bg-[var(--apple-system-blue)] flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0 select-none">
+                  <div className="h-5 w-5 rounded-full bg-[var(--apple-system-blue-solid)] flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0 select-none">
                     {assignee.firstName?.[0]?.toUpperCase() ?? '?'}
                   </div>
                 </TruncateTooltip>

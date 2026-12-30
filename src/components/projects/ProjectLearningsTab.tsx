@@ -246,6 +246,7 @@ export function ProjectLearningsTab({
               <Input
                 type="text"
                 placeholder="Search lessons, tags, authors..."
+                aria-label="Search lessons"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value)

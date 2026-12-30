@@ -1199,7 +1199,7 @@ const handlePageChange = (newPage: number) => {
                     canCreateTask ? (
                         <Button
                             onClick={() => router.push('/tasks/create-new-task')}
-                            className="rounded-full bg-[var(--apple-system-blue)] text-white px-4 py-2 text-[15px] font-semibold hover:opacity-90 apple-transition"
+                            className="rounded-full bg-[var(--apple-system-blue-solid)] text-white px-4 py-2 text-[15px] font-semibold hover:opacity-90 apple-transition"
                         >
                             <Plus className="h-4 w-4 mr-2" />
                             New Task

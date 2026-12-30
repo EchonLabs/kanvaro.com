@@ -218,8 +218,8 @@ export function AllocateWizard({ mode, currentUserId, onDone }: Props) {
                 <span
                   className={cn(
                     'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-semibold',
-                    index < step && 'bg-[var(--apple-system-green)] text-white',
-                    index === step && 'bg-[var(--apple-system-blue)] text-white',
+                    index < step && 'bg-[var(--apple-system-green-solid)] text-white',
+                    index === step && 'bg-[var(--apple-system-blue-solid)] text-white',
                     index > step && 'bg-[var(--apple-tertiary-fill)]'
                   )}
                 >

@@ -629,7 +629,7 @@ export default function StoriesPage() {
             <PermissionGate permission={Permission.STORY_CREATE}>
               <Button
                 onClick={() => router.push('/stories/create-story')}
-                className="rounded-full bg-[var(--apple-system-blue)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
+                className="rounded-full bg-[var(--apple-system-blue-solid)] text-white text-[15px] font-semibold px-4 h-9 hover:opacity-90 apple-transition"
               >
                 <Plus className="h-4 w-4 mr-2" strokeWidth={1.5} />
                 New Story

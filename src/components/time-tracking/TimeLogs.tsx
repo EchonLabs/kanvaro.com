@@ -2547,7 +2547,7 @@ export function TimeLogs({
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => handleApproveEntries('approve')}
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--apple-radius-md)] text-[13px] font-medium bg-[var(--apple-system-blue)] text-white apple-transition flex-1 sm:flex-none justify-center"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--apple-radius-md)] text-[13px] font-medium bg-[var(--apple-system-blue-solid)] text-white apple-transition flex-1 sm:flex-none justify-center"
             >
               <Check className="h-3.5 w-3.5" />
               Approve

@@ -183,6 +183,7 @@ export default function SortableTask({
                     variant="ghost" 
                     size="sm"
                     className="h-8 w-8 sm:h-6 sm:w-6 p-0 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0"
+                    aria-label={`Actions for ${task.title}`}
                     onClick={(e) => e.stopPropagation()}
                   >
                     <MoreHorizontal className="h-3 w-3 sm:h-4 sm:w-4" />

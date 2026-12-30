@@ -14,7 +14,8 @@ export function ProjectBudgetConsumptionCard({
   actualSpend,
   formatCurrency
 }: ProjectBudgetConsumptionCardProps) {
-  const remaining = Math.max(0, totalBudget - actualSpend)
+  // Negative when over budget: clamping to zero would hide by how much
+  const remaining = totalBudget - actualSpend
   const utilizationPercent = totalBudget > 0 ? Math.min(100, Math.max(0, (actualSpend / totalBudget) * 100)) : 0
   const availablePercent = totalBudget > 0 ? Math.max(0, 100 - utilizationPercent) : 0
 
@@ -36,14 +37,14 @@ export function ProjectBudgetConsumptionCard({
 
           <div>
             <p className="text-sm font-medium text-muted-foreground">Actual Spend</p>
-            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-amber-500 dark:text-amber-400 mt-1">
+            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-amber-700 dark:text-amber-400 mt-1">
               {formatCurrency(actualSpend)}
             </p>
           </div>
 
           <div>
             <p className="text-sm font-medium text-muted-foreground">Remaining</p>
-            <p className="text-2xl sm:text-3xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 mt-1">
+            <p className={`text-2xl sm:text-3xl font-semibold tracking-tight mt-1 ${remaining < 0 ? 'text-red-700 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
               {formatCurrency(remaining)}
             </p>
           </div>

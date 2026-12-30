@@ -1725,7 +1725,7 @@ export default function BacklogPage() {
                 <Button
                   size="sm"
                   onClick={() => router.push('/tasks/create-new-task')}
-                  className="rounded-full h-9 bg-[var(--apple-system-blue)] text-white hover:opacity-90 text-[13px] w-full sm:w-auto"
+                  className="rounded-full h-9 bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 text-[13px] w-full sm:w-auto"
                 >
                   <Plus className="h-3.5 w-3.5 mr-1.5" strokeWidth={1.5} />
                   New Task
@@ -2197,7 +2197,7 @@ export default function BacklogPage() {
                     size="sm"
                     onClick={() => handleOpenSprintModal(selectedTaskIds, selectedStoryIds)}
                     disabled={(selectedTaskCount === 0 && selectedStoryCount === 0) || assigningSprint}
-                    className="rounded-full h-9 bg-[var(--apple-system-blue)] text-white hover:opacity-90 text-[13px] px-3.5 transition-colors"
+                    className="rounded-full h-9 bg-[var(--apple-system-blue-solid)] text-white hover:opacity-90 text-[13px] px-3.5 transition-colors"
                   >
                     {assigningSprint ? (
                       <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />

@@ -868,7 +868,7 @@ export default function MembersPage() {
               Members
               <span className={cn(
                 'ml-0.5 text-[11px] px-1.5 py-0.5 rounded-full font-semibold',
-                activeTab === 'members' ? 'bg-[var(--apple-system-blue)] text-white' : 'bg-[var(--apple-fill)] text-[var(--apple-secondary-label)]'
+                activeTab === 'members' ? 'bg-[var(--apple-system-blue-solid)] text-white' : 'bg-[var(--apple-fill)] text-[var(--apple-secondary-label)]'
               )}>
                 {membersPagination.total}
               </span>
@@ -879,7 +879,7 @@ export default function MembersPage() {
               {pendingInvitations.length > 0 && (
                 <span className={cn(
                   'ml-0.5 text-[11px] px-1.5 py-0.5 rounded-full font-semibold',
-                  activeTab === 'invitations' ? 'bg-amber-500 text-white' : 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                  activeTab === 'invitations' ? 'bg-amber-700 text-white' : 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                 )}>
                   {pendingInvitations.length}
                 </span>

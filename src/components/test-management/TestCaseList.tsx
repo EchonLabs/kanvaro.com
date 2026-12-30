@@ -304,6 +304,7 @@ export default function TestCaseList({
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search test cases..."
+              aria-label="Search test cases"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10 w-full"
@@ -389,6 +390,7 @@ export default function TestCaseList({
                 type="checkbox"
                 checked={selectedCases.length === testCases.length}
                 onChange={handleSelectAll}
+                aria-label="Select all test cases"
                 className="rounded"
               />
               <span className="text-sm text-muted-foreground">
@@ -422,6 +424,7 @@ export default function TestCaseList({
                         type="checkbox"
                         checked={selectedCases.includes(testCase._id)}
                         onChange={() => handleSelectCase(testCase._id)}
+                        aria-label={`Select ${testCase.title}`}
                         onClick={(e) => e.stopPropagation()}
                         className="rounded"
                       />
@@ -469,6 +472,7 @@ export default function TestCaseList({
                             variant="ghost"
                             size="sm"
                             className="h-6 w-6 p-0"
+                            aria-label={`Actions for ${testCase.title}`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <MoreHorizontal className="h-3 w-3" />
