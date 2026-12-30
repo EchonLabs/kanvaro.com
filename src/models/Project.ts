@@ -68,6 +68,11 @@ export interface IProject extends Document {
       title: string
       order: number
     }>
+    /**
+     * Estimate assistant (F12): the time limit offered for "I don't know"
+     * while the project has fewer than 10 finished tasks. Default 4 hours.
+     */
+    estimateStartingLimitHours?: number
   }
   tags: string[]
   customFields: Record<string, any>
@@ -173,7 +178,8 @@ const ProjectSchema = new Schema<IProject>({
       key: { type: String, required: true, trim: true, maxlength: 50 },
       title: { type: String, required: true, trim: true, maxlength: 50 },
       order: { type: Number, required: true }
-    }]
+    }],
+    estimateStartingLimitHours: { type: Number, default: 4, min: 0.5, max: 40 }
   },
   tags: [{ type: String, trim: true }],
   customFields: { type: Schema.Types.Mixed, default: {} },

@@ -149,6 +149,23 @@ export interface ITask extends Document {
     dueSoon24h?: boolean
     overdue?: boolean
   }
+  /**
+   * Estimate assistant (F12): each answer to "Do you have a rough idea how long
+   * this will take?", oldest first. Kept apart from the estimate so the first
+   * guess survives later changes. No user field on purpose: no figure per
+   * person can be built from it.
+   */
+  estimateGuesses?: Array<{
+    kind: 'guess' | 'unknown'
+    guessMinutes?: number
+    limitMinutes?: number
+    loggedMinutesAtGuess: number
+    suggestedLowMinutes?: number
+    suggestedHighMinutes?: number
+    basis?: 'type' | 'project' | 'starting_limit' | 'none'
+    sampleSize?: number
+    createdAt: Date
+  }>
   comments?: Array<{
     _id?: mongoose.Types.ObjectId
     content: string
@@ -396,6 +413,23 @@ const TaskSchema = new Schema<ITask>({
   remindersSent: {
     dueSoon24h: { type: Boolean, default: false },
     overdue: { type: Boolean, default: false }
+  },
+  // Estimate assistant (F12). Not an estimate field, so the estimate lock
+  // hooks below do not watch it.
+  estimateGuesses: {
+    type: [{
+      _id: false,
+      kind: { type: String, enum: ['guess', 'unknown'], required: true },
+      guessMinutes: { type: Number, min: 0 },
+      limitMinutes: { type: Number, min: 0 },
+      loggedMinutesAtGuess: { type: Number, min: 0, default: 0 },
+      suggestedLowMinutes: { type: Number, min: 0 },
+      suggestedHighMinutes: { type: Number, min: 0 },
+      basis: { type: String, enum: ['type', 'project', 'starting_limit', 'none'] },
+      sampleSize: { type: Number, min: 0 },
+      createdAt: { type: Date, default: Date.now }
+    }],
+    default: undefined
   },
   comments: [{
     content: { type: String, required: true, trim: true, maxlength: 2000 },
