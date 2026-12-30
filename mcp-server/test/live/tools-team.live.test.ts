@@ -49,6 +49,9 @@ describe.skipIf(!LIVE)('team_overview as each test role (live Kanvaro)', () => {
     expect(risk.error, risk.text).toBe(false)
     expect(risk.text).not.toMatch(SECRETS)
     const r = risk.json as unknown as { overdue: { count: number }; blocked: { count: number } }
+    // The test data has a task waiting on an unfinished one; roles that see every project must
+    // find it (Kanvaro's list once stopped filling in dependencies and this went silently to 0).
+    if (ALL.has(who)) expect(r.blocked.count, 'finds the blocked test task').toBeGreaterThan(0)
     const hidden = await as('team_overview', { view: 'by_person', projectId: beta })
     expect(hidden.error, `Beta: ${hidden.text}`).toBe(!ALL.has(who))
 

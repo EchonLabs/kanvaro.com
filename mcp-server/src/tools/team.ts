@@ -18,7 +18,8 @@ import { z } from 'zod'
 import type { Tool, ToolContext } from './define.js'
 import { defineTool } from './define.js'
 import { descriptionOf } from './descriptions.js'
-import { kanvaroId } from './inputs.js'
+import { kanvaroId, unwrap } from './inputs.js'
+import { apiPath, KanvaroError } from '../kanvaro/client.js'
 import { requireAccess } from './access.js'
 
 type Item = Record<string, unknown>
@@ -97,6 +98,36 @@ async function byPerson(ctx: ToolContext, projectId: string | undefined) {
   return { asOf: day, openTasks: tasks.length, people, note: cutNote(tasks.length, total) }
 }
 
+/** Ids of the tasks a task depends on; Kanvaro's list gives bare ids (it stopped filling them in). */
+const depIds = (t: Item) => (Array.isArray(t.dependencies) ? t.dependencies.map(idOf).filter(Boolean) : [])
+/** Dependencies looked up one by one, at most this many per call. */
+const MAX_LOOKUPS = 25
+
+/**
+ * The unfinished tasks that open tasks wait on, by id. Found in the user's own open-task list
+ * first; the rest (another project, or past the 500) are read as the user, so a task they can't
+ * open is never shown.
+ */
+async function blockers(ctx: ToolContext, open: Item[]): Promise<Map<string, Item>> {
+  const known = new Map(open.map(t => [idOf(t), t] as const))
+  const found = new Map<string, Item>()
+  const missing: string[] = []
+  for (const id of new Set(open.flatMap(depIds))) {
+    const t = known.get(id)
+    if (t) found.set(id, t)
+    else missing.push(id)
+  }
+  for (const id of missing.slice(0, MAX_LOOKUPS)) {
+    try {
+      const t = unwrap(await ctx.kanvaro.get(apiPath('tasks', id))) as Item
+      if (t && typeof t === 'object' && !isFinished(t)) found.set(id, t)
+    } catch (err) {
+      if (!(err instanceof KanvaroError) || (err.kind !== 'forbidden' && err.kind !== 'not_found')) throw err
+    }
+  }
+  return found
+}
+
 async function atRisk(ctx: ToolContext, projectId: string | undefined) {
   const day = today()
   const yesterday = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
@@ -104,8 +135,9 @@ async function atRisk(ctx: ToolContext, projectId: string | undefined) {
   const open = await sweep(ctx, { project: projectId, excludeStatus: FINISHED.join(',') })
   const late = overdue.tasks.filter(t => isOverdue(t, day)).sort(byDue)
   const daysLate = (t: Item) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${dueOf(t)}T00:00:00Z`)) / 86_400_000)
+  const waitingOn = await blockers(ctx, open.tasks)
   const blocked = open.tasks
-    .map(t => ({ t, waitingOn: (Array.isArray(t.dependencies) ? (t.dependencies as Item[]) : []).filter(d => d && typeof d === 'object' && !FINISHED.includes(str(d.status))) }))
+    .map(t => ({ t, waitingOn: depIds(t).map(id => waitingOn.get(id)).filter((d): d is Item => Boolean(d)) }))
     .filter(x => x.waitingOn.length)
   return {
     asOf: day,

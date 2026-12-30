@@ -17,26 +17,31 @@ const CY = user('6650f1c2a9e4b3d2c1f00b02', 'Cy')
 const project = (id: string) => ({ _id: id, name: id === ALPHA ? 'Alpha' : 'Beta' })
 
 type T = Record<string, unknown>
-const task = (n: number, p: string, status: string, who: T[], due?: string, deps: T[] = []): T => ({
+// Kanvaro's list gives dependencies as bare ids (it stopped filling them in).
+const task = (n: number, p: string, status: string, who: T[], due?: string, deps: string[] = []): T => ({
   _id: `6650f1c2a9e4b3d2c1f00c0${n}`, displayId: `T-${n}`, title: `Task ${n}`, status, priority: 'medium', project: project(p),
   assignedTo: who.map(u => ({ user: u, hourlyRate: 80 })), dueDate: due ? `${due}T00:00:00.000Z` : undefined, dependencies: deps,
 })
+/** A task the user can't open: Kanvaro answers 404. */
+const HIDDEN_TASK = '6650f1c2a9e4b3d2c1f00c99'
 const T3 = task(3, ALPHA, 'todo', [CY])
 const T5 = task(5, BETA, 'done', [BO], '2026-11-20')
 const TASKS = [
   task(1, ALPHA, 'todo', [BO], '2026-11-25'),
-  task(2, ALPHA, 'in_progress', [BO], '2026-12-10', [{ _id: T3._id, displayId: 'T-3', title: 'Task 3', status: 'todo' }]),
+  task(2, ALPHA, 'in_progress', [BO], '2026-12-10', [T3._id as string, HIDDEN_TASK]),
   T3,
   task(4, ALPHA, 'review', [], '2026-12-01'),
   T5,
   task(6, BETA, 'cancelled', [CY]),
-  task(7, BETA, 'in_progress', [CY], undefined, [{ _id: T5._id, displayId: 'T-5', title: 'Task 5', status: 'done' }]),
+  task(7, BETA, 'in_progress', [CY], undefined, [T5._id as string]),
 ]
 
 /** A fake task list that applies the filters the tool sends, and pages. */
 function kanvaro(all: T[] = TASKS) {
   const h: ReturnType<typeof harness> = harness((path): Reply => {
     if (path === '/api/auth/permissions') return ok({ userRole: 'project_manager', globalPermissions: [], projectPermissions: {}, accessibleProjects: [ALPHA, BETA] })
+    const one = /^\/api\/tasks\/([0-9a-f]{24})$/.exec(path)
+    if (one) { const t = all.find(x => x._id === one[1]); return t ? ok({ success: true, data: t }) : { status: 404, body: {} } }
     if (path !== '/api/tasks') return { status: 404, body: {} }
     const q = h.calls.at(-1)!.searchParams
     const excluded = (q.get('excludeStatus') ?? '').split(',').filter(Boolean)
@@ -72,8 +77,18 @@ describe('team_overview (Phase 6)', () => {
     const j = (await h.call('team_overview', { view: 'at_risk' })).json as { overdue: { count: number; tasks: { displayId: string; daysLate: number }[] }; blocked: { count: number; tasks: { displayId: string; waitingOn: { displayId: string; status: string }[] }[] } }
     expect(j.overdue.tasks.map(t => [t.displayId, t.daysLate])).toEqual([['T-1', 7], ['T-4', 1]])
     expect(j.blocked.count).toBe(1)
-    expect(j.blocked.tasks[0]).toMatchObject({ displayId: 'T-2', waitingOn: [{ displayId: 'T-3', status: 'todo' }] })
+    // T-2 waits on T-3 (found in the list) and on a task the user can't open (left out).
+    expect(j.blocked.tasks.find(t => t.displayId === 'T-2')!.waitingOn).toEqual([expect.objectContaining({ displayId: 'T-3', status: 'todo' })])
+    // T-7 waits only on a done task: not blocked. Only the unknown ids are read one by one.
+    expect(j.blocked.tasks.some(t => t.displayId === 'T-7')).toBe(false)
+    expect(h.calls.filter(u => u.pathname.startsWith('/api/tasks/')).map(u => u.pathname.slice(11)).sort()).toEqual([HIDDEN_TASK, T5._id].sort())
     expect(taskCalls(h)[0]!.searchParams.get('dueDateTo')).toBe('2026-12-01')
+  })
+
+  it('at_risk for one project: a blocker in another project is read as the user', async () => {
+    const h = kanvaro([...TASKS, task(8, BETA, 'todo', [CY], undefined, [T3._id as string])])
+    const j = (await h.call('team_overview', { view: 'at_risk', projectId: BETA })).json as { blocked: { count: number; tasks: { displayId: string; waitingOn: { displayId: string }[] }[] } }
+    expect(j.blocked.tasks.map(t => [t.displayId, t.waitingOn.map(d => d.displayId)])).toEqual([['T-8', ['T-3']]])
   })
 
   it('progress: per project, cancelled left out of the percentage', async () => {
