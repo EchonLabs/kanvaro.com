@@ -135,7 +135,9 @@ export async function PUT(
     // F19: an approved entry is locked for its owner (this check was
     // commented out, so people edited hours after they were approved). Admin,
     // super admin, HR and anyone who can approve time may still correct it.
-    if (timeEntry.isApproved) {
+    // `approvedBy` marks a real approval: entries of projects that need none are
+    // saved with isApproved true and no approver, and stay editable.
+    if (timeEntry.isApproved && timeEntry.approvedBy) {
       const canEditApproved =
         RATE_EDIT_ROLES.includes(requester.role) ||
         (await PermissionService.hasPermission(requesterId, Permission.TIME_TRACKING_APPROVE))
@@ -308,7 +310,7 @@ export async function DELETE(
     // F30: an approved entry is locked for its owner (this check was commented
     // out, so people deleted hours after they were approved). Admin and HR may
     // still remove someone else's approved entry.
-    if (timeEntry.isApproved && isOwner) {
+    if (timeEntry.isApproved && timeEntry.approvedBy && isOwner) {
       return NextResponse.json({ error: 'Cannot delete approved time entry' }, { status: 400 })
     }
 

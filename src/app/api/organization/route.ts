@@ -433,7 +433,10 @@ export async function PUT(request: NextRequest) {
       return invalid('Unknown timezone')
     }
     if (normalized.currency !== undefined && !CURRENCIES.some((c) => c.code === normalized.currency)) {
-      return invalid('Unknown currency')
+      // The settings page sends every field on each save, so a stored code that
+      // is not in the list must not block changes to the other fields.
+      const stored = (await Organization.findOne().select('currency').lean()) as { currency?: string } | null
+      if (normalized.currency !== stored?.currency) return invalid('Unknown currency')
     }
     if (normalized.defaultUserRole !== undefined) {
       const role = String(normalized.defaultUserRole)
