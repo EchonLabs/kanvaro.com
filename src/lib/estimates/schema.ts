@@ -108,3 +108,30 @@ export function toEstimateGuessEntry(
   if (suggestedHighMinutes !== undefined) entry.suggestedHighMinutes = suggestedHighMinutes
   return entry
 }
+
+export type EstimateGuessRead =
+  | { ok: true; input: EstimateGuessInput | null }
+  | { ok: false; error: string }
+
+/**
+ * Reads the optional `estimateGuess` of a task create or edit body. Missing or
+ * null means the person did not answer, which is not an error.
+ */
+export function readEstimateGuess(value: unknown): EstimateGuessRead {
+  if (value === undefined || value === null) return { ok: true, input: null }
+  const parsed = EstimateGuessInputSchema.safeParse(value)
+  if (!parsed.success) {
+    return { ok: false, error: `Invalid estimate answer: ${parsed.error.issues[0]?.message || 'unreadable'}` }
+  }
+  return { ok: true, input: parsed.data }
+}
+
+/**
+ * True for body keys that must never reach a task update directly: update
+ * operators such as `$push`, and the saved guesses themselves (also dotted,
+ * as in `estimateGuesses.0.kind`). Guesses are only added through the checked
+ * `estimateGuess` field.
+ */
+export function isGuardedTaskUpdateKey(key: string): boolean {
+  return key.charAt(0) === '$' || key === 'estimateGuess' || key.split('.')[0] === 'estimateGuesses'
+}

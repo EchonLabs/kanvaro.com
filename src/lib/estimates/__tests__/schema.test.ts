@@ -2,6 +2,8 @@ import mongoose from 'mongoose'
 
 import {
   EstimateGuessInputSchema,
+  isGuardedTaskUpdateKey,
+  readEstimateGuess,
   SuggestBodySchema,
   toEstimateGuessEntry
 } from '../schema'
@@ -96,5 +98,28 @@ describe('toEstimateGuessEntry', () => {
       sampleSize: 0,
       createdAt: now
     })
+  })
+})
+
+describe('readEstimateGuess', () => {
+  it('treats a missing answer as no answer, not an error', () => {
+    expect(readEstimateGuess(undefined)).toEqual({ ok: true, input: null })
+    expect(readEstimateGuess(null)).toEqual({ ok: true, input: null })
+  })
+
+  it('explains what is wrong with an answer it cannot read', () => {
+    const result = readEstimateGuess({ kind: 'guess', basis: 'project', sampleSize: 1 })
+
+    expect(result).toEqual({ ok: false, error: expect.stringContaining('guessHours') })
+  })
+})
+
+describe('isGuardedTaskUpdateKey', () => {
+  it.each(['estimateGuesses', 'estimateGuesses.0.kind', 'estimateGuess', '$push', '$set'])('guards %s', (key) => {
+    expect(isGuardedTaskUpdateKey(key)).toBe(true)
+  })
+
+  it.each(['estimatedHours', 'estimateValue', 'title', 'status', 'assignedTo'])('lets %s through', (key) => {
+    expect(isGuardedTaskUpdateKey(key)).toBe(false)
   })
 })
