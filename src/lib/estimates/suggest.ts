@@ -11,6 +11,9 @@
  *  - a task in progress  → only past tasks that took longer than the time
  *                          already logged
  */
+import { estimationAccuracy } from '@/lib/standup/debt'
+import { minutes } from '@/lib/standup/minutes'
+
 import { median, percentile } from './stats'
 
 /** FR-4: a group needs at least this many finished tasks to be used. */
@@ -116,4 +119,29 @@ export function rangeAfterLogged(
 /** Minutes to hours for display, rounded up to the next half hour. */
 export function toDisplayHours(minutes: number): number {
   return Math.ceil(minutes / 30) / 2
+}
+
+export interface ProjectAccuracy {
+  /** First guesses over the real time, as a percentage. Above 100 means work finished faster than guessed. */
+  percent: number
+  /** How many finished tasks with a guess it is based on. */
+  sampleSize: number
+}
+
+/**
+ * FR-11: how accurate the project's past guesses were. Uses the stand-up
+ * module's measure, counting only time logged after each guess, and gives
+ * nothing below MIN_HISTORY tasks: a percentage from three tasks says more
+ * about those three tasks than about the project.
+ */
+export function projectAccuracy(history: readonly HistoryTask[]): ProjectAccuracy | null {
+  const guessed = history.filter((task) => guessRatio(task) !== null)
+  if (guessed.length < MIN_HISTORY) return null
+  const percent = estimationAccuracy(
+    guessed.map((task) => ({
+      originalEstimateMinutes: minutes(Math.round(task.firstGuessMinutes!)),
+      totalLoggedMinutesOnTask: minutes(Math.round(task.loggedMinutes - task.loggedMinutesAtGuess))
+    }))
+  )
+  return percent === undefined ? null : { percent: Math.round(percent), sampleSize: guessed.length }
 }

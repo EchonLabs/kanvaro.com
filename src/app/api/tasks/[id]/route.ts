@@ -19,6 +19,8 @@ import { resolveBaseUrl } from '@/lib/request-base-url'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { closeCarryForwardItemsForDeletedTask } from '@/lib/standup/carry-forward-service'
 import { hoursToMinutes } from '@/lib/standup/minutes'
+import { isGuardedTaskUpdateKey, readEstimateGuess, toEstimateGuessEntry } from '@/lib/estimates/schema'
+import { loadTotalLoggedOnTasks } from '@/lib/standup/time-logs'
 import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
 import { toIdString } from '@/lib/utils'
 import { settleLateAdditionRoundsForTasks } from '@/lib/standup/poker-closure'
@@ -572,6 +574,17 @@ export async function PUT(
 
     const rawUpdate = await request.json()
     const updateData: Record<string, any> = { ...rawUpdate }
+
+    // F12: saved guesses are only ever added through the checked `$push` below.
+    // Update operators and the guesses field itself are dropped from the body,
+    // or a client could write unchecked guesses straight onto the task.
+    Object.keys(updateData).forEach((key) => {
+      if (isGuardedTaskUpdateKey(key)) delete updateData[key]
+    })
+    const estimateGuess = readEstimateGuess(rawUpdate?.estimateGuess)
+    if (!estimateGuess.ok) {
+      return NextResponse.json({ error: estimateGuess.error }, { status: 400 })
+    }
     console.log('[Task PUT] Incoming payload', {
       taskId,
       receivedKeys: Object.keys(updateData)
@@ -1142,9 +1155,17 @@ export async function PUT(
     const counterRollbackProject = updateData._counterRollbackProject
     delete updateData._counterRollbackProject
 
+    const update: Record<string, any> = { ...updateData, updatedAt: new Date() }
+    if (estimateGuess.input) {
+      // Time already logged when the answer was given, so a later guess is
+      // compared only with the work still left (findFirstGuess, guessRatio).
+      const logged = (await loadTotalLoggedOnTasks([taskId])).get(taskId) ?? 0
+      update.$push = { estimateGuesses: toEstimateGuessEntry(estimateGuess.input, logged) }
+    }
+
     const taskResult = await Task.findOneAndUpdate(
       updateQuery,
-      { ...updateData, updatedAt: new Date() },
+      update,
       { new: true }
     )
       .populate([

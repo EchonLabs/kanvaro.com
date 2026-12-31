@@ -8,6 +8,7 @@ import {
   MIN_HISTORY,
   correctGuess,
   guessRatio,
+  projectAccuracy,
   rangeAfterLogged,
   rangeWithoutGuess,
   toDisplayHours,
@@ -113,5 +114,23 @@ describe('toDisplayHours', () => {
     expect(toDisplayHours(h(3))).toBe(3)
     expect(toDisplayHours(181)).toBe(3.5)
     expect(toDisplayHours(10)).toBe(0.5)
+  })
+})
+
+describe('projectAccuracy (FR-11)', () => {
+  it('compares guesses with the time logged after them', () => {
+    // Each task took twice its guess: guesses were 50% of the real time.
+    const history = Array.from({ length: MIN_HISTORY }, () => task('bug', 5, 2, 1))
+
+    expect(projectAccuracy(history)).toEqual({ percent: 50, sampleSize: MIN_HISTORY })
+  })
+
+  it('gives nothing below the minimum number of guessed tasks', () => {
+    const history = [
+      ...Array.from({ length: MIN_HISTORY - 1 }, () => task('bug', 4, 4)),
+      ...bugs()
+    ]
+
+    expect(projectAccuracy(history)).toBeNull()
   })
 })

@@ -19,6 +19,7 @@ import { logActivity } from '@/lib/activity-logger'
 import { countWords, TASK_TITLE_MAX_WORDS } from '@/lib/text/word-limit'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { CompletionService } from '@/lib/completion-service'
+import { readEstimateGuess, toEstimateGuessEntry } from '@/lib/estimates/schema'
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -711,6 +712,13 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // F12: the answer to "Do you have a rough idea how long this will take?",
+    // saved apart from the estimate. Nothing is logged on a new task yet.
+    const estimateGuess = readEstimateGuess(payload.estimateGuess)
+    if (!estimateGuess.ok) {
+      return NextResponse.json({ error: estimateGuess.error }, { status: 400 })
+    }
+
     // Fetch project and check permissions in parallel for better performance
     const [projectDoc, canCreateTask] = await Promise.all([
       Project.findById(project).select('projectNumber organization name teamMembers createdBy isBillableByDefault settings.taskCategories'),
@@ -864,6 +872,7 @@ export async function POST(request: NextRequest) {
         labels: sanitizeLabels(labels),
         subtasks: sanitizedSubtasks,
         attachments: sanitizeAttachments(attachments, userId),
+        estimateGuesses: estimateGuess.input ? [toEstimateGuessEntry(estimateGuess.input, 0)] : undefined,
         position: nextPosition,
         completedAt,
         isBillable: typeof isBillable === 'boolean'
