@@ -335,7 +335,7 @@ async function buildOversightRow(
  * healthy sprints to find the ones that matter.
  */
 export async function getOrgStandupOversight(organizationId: string): Promise<OrgStandupOversight> {
-  const projects = await Project.find({ organization: organizationId, archived: { $ne: true } })
+  const projects = await Project.find({ organization: organizationId, archived: { $ne: true }, is_deleted: { $ne: true } })
     .select('name')
     .lean() as any[]
   const projectIds = projects.map((project) => project._id)

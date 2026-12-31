@@ -188,7 +188,7 @@ docker-compose up -d
 
 - `MONGODB_URI` - MongoDB connection string
 - `JWT_SECRET` - JWT secret key
-- `REFRESH_TOKEN_SECRET` - Refresh token secret
+- `JWT_REFRESH_SECRET` - Refresh token secret
 
 ### Optional
 

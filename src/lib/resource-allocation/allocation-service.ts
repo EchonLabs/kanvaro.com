@@ -100,7 +100,8 @@ export function activeProjectFilter(organizationId: string) {
     organization: organizationId,
     status: { $in: [...ACTIVE_PROJECT_STATUSES] },
     archived: { $ne: true },
-    isDraft: { $ne: true }
+    isDraft: { $ne: true },
+    is_deleted: { $ne: true }
   }
 }
 

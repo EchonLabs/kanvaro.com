@@ -4,6 +4,7 @@ import { hasDatabaseConfig } from '@/lib/db-config'
 import { User } from '@/models/User'
 import bcrypt from 'bcryptjs'
 import { authenticateUser } from '@/lib/auth-utils'
+import { revokeAllForUser } from '@/lib/oauth'
 
 export async function PUT(request: NextRequest) {
   try {
@@ -57,6 +58,10 @@ export async function PUT(request: NextRequest) {
     await User.findByIdAndUpdate(dbUser._id, {
       password: hashedNewPassword
     })
+
+    // A new password disconnects every AI app the user signed in to (their OAuth refresh tokens),
+    // so someone who knew the old password loses access too.
+    await revokeAllForUser(dbUser._id.toString())
     
     return NextResponse.json({
       message: 'Password updated successfully'

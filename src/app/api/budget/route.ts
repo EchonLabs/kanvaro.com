@@ -4,7 +4,9 @@ import { BudgetEntry } from '@/models/BudgetEntry'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { authenticateUser } from '@/lib/auth-utils'
-import { hasPermission } from '@/lib/permissions/permission-utils'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { checkBudgetValues } from '@/lib/finance/budget-values'
+import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 
 export async function GET(req: NextRequest) {
@@ -24,7 +26,10 @@ export async function GET(req: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '10')
 
     let query: any = {}
-    
+
+    // F8: project:read is held globally by every role (viewers and clients
+    // too), so it limited nothing, and with no projectId this listed every
+    // budget entry in the database. Reads now follow project access.
     if (projectId) {
       // Check if user has access to this project
       const project = await Project.findById(projectId)
@@ -32,12 +37,14 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Project not found' }, { status: 404 })
       }
 
-      const hasAccess = await hasPermission(authResult.user.id, Permission.PROJECT_READ, projectId)
+      const hasAccess = await PermissionService.canAccessProject(authResult.user.id, projectId)
       if (!hasAccess) {
         return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
       }
 
       query.project = projectId
+    } else {
+      query.project = { $in: await PermissionService.getAccessibleProjects(authResult.user.id) }
     }
 
     if (category) {
@@ -88,13 +95,24 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { projectId, amount, currency, category, description, billingReference, isRecurring, recurringFrequency, notes } = body
 
-    // Check if user has permission to manage budget for this project
-    const hasAccess = await hasPermission(authResult.user.id, Permission.FINANCIAL_MANAGE_BUDGET, projectId)
-    if (!hasAccess) {
-      return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    // F29: amount and category were added to the project's budget unchecked
+    // (a string or a negative amount, any key).
+    const invalid = checkBudgetValues({ amount, category }, true)
+    if (invalid) {
+      return NextResponse.json({ error: invalid }, { status: 400 })
     }
 
-    // Verify project exists
+    // Permission and access in this project, in the caller's organisation.
+    const access = await checkProjectAccess({
+      user: authResult.user,
+      projectId,
+      permission: Permission.FINANCIAL_MANAGE_BUDGET
+    })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Project not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
+    }
     const project = await Project.findById(projectId)
     if (!project) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 })

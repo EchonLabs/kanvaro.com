@@ -491,4 +491,16 @@ describe('getOrgStandupOversight', () => {
     expect(result.totals.outstandingDebtMinutes).toBe(180)
     expect(result.totals.overridesIssued).toBe(1)
   })
+
+  it('leaves out the sprints of a deleted project', async () => {
+    const id = new mongoose.Types.ObjectId()
+    const sprintId = new mongoose.Types.ObjectId()
+    await seedProject(id, 'Deleted project')
+    await seedSprint(sprintId, id)
+    await Project.updateOne({ _id: id }, { $set: { is_deleted: true } })
+
+    const oversight = await getOrgStandupOversight(String(organization))
+
+    expect(JSON.stringify(oversight)).not.toContain(String(sprintId))
+  })
 })

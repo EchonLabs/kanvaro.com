@@ -8,8 +8,11 @@ import { invalidateCache } from '@/lib/redis'
 import { CompletionService } from '@/lib/completion-service'
 import mongoose from 'mongoose'
 import { Sprint } from '@/models/Sprint'
+import { Project } from '@/models/Project'
+import { canViewTask } from '@/lib/tasks/task-access'
+import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
+import { logActivity } from '@/lib/activity-logger'
 import { syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
-import { toIdString } from '@/lib/utils'
 
 function scheduleTaskCacheInvalidation(projectIds: string[], organizationId: string) {
   // Best-effort cache invalidation: do not block the API response.
@@ -28,6 +31,55 @@ function scheduleTaskCacheInvalidation(projectIds: string[], organizationId: str
 
     void Promise.allSettled(invalidations)
   })
+}
+
+const BULK_EDITABLE_FIELDS = new Set(['status', 'priority', 'sprint', 'movedFromSprint', 'archived', 'completedAt'])
+
+/** Values check for a bulk update. Returns an error message, or null when fine. */
+async function checkBulkUpdates(
+  updates: Record<string, any>,
+  projectIds: string[],
+  organizationId: string
+): Promise<string | null> {
+  if ('status' in updates) {
+    if (typeof updates.status !== 'string' || !updates.status.trim()) return 'Invalid status - must be a string'
+    for (const projectId of projectIds) {
+      const allowed = await allowedTaskStatuses(projectId, organizationId)
+      if (!allowed.has(updates.status)) return `Status "${updates.status}" is not available in every selected task's project`
+    }
+  }
+  if ('priority' in updates) {
+    const priorities = ((Task.schema.path('priority') as any)?.enumValues ?? []) as string[]
+    if (typeof updates.priority !== 'string' || (priorities.length > 0 && !priorities.includes(updates.priority))) {
+      return 'Invalid priority'
+    }
+  }
+  if ('archived' in updates && typeof updates.archived !== 'boolean') return 'archived must be true or false'
+  if ('completedAt' in updates && updates.completedAt !== null && Number.isNaN(new Date(updates.completedAt).getTime())) {
+    return 'completedAt must be a date or null'
+  }
+  // A sprint belongs to one project: every task must be in that project.
+  for (const field of ['sprint', 'movedFromSprint']) {
+    if (!(field in updates) || updates[field] === null) continue
+    const id = updates[field]
+    if (typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id)) return `Invalid ${field}`
+    // Looked up by _id: older sprints may have no organization field (see
+    // sprints/[id]/complete, which backfills it). Their organisation is then
+    // the one their project belongs to.
+    const sprint = await Sprint.findById(id).select('project organization status').lean() as any
+    if (!sprint) return 'Sprint not found'
+    const inOrganization = sprint.organization
+      ? String(sprint.organization) === String(organizationId)
+      : !!(await Project.exists({ _id: sprint.project, organization: organizationId }))
+    if (!inOrganization) return 'Sprint not found'
+    if (projectIds.some((projectId) => projectId !== String(sprint.project))) {
+      return 'Tasks can only be moved into a sprint of their own project'
+    }
+    if (field === 'sprint' && (sprint.status === 'completed' || sprint.status === 'cancelled')) {
+      return 'Cannot move tasks to a completed or cancelled sprint'
+    }
+  }
+  return null
 }
 
 export async function POST(request: NextRequest) {
@@ -81,171 +133,168 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if user has access to all tasks
-    const tasks = await Task.find({ _id: { $in: validTaskIds }, organization: organizationId })
+    // F25: only `update` remains. `delete` removed tasks with task:update and
+    // no membership check, and nothing in the app used it.
+    if (action !== 'update') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid action. Supported actions: update' },
+        { status: 400 }
+      )
+    }
 
-    if (tasks.length !== validTaskIds.length) {
+    const tasks = await Task.find({ _id: { $in: validTaskIds }, organization: organizationId })
+      .select('project createdBy assignedTo sprint')
+      .lean() as any[]
+
+    // F25: every task must be one the caller can open (404 otherwise, as on
+    // GET), and the caller needs task:update in each task's own project.
+    const permissions = await PermissionService.getUserPermissions(userId)
+    if (tasks.length !== validTaskIds.length || tasks.some((t) => !canViewTask(permissions, t, userId))) {
       return NextResponse.json(
         { success: false, error: 'One or more tasks not found or access denied' },
         { status: 404 }
       )
     }
 
-    // Check if user has permission to update tasks
     const projectIds = Array.from(
       new Set(tasks.map((t) => t.project?.toString()).filter(Boolean))
-    )
-    
+    ) as string[]
+
     for (const projectId of projectIds) {
-      if (projectId) {
-        const canUpdateTasks = await PermissionService.hasPermission(userId, Permission.TASK_UPDATE, projectId)
-        if (!canUpdateTasks) {
-          return NextResponse.json(
-            { success: false, error: 'Access denied to update tasks in this project' },
-            { status: 403 }
-          )
-        }
-      }
-    }
-
-    let result
-
-    switch (action) {
-      case 'update': {
-        if (!updates || typeof updates !== 'object') {
-          return NextResponse.json(
-            { success: false, error: 'Updates are required for update action and must be an object' },
-            { status: 400 }
-          )
-        }
-
-        // Validate status if being updated
-        if (updates.status && typeof updates.status !== 'string') {
-          return NextResponse.json(
-            { success: false, error: 'Invalid status - must be a string' },
-            { status: 400 }
-          )
-        }
-
-        const hasSprintUpdate = Object.prototype.hasOwnProperty.call(updates, 'sprint')
-        let targetSprintId: string | null = null
-
-        if (hasSprintUpdate && updates.sprint !== null && updates.sprint !== undefined) {
-          if (typeof updates.sprint !== 'string' || !mongoose.Types.ObjectId.isValid(updates.sprint)) {
-            return NextResponse.json(
-              { success: false, error: 'Invalid sprint ID' },
-              { status: 400 }
-            )
-          }
-
-          const targetSprint = (await Sprint.findOne({
-            _id: updates.sprint,
-            organization: organizationId
-          })
-            .select('_id project status')
-            .lean()) as { _id: mongoose.Types.ObjectId; project?: mongoose.Types.ObjectId; status?: string } | null
-
-          if (!targetSprint) {
-            return NextResponse.json(
-              { success: false, error: 'Target sprint not found' },
-              { status: 400 }
-            )
-          }
-
-          if (targetSprint.status === 'completed' || targetSprint.status === 'cancelled') {
-            return NextResponse.json(
-              { success: false, error: 'Cannot move tasks to a completed or cancelled sprint' },
-              { status: 400 }
-            )
-          }
-
-          const targetSprintProjectId = toIdString(targetSprint.project)
-          const hasMismatchedProject = tasks.some((t) => toIdString(t.project) !== targetSprintProjectId)
-          if (!targetSprintProjectId || hasMismatchedProject) {
-            return NextResponse.json(
-              { success: false, error: 'Target sprint does not belong to the selected tasks\' project' },
-              { status: 400 }
-            )
-          }
-
-          targetSprintId = toIdString(targetSprint._id)
-        }
-
-        // Capture previous sprints before $set
-        const tasksByOldSprint = new Map<string, mongoose.Types.ObjectId[]>()
-        if (hasSprintUpdate) {
-          for (const task of tasks) {
-            const oldSprintId = toIdString(task.sprint)
-            if (!oldSprintId || oldSprintId === targetSprintId) continue
-            const list = tasksByOldSprint.get(oldSprintId) ?? []
-            list.push(task._id)
-            tasksByOldSprint.set(oldSprintId, list)
-          }
-        }
-
-        result = await Task.updateMany(
-          { _id: { $in: validTaskIds }, organization: organizationId },
-          { $set: updates }
-        )
-
-        for (const [oldSprintId, movedTaskIds] of Array.from(tasksByOldSprint.entries())) {
-          await Sprint.updateOne(
-            { _id: oldSprintId, organization: organizationId },
-            { $pull: { tasks: { $in: movedTaskIds } } }
-          ).catch(err => console.error('Failed to remove tasks from previous sprint in bulk update:', err))
-        }
-
-        if (targetSprintId || updates.assignedTo || updates.subtasks) {
-          if (targetSprintId) {
-            await Sprint.updateOne(
-              { _id: targetSprintId, organization: organizationId, status: { $nin: ['completed', 'cancelled'] } },
-              { $addToSet: { tasks: { $each: validTaskIds.map(id => new mongoose.Types.ObjectId(id)) } } }
-            ).catch(err => console.error('Failed to add tasks to sprint in bulk update:', err))
-          }
-          await syncSprintTeamFromTasks(validTaskIds, organizationId).catch(err =>
-            console.error('Failed to sync sprint team after bulk update:', err)
-          )
-        }
-
-        // Check for story completion if status was updated to 'done' or 'completed'
-        if (updates.status === 'done' || updates.status === 'completed') {
-          // Run completion checks for each updated task in background
-          setImmediate(async () => {
-            try {
-              for (const taskId of validTaskIds) {
-                await CompletionService.handleTaskStatusChange(taskId)
-              }
-            } catch (error) {
-              console.error('Error in bulk task completion service:', error)
-            }
-          })
-        }
-
-        // Invalidate cache for affected projects (best-effort; do not block response)
-        scheduleTaskCacheInvalidation(projectIds, organizationId)
-
-        break
-      }
-
-      case 'delete':
-        result = await Task.deleteMany({ _id: { $in: validTaskIds }, organization: organizationId })
-
-        // Invalidate cache for affected projects (best-effort; do not block response)
-        scheduleTaskCacheInvalidation(projectIds, organizationId)
-
-        break
-
-      default:
+      if (
+        !PermissionService.hasPermissionIn(permissions, Permission.TASK_UPDATE, projectId) ||
+        !PermissionService.canAccessProjectIn(permissions, projectId)
+      ) {
         return NextResponse.json(
-          { success: false, error: 'Invalid action. Supported actions: update, delete' },
-          { status: 400 }
+          { success: false, error: 'Access denied to update tasks in this project' },
+          { status: 403 }
         )
+      }
     }
+
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+      return NextResponse.json(
+        { success: false, error: 'Updates are required for update action and must be an object' },
+        { status: 400 }
+      )
+    }
+
+    // F25: the request object was `$set` on every task as sent (project,
+    // creator, assignees with rates, comments...). Only these fields, which
+    // are what the sprint and board screens send, may change here.
+    const unknown = Object.keys(updates).filter((key) => !BULK_EDITABLE_FIELDS.has(key))
+    if (unknown.length > 0) {
+      return NextResponse.json(
+        { success: false, error: `These fields cannot be changed in bulk: ${unknown.join(', ')}` },
+        { status: 400 }
+      )
+    }
+    const fieldError = await checkBulkUpdates(updates, projectIds, organizationId)
+    if (fieldError) {
+      return NextResponse.json({ success: false, error: fieldError }, { status: 400 })
+    }
+
+    const result = await Task.updateMany(
+      { _id: { $in: validTaskIds }, organization: organizationId },
+      { $set: updates }
+    )
+
+    // A sprint lists its tasks from its own `tasks` array (GET /api/sprints/{id}),
+    // so moving tasks must update both sprints, as editing one task does.
+    // Setting only task.sprint left the target sprint showing no tasks.
+    if ('sprint' in updates) {
+      const newSprintId = updates.sprint ? String(updates.sprint) : null
+      const byOldSprint = new Map<string, string[]>()
+      for (const task of tasks) {
+        const oldSprintId = task.sprint ? String(task.sprint) : null
+        if (oldSprintId && oldSprintId !== newSprintId) {
+          byOldSprint.set(oldSprintId, [...(byOldSprint.get(oldSprintId) ?? []), String(task._id)])
+        }
+      }
+      await Promise.allSettled([
+        ...Array.from(byOldSprint, ([sprintId, ids]) =>
+          // _id only: older sprints may have no organization field; the
+          // task ids are already limited to the caller's organisation.
+          Sprint.updateOne({ _id: sprintId }, { $pull: { tasks: { $in: ids } } })
+        ),
+        ...(newSprintId
+          // _id only, for the same reason: checkBulkUpdates has already
+          // checked this sprint belongs to the caller's organisation.
+          ? [Sprint.updateOne(
+              { _id: newSprintId },
+              { $addToSet: { tasks: { $each: validTaskIds } } }
+            )]
+          : [])
+      ])
+
+      // The moved tasks' assignees join the target sprint's team and stand-ups.
+      if (newSprintId) {
+        await syncSprintTeamFromTasks(validTaskIds, organizationId).catch((err) =>
+          console.error('Failed to sync sprint team after bulk update:', err)
+        )
+      }
+
+      // The sprint page used to write these entries through PUT /api/sprints/{id};
+      // now that this route moves the tasks, it records the move (best-effort,
+      // like the sprint route: it never blocks or fails the response).
+      void (async () => {
+        try {
+          const added = newSprintId
+            ? tasks.filter((t) => String(t.sprint ?? '') !== newSprintId).map((t) => String(t._id))
+            : []
+          const sprintIds = [...Array.from(byOldSprint.keys()), ...(newSprintId && added.length > 0 ? [newSprintId] : [])]
+          if (sprintIds.length === 0) return
+          const sprints = (await Sprint.find({ _id: { $in: sprintIds } })
+            .select('name project')
+            .populate('project', 'name')
+            .lean()) as any[]
+          const sprintById = new Map(sprints.map((sprint) => [String(sprint._id), sprint]))
+          const record = (sprintId: string, action: 'sprint_task_added' | 'sprint_task_removed', taskIds: string[]) => {
+            const sprint = sprintById.get(sprintId)
+            if (!sprint) return
+            for (const taskId of taskIds) {
+              void logActivity({
+                organizationId: String(organizationId),
+                userId: String(userId),
+                action,
+                entityType: 'sprint',
+                entityId: sprintId,
+                entityName: sprint.name,
+                projectId: sprint.project?._id ? String(sprint.project._id) : undefined,
+                projectName: sprint.project?.name,
+                details: { taskId }
+              })
+            }
+          }
+          if (newSprintId) record(newSprintId, 'sprint_task_added', added)
+          byOldSprint.forEach((ids, sprintId) => record(sprintId, 'sprint_task_removed', ids))
+        } catch (error) {
+          console.error('Failed to log sprint task move activity:', error)
+        }
+      })()
+    }
+
+    // Check for story completion if status was updated to 'done' or 'completed'
+    if (updates.status === 'done' || updates.status === 'completed') {
+      // Run completion checks for each updated task in background
+      setImmediate(async () => {
+        try {
+          for (const taskId of validTaskIds) {
+            await CompletionService.handleTaskStatusChange(taskId)
+          }
+        } catch (error) {
+          console.error('Error in bulk task completion service:', error)
+        }
+      })
+    }
+
+    // Invalidate cache for affected projects (best-effort; do not block response)
+    scheduleTaskCacheInvalidation(projectIds, organizationId)
 
     return NextResponse.json({
       success: true,
       data: result,
-      message: `Bulk ${action} completed successfully for ${validTaskIds.length} tasks`
+      message: `Bulk update completed successfully for ${validTaskIds.length} tasks`
     })
   } catch (error) {
     console.error('Error performing bulk operation:', error)

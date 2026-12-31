@@ -178,4 +178,23 @@ describe('findOpenStandupCandidates', () => {
     })
     expect(candidates).toEqual([])
   })
+  it('ignores stand-ups of a deleted project', async () => {
+    const gone = await Project.create({
+      name: 'Deleted project', organization, createdBy: user, projectNumber: 9, status: 'active',
+      startDate: new Date('2026-01-01'), teamMembers: [{ memberId: member }], is_deleted: true
+    })
+    const sprint = await Sprint.create({
+      name: 'Sprint X', organization, project: gone._id, createdBy: user, status: 'active',
+      startDate: new Date('2026-09-01T00:00:00.000Z'), endDate: new Date('2026-09-14T00:00:00.000Z'),
+      capacity: 0, teamMembers: [member]
+    })
+    await Standup.create({
+      project: gone._id, sprint: sprint._id, organization, standupDate: '2026-09-11',
+      scheduledStartAt: new Date('2026-09-11T03:30:00Z'), durationMinutes: 15, sprintDayNumber: 1,
+      totalSprintDays: 5, shape: 'mid_sprint', status: 'In_Progress', facilitator: user,
+      expectedAttendees: [member], version: 0
+    })
+
+    expect(await findOpenStandupCandidates({ organizationId: String(organization), userId: String(member) })).toEqual([])
+  })
 })

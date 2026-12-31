@@ -3,6 +3,7 @@ import connectDB from '@/lib/db-config'
 import { User } from '@/models/User'
 import bcrypt from 'bcryptjs'
 import { emailService } from '@/lib/email/EmailService'
+import { revokeAllForUser } from '@/lib/oauth'
 
 export async function POST(request: Request) {
   try {
@@ -76,6 +77,10 @@ export async function POST(request: Request) {
     user.passwordResetExpiry = undefined
     user.passwordResetOtp = undefined
     await user.save()
+
+    // A new password disconnects every AI app the user signed in to (their OAuth refresh tokens),
+    // so someone who knew the old password loses access too.
+    await revokeAllForUser(user._id.toString())
 
     // Send confirmation email
     const emailSent = await emailService.sendEmail({

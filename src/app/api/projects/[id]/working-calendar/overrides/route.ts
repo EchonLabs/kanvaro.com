@@ -9,10 +9,12 @@
  */
 import { NextRequest } from 'next/server'
 
+import { Organization } from '@/models/Organization'
 import { WorkingCalendar } from '@/models/WorkingCalendar'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { recordAudit } from '@/lib/standup/audit'
 import { assertIsoDate } from '@/lib/standup/calendar-dates'
+import { resolveInheritedSettings } from '@/lib/standup/effective-calendar'
 import { StandupError } from '@/lib/standup/errors'
 import { hoursToMinutes } from '@/lib/standup/minutes'
 import { notifyCalendarChangeSafely } from '@/lib/standup/notifications'
@@ -27,6 +29,26 @@ interface CreateOverrideBody {
   hoursIfPartial?: number
   recurringAnnually?: boolean
   appliesToMemberIds?: string[]
+}
+
+/**
+ * What a project without its own calendar currently inherits. A project calendar
+ * replaces the organisation's entirely (see calendar-service), so one created
+ * just to hold an override must start as a copy of it, or the organisation's
+ * holidays become working days.
+ */
+async function inheritedCalendarFields(organizationId: string) {
+  const [calendar, organization] = await Promise.all([
+    WorkingCalendar.findOne({ scope: 'organization', organization: organizationId }).lean() as Promise<any>,
+    Organization.findById(organizationId).select('timezone').lean() as Promise<any>
+  ])
+  const { timezone, standardMinutesPerDay } = resolveInheritedSettings(organization?.timezone, calendar)
+  return {
+    timezone,
+    standardMinutesPerDay,
+    subscribedHolidaySets: calendar?.subscribedHolidaySets ?? [],
+    ...(calendar?.workingDaysOfWeek?.length ? { workingDaysOfWeek: calendar.workingDaysOfWeek } : {})
+  }
 }
 
 export const POST = withStandupPermission(
@@ -79,11 +101,13 @@ export const POST = withStandupPermission(
       createdAt: new Date()
     }
 
+    const inherited = await inheritedCalendarFields(organizationId)
     const calendar = await WorkingCalendar.findOneAndUpdate(
       { project: projectId, scope: 'project' },
       {
         $push: { overrides: override },
         $setOnInsert: {
+          ...inherited,
           scope: 'project',
           organization: organizationId,
           project: projectId

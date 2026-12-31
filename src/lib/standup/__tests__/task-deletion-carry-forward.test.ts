@@ -44,11 +44,25 @@ jest.mock('@/lib/auth-utils', () => ({
   }))
 }))
 
-jest.mock('@/lib/permissions/permission-service', () => ({
-  PermissionService: {
-    hasPermission: (...args: unknown[]) => hasPermission(...args)
+// The delete route loads permissions once (F22: it checks the caller can open
+// the task and holds task:delete in its project); the caller here is an admin.
+jest.mock('@/lib/permissions/permission-service', () => {
+  const real = jest.requireActual('@/lib/permissions/permission-service')
+  const { ROLE_PERMISSIONS } = jest.requireActual('@/lib/permissions/permission-definitions')
+  return {
+    PermissionService: {
+      hasPermission: (...args: unknown[]) => hasPermission(...args),
+      getUserPermissions: async () => ({
+        globalPermissions: [...ROLE_PERMISSIONS.admin],
+        projectPermissions: new Map(),
+        projectRoles: new Map(),
+        userRole: 'admin'
+      }),
+      hasPermissionIn: real.PermissionService.hasPermissionIn,
+      canAccessProjectIn: real.PermissionService.canAccessProjectIn
+    }
   }
-}))
+})
 
 // `closeCarryForwardItemsForDeletedTask` is wrapped in a `jest.fn` (defaulting
 // to its real implementation) rather than left untouched, so one test below

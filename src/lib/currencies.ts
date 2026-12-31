@@ -47,6 +47,7 @@ export const CURRENCIES: Currency[] = [
   { code: 'NOK', name: 'Norwegian Krone', symbol: 'kr', country: 'Norway' },
   { code: 'DKK', name: 'Danish Krone', symbol: 'kr', country: 'Denmark' },
   { code: 'PLN', name: 'Polish Złoty', symbol: 'zł', country: 'Poland' },
+  { code: 'RUB', name: 'Russian Ruble', symbol: '₽', country: 'Russia' },
   { code: 'CZK', name: 'Czech Koruna', symbol: 'Kč', country: 'Czech Republic' },
   { code: 'HUF', name: 'Hungarian Forint', symbol: 'Ft', country: 'Hungary' },
   { code: 'RON', name: 'Romanian Leu', symbol: 'lei', country: 'Romania' },
@@ -117,6 +118,7 @@ export const CURRENCIES: Currency[] = [
 
   // American Currencies
   { code: 'BRL', name: 'Brazilian Real', symbol: 'R$', country: 'Brazil' },
+  { code: 'MXN', name: 'Mexican Peso', symbol: '$', country: 'Mexico' },
   { code: 'ARS', name: 'Argentine Peso', symbol: '$', country: 'Argentina' },
   { code: 'CLP', name: 'Chilean Peso', symbol: '$', country: 'Chile' },
   { code: 'COP', name: 'Colombian Peso', symbol: '$', country: 'Colombia' },

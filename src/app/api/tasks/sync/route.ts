@@ -5,8 +5,6 @@ import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import { Story } from '@/models/Story'
 import { authenticateUser } from '@/lib/auth-utils'
-import { isSprintInOrgProject, syncSprintTeamFromTasks } from '@/lib/sprint-team-sync'
-import { toIdString } from '@/lib/utils'
 
 export async function GET(request: NextRequest) {
   try {
@@ -106,84 +104,6 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Webhook endpoint for real-time updates (if using external services)
-export async function POST(request: NextRequest) {
-  try {
-    await connectDB()
-
-    const authResult = await authenticateUser()
-    if ('error' in authResult) {
-      return NextResponse.json(
-        { error: authResult.error },
-        { status: authResult.status }
-      )
-    }
-
-    const { user } = authResult
-    const { taskId, updates } = await request.json()
-
-    if (!taskId || !updates) {
-      return NextResponse.json(
-        { error: 'Task ID and updates are required' },
-        { status: 400 }
-      )
-    }
-
-    // Verify the user has access to this task
-    const task = await Task.findOne({
-      _id: taskId,
-      organization: user.organization,
-      $or: [
-        { assignedTo: user.id },
-        { createdBy: user.id }
-      ]
-    })
-
-    if (!task) {
-      return NextResponse.json(
-        { error: 'Task not found or unauthorized' },
-        { status: 404 }
-      )
-    }
-
-    // Ensure the target sprint belongs to this organization and project.
-    if (updates.sprint && toIdString(updates.sprint) !== toIdString(task.sprint)) {
-      const sprintProjectId = toIdString(updates.project) || toIdString(task.project)
-      if (!(await isSprintInOrgProject(toIdString(updates.sprint), user.organization, sprintProjectId))) {
-        return NextResponse.json(
-          { error: 'Sprint not found in this task\'s project' },
-          { status: 400 }
-        )
-      }
-    }
-
-    // Update the task
-    const updatedTask = await Task.findByIdAndUpdate(
-      taskId,
-      { ...updates, updatedAt: new Date() },
-      { new: true }
-    )
-      .populate('project', 'name')
-      .populate('assignedTo', 'firstName lastName email')
-      .populate('createdBy', 'firstName lastName email')
-
-    if (updates.sprint || updates.assignedTo || updates.subtasks) {
-      await syncSprintTeamFromTasks([taskId], user.organization).catch(err =>
-        console.error('Failed to sync sprint team from task sync:', err)
-      )
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: 'Task updated successfully',
-      data: updatedTask
-    })
-
-  } catch (error) {
-    console.error('Task sync webhook error:', error)
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    )
-  }
-}
+// F25: the POST "webhook" applied the request body to a task as a raw Mongo
+// update (operators included). Nothing used it; task edits go through
+// PUT /api/tasks/{id}. Removed: POST now answers 405.

@@ -17,6 +17,14 @@ export interface UserPermissions {
   projectRoles: Map<string, ProjectRole>; // projectId -> projectRole
 }
 
+/** Org roles that may read their projects but not add work to them (Q6). */
+export const READ_ONLY_ORG_ROLES = new Set<Role>([Role.VIEWER, Role.CLIENT]);
+const CREATE_WORK_PERMISSIONS = new Set<Permission>([
+  Permission.TASK_CREATE,
+  Permission.STORY_CREATE,
+  Permission.EPIC_CREATE
+]);
+
 export class PermissionService {
   /** Cached per user (read-only; do not mutate the returned object). */
   static getUserPermissions(userId: string): Promise<UserPermissions> {
@@ -49,6 +57,8 @@ export class PermissionService {
 
     // Find all projects where user is a team member
     const projects = await Project.find({
+      // F22: a soft-deleted project gives its members no access.
+      is_deleted: { $ne: true },
       $or: [
         // `teamMembers` is an array of subdocuments ({ memberId, hourlyRate }),
         // so the member id lives one level down. Matching the array itself never
@@ -68,7 +78,13 @@ export class PermissionService {
       const projectRole = this.getUserProjectRole(user, project);
       const permissions = this.getProjectPermissions(projectRole);
 
-      projectPermissions.set(project._id.toString(), permissions);
+      // Viewers and clients never create work items, even when added to a
+      // project's team (which makes them project members).
+      const allowed = READ_ONLY_ORG_ROLES.has(user.role as Role)
+        ? permissions.filter((permission) => !CREATE_WORK_PERMISSIONS.has(permission))
+        : permissions;
+
+      projectPermissions.set(project._id.toString(), allowed);
       projectRoles.set(project._id.toString(), projectRole);
     }
 
@@ -92,6 +108,18 @@ export class PermissionService {
   ): Promise<boolean> {
     const userPermissions = await this.getUserPermissions(userId);
     return this.hasPermissionIn(userPermissions, permission, projectId);
+  }
+
+  /**
+   * Is `permission` actually granted to the user's role (or custom role)?
+   *
+   * Use this, not `hasPermissionIn`, when an OWN-scoped permission
+   * (`user:read`, `user:update`, …) guards data about *other* people.
+   * `hasPermissionIn` answers "may they act on their own record", which is
+   * always yes for OWN permissions, so it would let every role through.
+   */
+  static isGrantedIn(userPermissions: UserPermissions, permission: Permission): boolean {
+    return userPermissions.globalPermissions.includes(permission);
   }
 
   /**

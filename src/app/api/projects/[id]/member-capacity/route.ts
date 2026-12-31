@@ -108,8 +108,23 @@ export const PUT = withStandupPermission(
       throw new StandupError('VALIDATION_FAILED', 'A member is required.')
     }
 
-    if (body.dailyCapacityHours === undefined || body.dailyCapacityHours < 0) {
-      throw new StandupError('VALIDATION_FAILED', 'Daily capacity must be zero or more hours.')
+    if (
+      typeof body.dailyCapacityHours !== 'number' ||
+      !Number.isFinite(body.dailyCapacityHours) ||
+      body.dailyCapacityHours < 0 ||
+      body.dailyCapacityHours > 24
+    ) {
+      throw new StandupError('VALIDATION_FAILED', 'Daily capacity must be between 0 and 24 hours.')
+    }
+
+    // F27: capacity was stored for anyone, on the team or not.
+    const onTeam = await Project.exists({
+      _id: projectId,
+      organization: organizationId,
+      'teamMembers.memberId': String(body.memberId)
+    })
+    if (!onTeam) {
+      throw new StandupError('VALIDATION_FAILED', 'That person is not on this project team.', { field: 'memberId' })
     }
 
     const calendar = await WorkingCalendar.findOne({

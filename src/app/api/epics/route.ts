@@ -7,6 +7,9 @@ import { Project } from '@/models/Project'
 import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { escapeRegex } from '@/lib/text/escape-regex'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 export async function GET(request: NextRequest) {
   try {
@@ -96,6 +99,8 @@ export async function GET(request: NextRequest) {
     }
 
     const search = searchParams.get('search') || ''
+    // Used as a regex below: escaped so the text is matched literally.
+    const searchPattern = escapeRegex(search || '')
     const status = searchParams.get('status') || ''
     const priority = searchParams.get('priority') || ''
     const projectFilter = searchParams.get('project') || ''
@@ -105,8 +110,8 @@ export async function GET(request: NextRequest) {
     
     if (search) {
       filters.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } }
+        { title: { $regex: searchPattern, $options: 'i' } },
+        { description: { $regex: searchPattern, $options: 'i' } }
       ]
     }
     
@@ -138,6 +143,9 @@ export async function GET(request: NextRequest) {
         epicQuery.project = { $in: accessibleProjectIds }
       }
     }
+
+    // F22: epics of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(epicQuery, organizationId)
 
     const epics = await Epic.find(epicQuery)
       .populate('project', 'name')
@@ -274,6 +282,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+
+    // F17: this route checked nothing, so anyone signed in could create an
+    // epic in any project, even in another organisation. Now needs
+    // epic:create (as the epics and backlog pages already require) and access
+    // to the project.
+    const access = await checkProjectAccess({ user, projectId: project, permission: Permission.EPIC_CREATE })
+    if (!access.ok) return access.response
 
     // Create epic
     const epic = new Epic({

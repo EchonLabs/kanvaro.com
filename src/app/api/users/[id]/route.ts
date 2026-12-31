@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db-config';
 import { authenticateUser } from '@/lib/auth-utils';
 import { User } from '@/models/User';
+import { PermissionService } from '@/lib/permissions/permission-service';
+import { Permission } from '@/lib/permissions/permission-definitions';
 
 export async function GET(
   req: NextRequest,
@@ -20,13 +22,16 @@ export async function GET(
 
     const userId = params.id;
 
-    // Check if the user is in the same organization
+    // F31: people who manage the team also need to look up someone who was
+    // deactivated (members are deactivated, not deleted). They get inactive
+    // users too, with their status; everyone else sees active users only.
+    const canReadTeam = await PermissionService.hasPermission(authResult.user.id, Permission.TEAM_READ);
     const user = await User.findOne({
       _id: userId,
       organization: authResult.user.organization,
-      isActive: true
+      ...(canReadTeam ? {} : { isActive: true })
     })
-    .select('_id firstName lastName email role avatar')
+    .select(canReadTeam ? '_id firstName lastName email role avatar isActive' : '_id firstName lastName email role avatar')
     .lean();
 
     if (!user) {

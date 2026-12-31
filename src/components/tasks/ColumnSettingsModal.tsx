@@ -273,53 +273,48 @@ export default function ColumnSettingsModal({
     setNewColumnKey('')
   }
 
+  // Throws when the tasks cannot be read: reporting 0 would delete the column
+  // and leave its tasks on a status no column has.
   const checkTasksInColumn = async (columnKey: string): Promise<number> => {
-    try {
-      if (!projectId || projectId.trim() === '') {
-        setTaskIdsInColumn([])
-        return 0
-      }
-
-      const ids: string[] = []
-      let page = 1
-      let total = 0
-      let totalPages = 1
-
-      // Fetch tasks in minimal mode to avoid heavy population.
-      // Page through results so we can migrate *all* tasks in the column.
-      do {
-        const response = await fetch(
-          `/api/tasks?project=${encodeURIComponent(projectId)}&status=${encodeURIComponent(columnKey)}&minimal=true&limit=1000&page=${page}`
-        )
-        const data = await response.json()
-
-        if (!data?.success || !Array.isArray(data.data)) {
-          setTaskIdsInColumn([])
-          return 0
-        }
-
-        ids.push(
-          ...data.data
-            .map((task: any) => task?._id)
-            .filter((id: any): id is string => typeof id === 'string' && id.length > 0)
-        )
-
-        total = typeof data?.pagination?.total === 'number' ? data.pagination.total : ids.length
-        totalPages = typeof data?.pagination?.totalPages === 'number' ? data.pagination.totalPages : page
-
-        page += 1
-
-        // Safety cap to prevent accidental endless loops.
-        if (page > 50) break
-      } while (page <= totalPages)
-
-      setTaskIdsInColumn(ids)
-      return total
-    } catch (error) {
-      console.error('Error checking tasks:', error)
+    if (!projectId || projectId.trim() === '') {
       setTaskIdsInColumn([])
       return 0
     }
+
+    const ids: string[] = []
+    let page = 1
+    let total = 0
+    let totalPages = 1
+
+    // Fetch tasks in minimal mode to avoid heavy population.
+    // Page through results so we can migrate *all* tasks in the column.
+    do {
+      const response = await fetch(
+        `/api/tasks?project=${encodeURIComponent(projectId)}&status=${encodeURIComponent(columnKey)}&minimal=true&limit=1000&page=${page}`
+      )
+      const data = await response.json()
+
+      if (!response.ok || !data?.success || !Array.isArray(data.data)) {
+        throw new Error(data?.error || 'Failed to check tasks in column')
+      }
+
+      ids.push(
+        ...data.data
+          .map((task: any) => task?._id)
+          .filter((id: any): id is string => typeof id === 'string' && id.length > 0)
+      )
+
+      total = typeof data?.pagination?.total === 'number' ? data.pagination.total : ids.length
+      totalPages = typeof data?.pagination?.totalPages === 'number' ? data.pagination.totalPages : page
+
+      page += 1
+
+      // Safety cap to prevent accidental endless loops.
+      if (page > 50) break
+    } while (page <= totalPages)
+
+    setTaskIdsInColumn(ids)
+    return total
   }
 
   const handleDeleteClick = async (index: number) => {
@@ -341,9 +336,42 @@ export default function ColumnSettingsModal({
       }
     } catch (error) {
       console.error('Error checking tasks:', error)
-      notifyError({ title: 'Error', message: 'Failed to check tasks in column' })
+      notifyError({
+        title: 'Column not deleted',
+        message: 'The tasks in this column could not be checked. Please try again.'
+      })
+      setDeleteConfirmOpen(false)
+      setColumnToDelete(null)
     } finally {
       setCheckingTasks(false)
+    }
+  }
+
+  const saveColumns = async (next: typeof columns, fallback: string) => {
+    if (!projectId || projectId.trim() === '') {
+      throw new Error('Project ID is missing. Cannot save the columns.')
+    }
+    const sorted = [...next].sort((a, b) => (a.order || 0) - (b.order || 0))
+    const response = await fetch(`/api/projects/${projectId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { kanbanStatuses: sorted } })
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || `${fallback}: ${response.status}`)
+    }
+  }
+
+  const moveTasks = async (taskIds: string[], status: string) => {
+    const response = await fetch('/api/tasks/bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update', taskIds, updates: { status } })
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || `Failed to move the tasks: ${response.status}`)
     }
   }
 
@@ -361,66 +389,17 @@ export default function ColumnSettingsModal({
     setMigratingTasks(true)
 
     try {
-      let tasksMigrated = false
-      let tasksMigrationError = null
-
-      // If there are tasks, migrate them first
+      // Move the tasks first; any failure stops here, so the column stays.
       if (tasksInColumn > 0 && migrationColumn) {
-        const taskIds = taskIdsInColumn.length > 0 ? taskIdsInColumn : []
-
-        if (taskIds.length > 0) {
-          try {
-            // Bulk update tasks to new status
-            const bulkResponse = await fetch('/api/tasks/bulk', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                action: 'update',
-                taskIds,
-                updates: {
-                  status: migrationColumn
-                }
-              })
-            })
-
-            if (!bulkResponse.ok) {
-              const errorText = await bulkResponse.text()
-              let errorMessage = `Failed to migrate tasks: ${bulkResponse.status}`
-              try {
-                const errorData = JSON.parse(errorText)
-                errorMessage = errorData.error || errorMessage
-              } catch {
-                // If not JSON, use the text
-                if (errorText.includes('<html>')) {
-                  errorMessage = 'Server error occurred during task migration'
-                } else {
-                  errorMessage = errorText || errorMessage
-                }
-              }
-              throw new Error(errorMessage)
-            }
-
-            const bulkData = await bulkResponse.json()
-
-            if (!bulkData.success) {
-              throw new Error(bulkData.error || 'Failed to migrate tasks')
-            }
-
-            tasksMigrated = true
-          } catch (bulkError) {
-            console.error('Bulk migration error:', bulkError)
-            tasksMigrationError = bulkError instanceof Error ? bulkError.message : 'Unknown error during task migration'
-            
-            // For now, continue with column deletion even if bulk migration fails
-            // In the future, we might want to rollback or handle this differently
-            notifyError({ 
-              title: 'Warning', 
-              message: `Tasks migration failed: ${tasksMigrationError}. Proceeding with column deletion.` 
-            })
-          }
+        if (taskIdsInColumn.length === 0) {
+          throw new Error('The tasks in this column could not be read. Close this dialog and try again.')
         }
+        // Only a saved column can receive tasks.
+        if (!originalColumns.some(c => c.key === migrationColumn)) {
+          await saveColumns(columns, 'Failed to save the new column')
+          setOriginalColumns(JSON.parse(JSON.stringify(columns)))
+        }
+        await moveTasks(taskIdsInColumn, migrationColumn)
       }
 
       // Get migration column title before updating columns state
@@ -438,46 +417,7 @@ export default function ColumnSettingsModal({
       }))
       
       // Automatically save the changes to persist the deletion
-      if (!projectId || projectId.trim() === '') {
-        throw new Error('Project ID is missing. Cannot save column deletion.')
-      }
-
-      // Ensure columns are sorted by order before saving
-      const sortedColumns = [...reorderedColumns].sort((a, b) => (a.order || 0) - (b.order || 0))
-      
-      const saveResponse = await fetch(`/api/projects/${projectId}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          settings: {
-            kanbanStatuses: sortedColumns
-          }
-        })
-      })
-
-      if (!saveResponse.ok) {
-        const errorText = await saveResponse.text()
-        let errorMessage = `Failed to save column deletion: ${saveResponse.status}`
-        try {
-          const errorData = JSON.parse(errorText)
-          errorMessage = errorData.error || errorMessage
-        } catch {
-          if (errorText.includes('<html>')) {
-            errorMessage = 'Server error occurred during column deletion'
-          } else {
-            errorMessage = errorText || errorMessage
-          }
-        }
-        throw new Error(errorMessage)
-      }
-
-      const saveData = await saveResponse.json()
-      
-      if (!saveData.success) {
-        throw new Error(saveData.error || 'Failed to save column deletion')
-      }
+      await saveColumns(reorderedColumns, 'Failed to save column deletion')
 
       // Update local state only after successful save
       setColumns(reorderedColumns)
@@ -495,11 +435,7 @@ export default function ColumnSettingsModal({
       let successMessage = `Column "${column.title}" has been deleted successfully.`
       
       if (totalTasksMoved > 0 && migrationColumnTitle) {
-        if (tasksMigrated) {
-          successMessage += ` ${totalTasksMoved} task${totalTasksMoved !== 1 ? 's' : ''} ${totalTasksMoved !== 1 ? 'were' : 'was'} moved to "${migrationColumnTitle}".`
-        } else {
-          successMessage += ` Note: ${totalTasksMoved} task${totalTasksMoved !== 1 ? 's' : ''} could not be moved due to an error.`
-        }
+        successMessage += ` ${totalTasksMoved} task${totalTasksMoved !== 1 ? 's' : ''} ${totalTasksMoved !== 1 ? 'were' : 'was'} moved to "${migrationColumnTitle}".`
       }
       
       successMessage += ' The status has been completely removed from this project.'
@@ -511,7 +447,7 @@ export default function ColumnSettingsModal({
     } catch (error) {
       console.error('Delete error:', error)
       const errorMessage = error instanceof Error ? error.message : 'Failed to delete column'
-      notifyError({ title: 'Error', message: errorMessage })
+      notifyError({ title: 'Column not deleted', message: errorMessage })
       // Don't close the dialog on error so user can retry
     } finally {
       setMigratingTasks(false)

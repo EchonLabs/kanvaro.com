@@ -2,7 +2,7 @@ import connectDB from '@/lib/db-config'
 import { User } from '@/models/User'
 import jwt from 'jsonwebtoken'
 import { cookies, headers } from 'next/headers'
-import { getJwtSecret, getJwtRefreshSecret } from '@/lib/auth/jwt-secrets'
+import { API_TOKEN_USE, getJwtSecret, getJwtRefreshSecret } from '@/lib/auth/jwt-secrets'
 
 /**
  * The authenticated caller, as every route sees them.
@@ -42,10 +42,17 @@ export async function authenticateUser(): Promise<{ user: AuthUser } | { error: 
  * `authenticateUser`, plus the user document it already loaded. For routes
  * that need more of the user than `AuthUser` (GET /api/auth/me), so they don't
  * load the same user a second time.
+ *
+ * `allowBearer: false` makes the check cookie-only: the browser session counts,
+ * an `Authorization: Bearer` header is ignored. The OAuth consent endpoint uses
+ * this so an API token can never approve a new authorization. That relies on
+ * the cookie also refusing API tokens (the `tokenUse` claim, checked below):
+ * without it, the same token could be sent as `Cookie: accessToken=…`.
  */
-export async function authenticateUserWithDocument(): Promise<
-  { user: AuthUser; document: any } | { error: string; status: number }
-> {
+export async function authenticateUserWithDocument(
+  options: { allowBearer?: boolean } = {}
+): Promise<{ user: AuthUser; document: any } | { error: string; status: number }> {
+  const { allowBearer = true } = options
   try {
     // Read both secrets first: a misconfigured production server must surface
     // here (logged, 500), not be swallowed by the token fallback logic below.
@@ -57,7 +64,7 @@ export async function authenticateUserWithDocument(): Promise<
     const cookieStore = cookies()
     const headerStore = headers()
     const authorization = headerStore.get('authorization') || headerStore.get('Authorization')
-    const bearerToken = authorization?.startsWith('Bearer ')
+    const bearerToken = allowBearer && authorization?.startsWith('Bearer ')
       ? authorization.slice('Bearer '.length).trim()
       : undefined
 
@@ -79,6 +86,12 @@ export async function authenticateUserWithDocument(): Promise<
     if (effectiveAccessToken) {
       try {
         const decoded = jwt.verify(effectiveAccessToken, getJwtSecret()) as any
+        // An API token (from OAuth token exchange) is valid only as a Bearer
+        // header. In the cookie it is treated as an invalid session token, so
+        // it can't pass as a browser session.
+        if (!bearerToken && decoded?.tokenUse === API_TOKEN_USE) {
+          throw new Error('API token sent as the session cookie')
+        }
         const user = await User.findById(decoded.userId)
         if (user && user.isActive) {
           document = user

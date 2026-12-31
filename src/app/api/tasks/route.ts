@@ -6,8 +6,10 @@ import { Task, TASK_STATUS_VALUES, TaskStatus } from '@/models/Task'
 import { Project } from '@/models/Project'
 import { User } from '@/models/User'
 import '@/models/Sprint'
-import '@/models/Story'
+import { Story } from '@/models/Story'
+import { Epic } from '@/models/Epic'
 import { authenticateUser } from '@/lib/auth-utils'
+import { rejectLinksOutsideProject } from '@/lib/api/update-fields'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { notificationService } from '@/lib/notification-service'
@@ -19,6 +21,8 @@ import { logActivity } from '@/lib/activity-logger'
 import { countWords, TASK_TITLE_MAX_WORDS } from '@/lib/text/word-limit'
 import { sanitizeTaskDescriptionHtml } from '@/lib/text/sanitize-task-description'
 import { CompletionService } from '@/lib/completion-service'
+import { checkProjectAccess } from '@/lib/permissions/project-access'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -575,6 +579,9 @@ export async function GET(request: NextRequest) {
       { path: 'movedFromSprint', select: '_id name' }
     ];
 
+    // F22: tasks of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(taskQueryFilters, organizationId);
+
     console.log('[Tasks GET] Executing database query');
     console.log('[Tasks GET] Query filters:', JSON.stringify(taskQueryFilters, null, 2));
     console.log('[Tasks GET] Minimal mode:', minimal, 'Page size:', PAGE_SIZE);
@@ -711,28 +718,26 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Fetch project and check permissions in parallel for better performance
-    const [projectDoc, canCreateTask] = await Promise.all([
-      Project.findById(project).select('projectNumber organization name teamMembers createdBy isBillableByDefault settings.taskCategories'),
-      PermissionService.hasPermission(userId, Permission.TASK_CREATE, project)
-    ])
+    // F17: task:create is held organisation-wide by admins, HR, PMs, QA
+    // engineers and testers, and checking it never looked at the project, so
+    // they could create tasks in projects they are not on (and the project was
+    // loaded without an organisation filter). The membership fallback never
+    // matched either: it compared team member subdocuments to the user id.
+    // Now: task:create (global or from a project role) AND access to the project.
+    const access = await checkProjectAccess({ user, projectId: project, permission: Permission.TASK_CREATE })
+    if (!access.ok) {
+      return access.response.status === 404
+        ? NextResponse.json({ error: 'Project not found' }, { status: 400 })
+        : NextResponse.json({ error: 'Insufficient permissions to create tasks' }, { status: 403 })
+    }
+
+    const projectDoc = await Project.findOne({ _id: project, organization: user.organization })
+      .select('projectNumber organization name teamMembers createdBy isBillableByDefault settings.taskCategories')
 
     if (!projectDoc) {
       return NextResponse.json(
         { error: 'Project not found' },
         { status: 400 }
-      )
-    }
-
-    // Verify user has access to this project (quick check before permission check)
-    const isProjectMember = projectDoc.teamMembers?.some((member: any) =>
-      member.toString() === userId || (typeof member === 'object' && member._id?.toString() === userId)
-    ) || projectDoc.createdBy?.toString() === userId
-
-    if (!canCreateTask && !isProjectMember) {
-      return NextResponse.json(
-        { error: 'Insufficient permissions to create tasks' },
-        { status: 403 }
       )
     }
 
@@ -819,6 +824,14 @@ export async function POST(request: NextRequest) {
     const normalizedStory = typeof story === 'string' && story.trim() !== '' ? story.trim() : undefined
     const normalizedEpic = typeof epic === 'string' && epic.trim() !== '' ? epic.trim() : undefined
     const normalizedParentTask = typeof parentTask === 'string' && parentTask.trim() !== '' ? parentTask.trim() : undefined
+
+    // Story, epic and parent task must be in the new task's own project.
+    const linkDenied = await rejectLinksOutsideProject(String(projectDoc._id), [
+      { label: 'story', model: Story, ids: [normalizedStory] },
+      { label: 'epic', model: Epic, ids: [normalizedEpic] },
+      { label: 'parent task', model: Task, ids: [normalizedParentTask] }
+    ])
+    if (linkDenied) return linkDenied
 
     // Increment counter to get next task number
     // If task save fails later, we'll decrement it back to prevent gaps

@@ -3,6 +3,7 @@ import connectDB from '@/lib/db-config'
 import { User } from '@/models/User'
 import { authenticateUser } from '@/lib/auth-utils'
 import bcrypt from 'bcryptjs'
+import { revokeAllForUser } from '@/lib/oauth'
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,6 +75,10 @@ export async function POST(request: NextRequest) {
       { password: hashedPassword },
       { new: true, runValidators: false }
     )
+
+    // A new password disconnects every AI app the user signed in to (their OAuth refresh tokens),
+    // so someone who knew the old password loses access too.
+    await revokeAllForUser(user.id)
 
     // Verify the password was actually updated
     const verifyUser = await User.findById(user.id).select('+password')

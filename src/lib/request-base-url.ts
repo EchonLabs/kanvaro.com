@@ -2,10 +2,10 @@
  * The absolute base URL to put in an outbound notification link.
  *
  * Notification emails carry a link back into the app, so a wrong answer here
- * is a dead link in somebody's inbox rather than a caught error. That is why
- * this reaches past `host` for `origin`/`referer` first: behind a proxy, `host`
- * is usually the internal hostname, while the browser's own origin is the
- * domain the recipient can actually reach.
+ * is a dead link in somebody's inbox rather than a caught error. Set
+ * NEXT_PUBLIC_APP_URL in every deployment: without it the link comes from the
+ * forwarded host or Host header. (Origin / Referer were used before, but the
+ * caller chooses those, so links could point at another site — F27.)
  *
  * Extracted from the task update route, which grew this logic inline and was
  * about to have it copied into the planning assignment route.
@@ -21,47 +21,26 @@ export function resolveBaseUrl(request: { headers: BaseUrlHeaders }): string {
     return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')
   }
 
+  // F27: Origin and Referer are chosen by whoever sends the request, so an
+  // API caller could point invitation and notification links at another site.
+  // Without NEXT_PUBLIC_APP_URL, use what the server or its proxy received:
+  // the forwarded host set by the proxy, else the Host header.
   const forwardedHost = request.headers.get('x-forwarded-host')
   const forwardedProto = request.headers.get('x-forwarded-proto')
-  const originHeader = request.headers.get('origin')
-  const refererHeader = request.headers.get('referer')
   const hostHeader = request.headers.get('host')
 
-  let extractedHost: string | null = null
-  let extractedProtocol: string | null = null
-
-  for (const candidate of [originHeader, refererHeader]) {
-    if (extractedHost || !candidate) continue
-    try {
-      const url = new URL(candidate)
-      extractedHost = url.host
-      extractedProtocol = url.protocol.replace(':', '')
-    } catch {
-      /* A malformed origin or referer is simply not a source; try the next. */
-    }
-  }
-
+  let host = forwardedHost ? forwardedHost.split(',')[0].trim() : hostHeader || ''
   let protocol: string
-  if (extractedProtocol) {
-    protocol = extractedProtocol
-  } else if (forwardedProto) {
+  if (forwardedProto) {
     // A proxy chain sends a comma-separated list; the first entry is the one
     // the client actually spoke.
     protocol = forwardedProto.split(',')[0].trim()
-  } else if (hostHeader?.includes('localhost') || hostHeader?.includes('127.0.0.1')) {
+  } else if (host.includes('localhost') || host.includes('127.0.0.1')) {
     protocol = 'http'
   } else {
     protocol = 'https'
   }
-
-  let host: string
-  if (extractedHost && !extractedHost.includes('localhost') && !extractedHost.includes('127.0.0.1')) {
-    host = extractedHost
-  } else if (forwardedHost) {
-    host = forwardedHost.split(',')[0].trim()
-  } else if (hostHeader) {
-    host = hostHeader.replace(/^https?:\/\//, '')
-  } else {
+  if (!host) {
     host = 'localhost:3000'
     protocol = 'http'
   }

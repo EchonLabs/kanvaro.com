@@ -9,6 +9,8 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { EmailService } from '@/lib/email/EmailService'
 import { logActivity } from '@/lib/activity-logger'
+import { escapeRegex } from '@/lib/text/escape-regex'
+import { hideDeletedProjects } from '@/lib/projects/deleted-projects'
 
 // Helper function to send sprint assignment email to team members
 async function sendSprintAssignmentEmails(
@@ -164,6 +166,8 @@ export async function GET(request: NextRequest) {
     const wantsAll = searchParams.get('all') === 'true'
     const PAGE_SIZE = wantsAll ? 500 : Math.min(limit, 100)
     const search = searchParams.get('search') || ''
+    // Used as a regex below: escaped so the text is matched literally.
+    const searchPattern = escapeRegex(search || '')
     const status = searchParams.get('status') || ''
     const projectFilter = searchParams.get('project') || ''
     const countOnly = searchParams.get('countOnly') === 'true'
@@ -206,8 +210,8 @@ export async function GET(request: NextRequest) {
 
     if (search) {
       filters.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
+        { name: { $regex: searchPattern, $options: 'i' } },
+        { description: { $regex: searchPattern, $options: 'i' } },
       ]
     }
 
@@ -253,6 +257,9 @@ export async function GET(request: NextRequest) {
     } else if (!hasSprintViewAll) {
       sprintQueryFilters.project = { $in: accessibleProjectIds }
     }
+
+    // F22: sprints of soft-deleted projects stay stored but are not listed.
+    await hideDeletedProjects(sprintQueryFilters, organizationId)
 
     // Check if only count is requested
     if (countOnly) {
@@ -417,7 +424,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Ensure project exists and belongs to the user's organization
-    const projectDoc = await Project.findById(project).select('organization')
+    const projectDoc = await Project.findOne({ _id: project, is_deleted: { $ne: true } }).select('organization')
     if (!projectDoc) {
       return NextResponse.json(
         { error: 'Project not found' },

@@ -25,6 +25,7 @@ import { resolveStandupOwner } from '@/lib/standup/task-ownership'
 import { adjustLoggedMinutes, loadYesterdayPanel } from '@/lib/standup/yesterday-service'
 import { Standup } from '@/models/Standup'
 import { Task } from '@/models/Task'
+import { allowedTaskStatuses } from '@/lib/tasks/project-statuses'
 
 export const dynamic = 'force-dynamic'
 
@@ -83,6 +84,19 @@ export const PATCH = withStandupIdPermission(
 
     if (tasks.length !== taskIds.length) {
       throw new StandupError('NOT_FOUND', 'One of those tasks no longer exists.', { taskIds })
+    }
+
+    // F18: the status was saved as any text. It must be one of the project's
+    // statuses, as on the task itself.
+    if (body.status !== undefined) {
+      const allowed = await allowedTaskStatuses(projectId, organizationId)
+      if (typeof body.status !== 'string' || !allowed.has(body.status)) {
+        throw new StandupError(
+          'VALIDATION_FAILED',
+          `"${String(body.status)}" is not a status in this project.`,
+          { field: 'status' }
+        )
+      }
     }
 
     const canRunForOthers = await PermissionService.hasPermission(

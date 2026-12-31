@@ -5,6 +5,7 @@ import { TestCase, TestSuite, Project } from '@/models'
 import { authenticateUser } from '@/lib/auth-utils'
 import { hasTestPermission } from '@/lib/permissions/test-permission-helper'
 import { Permission } from '@/lib/permissions/permission-definitions'
+import { resolveTestListProjectFilter, escapeRegex, checkTestItemAccess } from '@/lib/test-management-scope'
 
 export async function GET(req: NextRequest) {
   try {
@@ -27,8 +28,16 @@ export async function GET(req: NextRequest) {
 
     let query: any = { organization: authResult.user.organization }
 
-    if (projectId) {
-      query.project = projectId
+    // F8: this list checked no permission. Without test_case:read it is now
+    // limited to projects where the caller works (see test-management-scope).
+    const scope = await resolveTestListProjectFilter({
+      user: authResult.user,
+      readPermission: Permission.TEST_CASE_READ,
+      requestedProjectId: projectId
+    })
+    if ('error' in scope) return scope.error
+    if (scope.filter) {
+      query.project = scope.filter
     }
 
     if (testSuiteId) {
@@ -48,10 +57,11 @@ export async function GET(req: NextRequest) {
     }
 
     if (search) {
+      const pattern = escapeRegex(search)
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { tags: { $in: [new RegExp(search, 'i')] } }
+        { title: { $regex: pattern, $options: 'i' } },
+        { description: { $regex: pattern, $options: 'i' } },
+        { tags: { $in: [new RegExp(pattern, 'i')] } }
       ]
     }
 
@@ -136,15 +146,10 @@ export async function POST(req: NextRequest) {
     const userIdStr = authResult.user.id?.toString?.() || String(authResult.user.id)
     const createdByStr = project?.createdBy?.toString?.()
     const roleStr = (authResult.user.role || '').toString()
-    const hasRolePerm = await hasTestPermission(userIdStr, roleStr, Permission.TEST_CASE_CREATE)
-    const teamHasUser = Array.isArray(project?.teamMembers)
-      ? project.teamMembers.some((m: any) => m?.toString?.() === userIdStr)
-      : false
-    const hasAccess = !!project && (hasRolePerm || createdByStr === userIdStr || teamHasUser)
-
-    if (!hasAccess) {
-      return NextResponse.json({ success: false, error: 'Access denied' }, { status: 403 })
-    }
+    // F21: role permission alone used to grant access to any project (and
+    // any organisation); see checkTestItemAccess.
+    const accessDenied = await checkTestItemAccess({ user: authResult.user, projectId: project?._id, permission: Permission.TEST_CASE_CREATE, mode: 'write' })
+    if (accessDenied) return accessDenied
 
     // Check if test suite exists and belongs to the same project
     const testSuiteDoc = await TestSuite.findById(suiteId)

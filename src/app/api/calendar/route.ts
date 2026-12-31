@@ -3,6 +3,7 @@ import connectDB from '@/lib/db-config'
 import { Task } from '@/models/Task'
 import { Sprint } from '@/models/Sprint'
 import { authenticateUser } from '@/lib/auth-utils'
+import { deletedProjectIds } from '@/lib/projects/deleted-projects'
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,10 +35,14 @@ export async function GET(request: NextRequest) {
       dateFilter.$lte = new Date(endDate)
     }
 
+    // F22: work in soft-deleted projects is not shown.
+    const hiddenProjects = { $nin: await deletedProjectIds(organizationId) }
+
     // Get calendar events from tasks and sprints
     const [tasks, sprints] = await Promise.all([
       Task.find({
         organization: organizationId,
+        project: hiddenProjects,
         $or: [
           { 'assignedTo.user': userId },
           { createdBy: userId }
@@ -52,6 +57,7 @@ export async function GET(request: NextRequest) {
       
       Sprint.find({
         organization: organizationId,
+        project: hiddenProjects,
         $or: [
           { createdBy: userId },
           { teamMembers: userId }

@@ -3,10 +3,8 @@ import { authenticateUser } from '@/lib/auth-utils';
 import { Permission } from '@/lib/permissions/permission-definitions';
 import { PermissionService } from '@/lib/permissions/permission-service';
 import fs from 'fs';
-import path from 'path';
 import matter from 'gray-matter';
-
-const DOCS_PATH = path.join(process.cwd(), 'docs');
+import { docFilePath } from '@/lib/docs/doc-path';
 
 export async function PUT(request: NextRequest, { params }: { params: { slug: string } }) {
   try {
@@ -30,8 +28,14 @@ export async function PUT(request: NextRequest, { params }: { params: { slug: st
       return NextResponse.json({ error: 'Title is required' }, { status: 400 });
     }
 
+    // F20: the slug used to go straight into the file path, so `..%2Ffile`
+    // reached .md files outside the docs folder.
+    const filePath = docFilePath(slug);
+    if (!filePath) {
+      return NextResponse.json({ error: 'Invalid slug' }, { status: 400 });
+    }
+
     // Check if article exists
-    const filePath = path.join(DOCS_PATH, `${slug}.md`);
     if (!fs.existsSync(filePath)) {
       return NextResponse.json({ error: 'Article not found' }, { status: 404 });
     }
@@ -86,8 +90,14 @@ export async function DELETE(request: NextRequest, { params }: { params: { slug:
 
     const { slug } = params;
 
+    // F20: the slug used to go straight into the file path, so `..%2Ffile`
+    // reached .md files outside the docs folder.
+    const filePath = docFilePath(slug);
+    if (!filePath) {
+      return NextResponse.json({ error: 'Invalid slug' }, { status: 400 });
+    }
+
     // Check if article exists
-    const filePath = path.join(DOCS_PATH, `${slug}.md`);
     if (!fs.existsSync(filePath)) {
       return NextResponse.json({ error: 'Article not found' }, { status: 404 });
     }

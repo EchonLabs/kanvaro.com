@@ -7,24 +7,31 @@ import { authenticateUser } from '@/lib/auth-utils'
 import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import { Sprint } from '@/models/Sprint'
-import { isSprintInOrgProject, syncSprintTeamMembers } from '@/lib/sprint-team-sync'
+import { Epic } from '@/models/Epic'
+import {
+  pickFields,
+  refId,
+  rejectLinksOutsideProject,
+  rejectUnlessProjectMoveAllowed
+} from '@/lib/api/update-fields'
+
+/** Story fields a client may change (F7). createdBy and completedAt stay server-side. */
+const STORY_EDITABLE_FIELDS = [
+  'title', 'description', 'acceptanceCriteria', 'project', 'epic', 'assignedTo',
+  'status', 'priority', 'storyPoints', 'estimatedHours', 'actualHours', 'sprint',
+  'startDate', 'dueDate', 'tags', 'attachments', 'archived'
+] as const
+import { syncSprintTeamMembers } from '@/lib/sprint-team-sync'
 import { User } from '@/models/User'
 import { toIdString } from '@/lib/utils'
 import mongoose from 'mongoose'
 
-/** Validates changed sprint (org + project) and assignee (org) before writing. */
-async function validateStorySprintScope(
+/** A newly set assignee must be in the caller's organisation. Returns an error message, or null. */
+async function validateStoryAssignee(
   updateData: any,
   existingStory: any,
   organizationId: string | mongoose.Types.ObjectId
 ): Promise<string | null> {
-  if (updateData.sprint && toIdString(updateData.sprint) !== toIdString(existingStory.sprint)) {
-    const sprintProjectId = toIdString(updateData.project) || toIdString(existingStory.project)
-    if (!(await isSprintInOrgProject(toIdString(updateData.sprint), organizationId, sprintProjectId))) {
-      return 'Sprint not found in this story\'s project'
-    }
-  }
-
   if (updateData.assignedTo && toIdString(updateData.assignedTo) !== toIdString(existingStory.assignedTo)) {
     const assigneeId = toIdString(updateData.assignedTo)
     const assigneeInOrg = mongoose.Types.ObjectId.isValid(assigneeId) &&
@@ -152,16 +159,20 @@ export async function PUT(
 
     const { user } = authResult
     const userId = user.id
+    const organizationId = user.organization
     const storyId = params.id
 
-    const updateData = await request.json()
+    // F7: only fields a client may edit; the body used to go straight to
+    // findByIdAndUpdate, so createdBy, completedAt or anything else could be set.
+    const updateData = pickFields(await request.json(), STORY_EDITABLE_FIELDS)
 
     // Only fetch essential data for permission check and update validation
     const existingStory = await Story.findById(storyId)
-      .populate('project', '_id')
+      .populate('project', '_id organization')
       .populate('createdBy', '_id')
 
-    if (!existingStory) {
+    const storyOrganization = (existingStory?.project as any)?.organization
+    if (!existingStory || (storyOrganization && String(storyOrganization) !== String(organizationId))) {
       return NextResponse.json(
         { error: 'Story not found or unauthorized' },
         { status: 404 }
@@ -181,11 +192,36 @@ export async function PUT(
       )
     }
 
-    const organizationId = user.organization
+    // Moving the story to another project: the target must be one the caller can access.
+    const currentProjectId = (existingStory.project as any)?._id?.toString()
+    if (updateData.project !== undefined && String(updateData.project) !== currentProjectId) {
+      const moveDenied = await rejectUnlessProjectMoveAllowed({
+        requestedProjectId: updateData.project,
+        currentProjectId,
+        organizationId,
+        permissions: await PermissionService.getUserPermissions(userId)
+      })
+      if (moveDenied) return moveDenied
+    }
 
-    const scopeError = await validateStorySprintScope(updateData, existingStory, organizationId)
-    if (scopeError) {
-      return NextResponse.json({ error: scopeError }, { status: 400 })
+    // The story's epic and sprint must be in the story's project. Only links
+    // this request adds or changes are checked (all submitted ones on a move).
+    const effectiveProjectId = refId(updateData.project) || currentProjectId || ''
+    const projectChanges = effectiveProjectId !== currentProjectId
+    const changedLink = (field: 'epic' | 'sprint') => {
+      if (!Object.prototype.hasOwnProperty.call(updateData, field)) return []
+      const next = refId(updateData[field])
+      return next && (projectChanges || next !== refId((existingStory as any)[field])) ? [next] : []
+    }
+    const linkDenied = await rejectLinksOutsideProject(effectiveProjectId, [
+      { label: 'epic', model: Epic, ids: changedLink('epic') },
+      { label: 'sprint', model: Sprint, ids: changedLink('sprint') }
+    ])
+    if (linkDenied) return linkDenied
+
+    const assigneeError = await validateStoryAssignee(updateData, existingStory, organizationId)
+    if (assigneeError) {
+      return NextResponse.json({ error: assigneeError }, { status: 400 })
     }
 
     const story: any = await Story.findByIdAndUpdate(

@@ -9,6 +9,7 @@ import { PermissionService } from '@/lib/permissions/permission-service'
 import { Permission } from '@/lib/permissions/permission-definitions'
 import mongoose from 'mongoose'
 import { logTaskActivity } from '@/lib/task-activity-logger'
+import { canViewTask } from '@/lib/tasks/task-access'
 
 const isValidObjectId = (val: unknown) =>
   typeof val === 'string' && mongoose.Types.ObjectId.isValid(val)
@@ -53,6 +54,39 @@ const sanitizeAttachments = (raw: unknown, userId: string) => {
       uploadedBy: mongoose.Types.ObjectId
       uploadedAt: Date
     }>
+}
+
+/**
+ * Editing or deleting a comment: it must belong to the caller's organisation,
+ * and the caller must be its author or hold task:update on the task's project.
+ *
+ * The old check only refused when the comment was in another organisation
+ * ("not author AND no task:update AND different org"), so inside the
+ * organisation anyone signed in could edit or delete anyone's comment. It also
+ * passed the task id where the project id belongs (decision record F6).
+ */
+async function rejectUnlessCanModifyComment(
+  userId: string,
+  organizationId: string,
+  task: { organization?: any; project?: any; assignedTo?: any; createdBy?: any },
+  comment: { author?: any }
+): Promise<NextResponse | null> {
+  if (task.organization && organizationId && task.organization.toString() !== organizationId.toString()) {
+    return NextResponse.json({ error: 'Access denied to task' }, { status: 403 })
+  }
+  if (comment.author?.toString() === userId.toString()) return null
+
+  // F23: moderating someone else's comment also needs the task to be one the
+  // caller can open. task:update is held organisation-wide by QA and testers,
+  // so on its own it reached comments in projects they cannot see.
+  const permissions = await PermissionService.getUserPermissions(userId)
+  if (!canViewTask(permissions, task as any, userId)) {
+    return NextResponse.json({ error: 'You can only change your own comments' }, { status: 403 })
+  }
+  const projectId = task.project ? String(task.project) : undefined
+  if (PermissionService.hasPermissionIn(permissions, Permission.TASK_UPDATE, projectId)) return null
+
+  return NextResponse.json({ error: 'You can only change your own comments' }, { status: 403 })
 }
 
 export async function POST(
@@ -126,15 +160,30 @@ export async function POST(
       )
     }
 
-    const [canTaskViewAll, canProjectViewAll, canTaskUpdate] = await Promise.all([
-      PermissionService.hasPermission(userId, Permission.TASK_VIEW_ALL),
-      PermissionService.hasPermission(userId, Permission.PROJECT_VIEW_ALL),
-      PermissionService.hasPermission(userId, Permission.TASK_UPDATE, taskId)
-    ])
+    // F6: project-scoped checks must receive the task's PROJECT id. They used to
+    // receive the task id, so project members could never pass them and only
+    // the assignee or creator could comment. Permissions are loaded once.
+    const projectId = task.project ? String(task.project) : undefined
+    const permissions = await PermissionService.getUserPermissions(userId)
+    // F23: team members, viewers and clients commented on tasks in their
+    // project that they cannot open. Same rule as reading the task.
+    if (!canViewTask(permissions, task, userId)) {
+      return NextResponse.json({ error: 'Task not found' }, { status: 404 })
+    }
+    const canTaskViewAll = PermissionService.hasPermissionIn(permissions, Permission.TASK_VIEW_ALL)
+    const canProjectViewAll = PermissionService.hasPermissionIn(permissions, Permission.PROJECT_VIEW_ALL)
+    const canTaskUpdate = PermissionService.hasPermissionIn(permissions, Permission.TASK_UPDATE, projectId)
+    // task:manage_comments is the comment permission. Team members hold it
+    // organisation-wide, so it only counts on a project the caller can access;
+    // otherwise anyone could comment on tasks in projects they cannot see.
+    const canManageComments =
+      !!projectId &&
+      PermissionService.hasPermissionIn(permissions, Permission.TASK_MANAGE_COMMENTS, projectId) &&
+      PermissionService.canAccessProjectIn(permissions, projectId)
     const isAssignee = Array.isArray(task.assignedTo) && task.assignedTo.some(assignee => assignee.user?.toString() === userId.toString())
     const isCreator = task.createdBy && task.createdBy.toString() === userId
 
-    if (!canTaskViewAll && !canProjectViewAll && !canTaskUpdate && !isAssignee && !isCreator) {
+    if (!canTaskViewAll && !canProjectViewAll && !canTaskUpdate && !canManageComments && !isAssignee && !isCreator) {
       return NextResponse.json(
         { error: 'Insufficient permissions to comment on this task' },
         { status: 403 }
@@ -369,9 +418,10 @@ export async function PATCH(
     }
 
     const task = await Task.findById(taskId)
-      .select('organization comments._id comments.author comments.parentCommentId')
+      .select('organization project assignedTo createdBy comments._id comments.author comments.parentCommentId')
       .lean<{
         organization?: any
+        project?: any
         comments?: Array<{ _id?: any; author?: any; parentCommentId?: any }>
       }>()
       .exec()
@@ -382,13 +432,8 @@ export async function PATCH(
       return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
     }
 
-    const isAuthor = comment.author?.toString() === userId.toString()
-    const canTaskUpdate = await PermissionService.hasPermission(userId.toString(), Permission.TASK_UPDATE, taskId)
-
-    // Allow author or TASK_UPDATE even if org mismatch; otherwise enforce org
-    if (!isAuthor && !canTaskUpdate && task.organization && organizationId && task.organization.toString() !== organizationId.toString()) {
-      return NextResponse.json({ error: 'Access denied to task' }, { status: 403 })
-    }
+    const denied = await rejectUnlessCanModifyComment(userId, organizationId, task, comment)
+    if (denied) return denied
 
     const now = new Date()
     const result = await Task.updateOne(
@@ -455,9 +500,10 @@ export async function DELETE(
     }
 
     const task = await Task.findById(taskId)
-      .select('organization comments._id comments.author')
+      .select('organization project assignedTo createdBy comments._id comments.author')
       .lean<{
         organization?: any
+        project?: any
         comments?: Array<{ _id?: any; author?: any }>
       }>()
       .exec()
@@ -468,13 +514,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
     }
 
-    const isAuthor = comment.author?.toString() === userId.toString()
-    const canTaskUpdate = await PermissionService.hasPermission(userId.toString(), Permission.TASK_UPDATE, taskId)
-
-    // Allow author or TASK_UPDATE even if org mismatch; otherwise enforce org
-    if (!isAuthor && !canTaskUpdate && task.organization && organizationId && task.organization.toString() !== organizationId.toString()) {
-      return NextResponse.json({ error: 'Access denied to task' }, { status: 403 })
-    }
+    const denied = await rejectUnlessCanModifyComment(userId, organizationId, task, comment)
+    if (denied) return denied
 
     const result = await Task.updateOne(
       { _id: taskId },

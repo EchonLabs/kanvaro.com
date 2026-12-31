@@ -10,12 +10,11 @@ import { Task } from '@/models/Task'
 import { applyRoundingRules } from '@/lib/utils'
 import { Permission, Role } from '@/lib/permissions/permission-definitions'
 import { PermissionService } from '@/lib/permissions/permission-service'
-import { getOrgLocalDateString, getOrgLocalTimeString, calendarDayDiff, computeEffectivePastTimeLimitDays } from '@/lib/timeTrackingCutoff'
 
 import mongoose from 'mongoose'
-import { zonedTimeToUtc } from 'date-fns-tz'
 import { logActivity } from '@/lib/activity-logger'
 import { authenticateUserWithDocument } from '@/lib/auth-utils'
+import { checkTimeEntryLimits } from '@/lib/time-tracking/entry-limits'
 
 
 // Super Admin, Admin, and HR can log time for any org member, on any date, unrestricted
@@ -350,8 +349,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Get project and check if time tracking is allowed
-    const project = await Project.findById(projectId)
-    if (!project || !project.settings.allowTimeTracking) {
+    // A deleted project is soft-deleted, so exclude it here: no new time on it.
+    const project = mongoose.Types.ObjectId.isValid(projectId)
+      ? await Project.findOne({ _id: projectId, is_deleted: { $ne: true } })
+      : null
+    if (!project || !project.settings?.allowTimeTracking) {
       return NextResponse.json({ error: 'Time tracking not allowed for this project' }, { status: 403 })
     }
     // The project must be in the caller's organisation, and anyone outside the
@@ -366,7 +368,19 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If taskId is provided, verify task assignment for users without an unrestricted role
+    // If taskId is provided it must be a task of this project (F19: any task
+    // id was accepted, even another project's, so time was logged against a
+    // task the entry's project doesn't have). Users without an unrestricted
+    // role must also be assigned to it.
+    if (taskId) {
+      const task = mongoose.Types.ObjectId.isValid(taskId)
+        ? await Task.findOne({ _id: taskId, project: project._id })
+        : null
+
+      if (!task) {
+        return NextResponse.json({ error: 'Task not found in this project' }, { status: 404 })
+      }
+    }
     if (taskId && !isUnrestrictedRole) {
       const task = await Task.findById(taskId)
 
@@ -474,9 +488,19 @@ export async function POST(request: NextRequest) {
 
     const finalDescription = description.trim()
 
-    // Validate time
+    // Validate time. F19: the duration always comes from start and end; a
+    // `duration` sent with an end time used to be stored as sent, whatever the
+    // times said. Without an end time, a duration sets the end (start +
+    // duration) and everything below checks that end.
     const start = new Date(startTime)
-    const end = endTime ? new Date(endTime) : new Date()
+    if (Number.isNaN(start.getTime())) {
+      return NextResponse.json({ error: 'A valid start time is required' }, { status: 400 })
+    }
+    const bareDuration = !endTime && typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+    const end = endTime ? new Date(endTime) : bareDuration ? new Date(start.getTime() + duration * 60000) : new Date()
+    if (Number.isNaN(end.getTime())) {
+      return NextResponse.json({ error: 'A valid end time is required' }, { status: 400 })
+    }
     const calculatedDuration = Math.round((end.getTime() - start.getTime()) / (1000 * 60))
 
     if (start > end) {
@@ -485,39 +509,6 @@ export async function POST(request: NextRequest) {
 
     const orgForTimezone = await Organization.findById(organizationId).select('timezone').lean()
     const orgTimezone = (orgForTimezone as any)?.timezone || 'UTC'
-    const isValidDateOnly = typeof startDateOnly === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(startDateOnly)
-
-    // Super Admin/Admin/HR can log any date, past or future — skip these checks entirely for them.
-    if (!isUnrestrictedRole) {
-      const now = new Date()
-      if (start > now) {
-        if (!settings.allowFutureTime) {
-          return NextResponse.json({ error: 'Future time logging not allowed' }, { status: 400 })
-        }
-      } else {
-        // Prefer the exact calendar date the client picked (unambiguous) over re-deriving one
-        // from the converted instant, which can land on the wrong day if the browser's timezone
-        // differs from the organization's configured timezone. Fall back for older callers that
-        // don't send it.
-        const todayStr = getOrgLocalDateString(now, orgTimezone)
-        const startDateStr = isValidDateOnly ? startDateOnly : getOrgLocalDateString(start, orgTimezone)
-        const daysDiff = calendarDayDiff(startDateStr, todayStr)
-
-        if (daysDiff > 0) {
-          const nowTimeStr = getOrgLocalTimeString(now, orgTimezone)
-          const effectiveLimit = computeEffectivePastTimeLimitDays(settings.pastTimeLimitDays, settings.pastTimeLimitCutoffTime, nowTimeStr)
-          if (daysDiff > effectiveLimit) {
-            return NextResponse.json({ error: `Time entries older than ${effectiveLimit} day(s) are not allowed` }, { status: 400 })
-          }
-        }
-      }
-
-      // The start check above doesn't catch a start in the allowed window with an end pushed
-      // into the future - check end separately.
-      if (end > now && !settings.allowFutureTime) {
-        return NextResponse.json({ error: 'Future time logging not allowed' }, { status: 400 })
-      }
-    }
 
     // The person the entry is for must be in the caller's organisation.
     const user = await User.findById(userId)
@@ -528,82 +519,24 @@ export async function POST(request: NextRequest) {
     // user's record or the org settings, never from the client.
     const finalHourlyRate = user.billingRate || settings.defaultHourlyRate
 
-    const requestedDuration = duration || calculatedDuration
+    const requestedDuration = calculatedDuration
 
-    // Check max session hours (when overtime is NOT allowed)
-    if (
-      settings.allowOvertime === false &&
-      settings.maxSessionHours &&
-      requestedDuration > settings.maxSessionHours * 60
-    ) {
-      return NextResponse.json(
-        {
-          error: `Session duration exceeds the maximum of ${settings.maxSessionHours} ${settings.maxSessionHours === 1 ? 'hour' : 'hours'
-            }.`
-        },
-        { status: 400 }
-      )
-    }
-
-    // Check daily hours limit (when overtime is NOT allowed)
-    if (settings.allowOvertime === false && settings.maxDailyHours) {
-      const getLoggedHoursForDay = async (tz: string) => {
-        const entryDateStr = isValidDateOnly ? startDateOnly : getOrgLocalDateString(start, tz)
-        const [ey, em, ed] = entryDateStr.split('-').map(Number)
-        const nextEntryDateStr = new Date(Date.UTC(ey, em - 1, ed + 1)).toISOString().slice(0, 10)
-
-        const entryDay = zonedTimeToUtc(`${entryDateStr} 00:00:00`, tz)
-        const nextDay = zonedTimeToUtc(`${nextEntryDateStr} 00:00:00`, tz)
-
-        const dailyResult = await TimeEntry.aggregate([
-          {
-            $match: {
-              user: new mongoose.Types.ObjectId(userId),
-              organization: new mongoose.Types.ObjectId(organizationId),
-              startTime: { $gte: entryDay, $lt: nextDay }
-            }
-          },
-          {
-            $group: {
-              _id: null,
-              totalDuration: { $sum: '$duration' }
-            }
-          }
-        ])
-
-        const dailyMinutes = dailyResult.length > 0 ? dailyResult[0].totalDuration : 0
-        return dailyMinutes / 60
-      }
-
-      let dailyHoursLogged = await getLoggedHoursForDay(orgTimezone)
-      if (clientTimezone && clientTimezone !== orgTimezone) {
-        try {
-          Intl.DateTimeFormat('en-US', { timeZone: clientTimezone }).format()
-          const deviceHours = await getLoggedHoursForDay(clientTimezone)
-          dailyHoursLogged = Math.min(dailyHoursLogged, deviceHours)
-        } catch { }
-      }
-
-      const requestedHours = requestedDuration / 60
-
-      if (dailyHoursLogged >= settings.maxDailyHours) {
-        return NextResponse.json(
-          {
-            error: `Daily time limit reached. You have already logged ${dailyHoursLogged.toFixed(1)} hours on this day (maximum: ${settings.maxDailyHours} hours). No more time entries can be added for this day.`
-          },
-          { status: 400 }
-        )
-      }
-
-      if (dailyHoursLogged + requestedHours > settings.maxDailyHours) {
-        const remainingHours = (settings.maxDailyHours - dailyHoursLogged).toFixed(1)
-        return NextResponse.json(
-          {
-            error: `This time entry would exceed the daily limit of ${settings.maxDailyHours} hours. You have ${remainingHours} hours remaining for this day. Please reduce the duration.`
-          },
-          { status: 400 }
-        )
-      }
+    // Future/past window (skipped for super admin, admin and HR), session and
+    // daily limits: shared with edit.
+    const limitError = await checkTimeEntryLimits({
+      settings,
+      start,
+      end,
+      durationMinutes: requestedDuration,
+      userId,
+      organizationId,
+      orgTimezone,
+      clientTimezone,
+      startDateOnly,
+      isUnrestrictedRole
+    })
+    if (limitError) {
+      return NextResponse.json({ error: limitError }, { status: 400 })
     }
 
     // Apply rounding rules if enabled

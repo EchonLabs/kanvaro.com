@@ -267,7 +267,8 @@ export default function CreateStoryPage() {
       setFormData(prev => ({
         ...prev,
         project: value,
-        epic: '', // Clear epic when project changes
+        epic: '', // Clear epic and sprint when project changes:
+        sprint: '', // both must belong to the story's project
       }))
       setSelectedEpicDueDate(null)
       setDueDateError('')

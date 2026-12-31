@@ -424,6 +424,7 @@ export default function ViewTaskModal({
           {/* Dependencies */}
           <TaskDependencies
             taskId={task._id}
+            projectId={task.project as any}
             taskStatus={task.status}
             readOnly={!canEdit}
           />

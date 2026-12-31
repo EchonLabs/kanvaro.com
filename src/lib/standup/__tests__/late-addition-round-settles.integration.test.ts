@@ -32,6 +32,15 @@ jest.mock('@/lib/auth-utils', () => ({
 jest.mock('@/lib/permissions/permission-service', () => ({
   PermissionService: {
     hasPermission: jest.fn().mockResolvedValue(true),
+    // The task edit and delete routes load permissions once and check against them.
+    getUserPermissions: jest.fn().mockResolvedValue({
+      globalPermissions: [],
+      projectPermissions: new Map(),
+      projectRoles: new Map(),
+      userRole: 'admin'
+    }),
+    hasPermissionIn: jest.fn().mockReturnValue(true),
+    canAccessProjectIn: jest.fn().mockReturnValue(true),
     getAccessibleProjects: jest.fn().mockResolvedValue([])
   }
 }))
